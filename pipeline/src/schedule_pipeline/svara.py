@@ -31,6 +31,14 @@ spellings stay in the address files as hidden aliases, so addresses saved under 
 working. The list of towns gives each town its name in the Address Register too
 ("Akademijos mstl." is "Akademija"), which is what people type in the search.
 
+Packaging and glass of Kauno r. are UAB „Ekonovus“'s (schedule_pipeline.ekonovus). Its
+containers are matched to the addresses of this file the way spellings are merged (match_ekonovus),
+and an address gets their schedules next to Kauno švara's: those rows carry `provider`
+"ekonovus", and `providers` lists both companies. Addresses only Ekonovus has aren't added. If
+Ekonovus can't be read, the addresses keep the glass and packaging of the published files
+(kept_ekonovus), and Kauno švara's part is built as usual; --strict (the live check of a pull
+request) fails instead.
+
 Writes <out>/schedule.json, <out>/addresses/<eldership>.json and <out>/points.json. Run:
     python -m schedule_pipeline.svara --out ../site/kauno-r
 """
@@ -47,16 +55,18 @@ import os
 import re
 import sys
 import time
+import traceback
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-from . import snapshot
+from . import ekonovus, http, snapshot
 from .addresses import AddressPoint
 from .http import ATTEMPTS, USER_AGENT
 from .model import SCHEMA_VERSION, clean_text
@@ -76,6 +86,8 @@ PROVIDER = {
     "name": "UAB „Kauno švara“",
     "url": "https://grafikai.svara.lt/",
 }
+# The folder published yesterday: Ekonovus' part of it is kept when Ekonovus can't be read.
+PUBLISHED_URL = "https://aurimasnav.github.io/atlieku-surinkimo-grafikas/kauno-r"
 
 
 @dataclass(frozen=True)
@@ -720,6 +732,270 @@ def read(
     return parts, not_read
 
 
+# --- UAB „Ekonovus“: glass and packaging of the same addresses ----------------------------
+
+
+@dataclass
+class Ekonovus:
+    """UAB „Ekonovus“'s glass and packaging at the addresses of Kauno r.: read today
+    (match_ekonovus) or kept from the files published before (kept_ekonovus)."""
+
+    # Its schedules as schedule.json lists them (`provider` "ekonovus"), by id.
+    areas: dict[str, dict]
+    # Addresses of this file (spellings merged) -> the ids of their Ekonovus schedules.
+    keys: dict[Address, set[str]]
+    # Its entry in `providers`: when it was read, what was matched, its warnings.
+    entry: dict
+    # Its addresses that aren't in this file, and what the file lacks: "town", "street" or
+    # "house" (match_ekonovus).
+    unmatched: dict[Address, str] = field(default_factory=dict)
+    # Why today's read failed, if it did: the part is then the published one.
+    error: str | None = None
+
+
+def _building(house: str) -> str:
+    """ "8-1" -> "8": the building of a house number (BUILDING), folded like _house."""
+    match = BUILDING.fullmatch(_house(house).upper())
+    return match.group(1).casefold() if match else _house(house)
+
+
+def _exists(index: Index, address: Address) -> bool:
+    eldership, town, street, house = address
+    return house in index.get(eldership, {}).get(town, {}).get(street, {})
+
+
+def _entry(stats: dict, warnings: list[str], refreshed: str, url: str) -> dict:
+    return {
+        **ekonovus.PROVIDER,
+        # The report the schedules are read from.
+        "source": url or ekonovus.PAGE_URL,
+        # Its source in monitoring (status.py).
+        "monitoringSource": ekonovus.SOURCE,
+        "kinds": ["glass", "packaging"],
+        "generatedAt": datetime.now(UTC).isoformat(timespec="seconds"),
+        # When Ekonovus last refreshed the report's data.
+        "refreshedAt": refreshed,
+        "stats": stats,
+        "warnings": len(warnings),
+        "warningTexts": list(warnings),
+    }
+
+
+def _kinds_of(keys: dict[Address, set[str]], kind_of: dict[str, str]) -> dict[str, int]:
+    """How many addresses have a schedule of each kind."""
+    counts = Counter(kind for ids in keys.values() for kind in {kind_of[i] for i in ids})
+    return dict(sorted(counts.items()))
+
+
+def match_ekonovus(part: Part, data: ekonovus.Data, today: date) -> Ekonovus:
+    """Gives the addresses of this file the glass and packaging containers Ekonovus has at them,
+    matched as merge_spellings merges spellings. The town: its settlement in the Address
+    Register, in the town's eldership or the only one of its name in the district (Ekonovus
+    writes "Garliava" or "Garliavos m.", the eldership sometimes not at all), else its name in
+    the same eldership. The street: its register code ("S. Lozoraičio g." is "Stasio Lozoraičio
+    g."), else its name ("Vynuogyno" is "Vynuogyno g."). The house number, kind by kind: as
+    written ("21 A" is "21A"), else its building's (Ekonovus' "8" for the flats "8-1" and "8-2"
+    of the file, and its "8-1" and "8-2" for the file's "8"). Ekonovus' addresses this file
+    hasn't get no address of their own: they are counted, by what the file lacks."""
+    index = part.merged.index
+    settlements = part.registry.settlements if part.registry else []
+    in_district = _by_district(settlements)
+
+    def settlement(eldership: str, town: str) -> Settlement | None:
+        found = find_settlements(in_district.get(_district(eldership), []), town)
+        if len(found) != 1:
+            found = find_settlements(settlements, town)
+        return found[0] if len(found) == 1 else None
+
+    # The towns of the file, by their settlement's register code and by their name.
+    place_of: dict[tuple[str, str], Settlement | None] = {}
+    towns_at: dict[int, list[tuple[str, str]]] = defaultdict(list)
+    towns_named: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for eldership, towns in index.items():
+        for town in towns:
+            place = place_of[(eldership, town)] = settlement(eldership, town)
+            if place:
+                towns_at[place.code].append((eldership, town))
+            towns_named[split_type(town, TOWN_TYPES)[0]].append((eldership, town))
+
+    def towns_of(eldership: str, town: str) -> list[list[tuple[str, str]]]:
+        """The places the town may be, each with its towns of the file (spellings of one
+        place, or one place under two elderships)."""
+        place = settlement(eldership, town)
+        if place and towns_at.get(place.code):
+            return [towns_at[place.code]]
+        named = towns_named.get(split_type(town, TOWN_TYPES)[0], [])
+        mine = [t for t in named if _district(t[0]) == _district(eldership)]
+        if mine:
+            return [mine]
+        # Without its eldership (or with one that has no town of that name): each place of
+        # that name, and the street decides.
+        places: dict[object, list[tuple[str, str]]] = defaultdict(list)
+        for found in named:
+            places[place_of[found].code if place_of[found] else found].append(found)
+        return list(places.values())
+
+    codes: dict[tuple[str, str], dict[str, int | None]] = {}
+
+    def streets_of(town: tuple[str, str], street: str) -> list[str]:
+        streets, place = index[town[0]][town[1]], place_of[town]
+        if place and street:
+            if town not in codes:
+                codes[town] = {s: find_street(place, s) if s else None for s in streets}
+            code = find_street(place, street)
+            same = [s for s, c in codes[town].items() if code is not None and c == code]
+            if same:
+                return same
+        if not street:
+            return [s for s in streets if not s]
+        base, kind = split_type(street, STREET_TYPES)
+        same = []
+        for other in streets:
+            other_base, other_kind = split_type(other, STREET_TYPES)
+            if other and other_base == base and (kind == other_kind or None in (kind, other_kind)):
+                same.append(other)
+        return same
+
+    by_address: dict[Address, list[ekonovus.Container]] = defaultdict(list)
+    for container in data.containers:
+        address = (container.eldership, container.town, container.street, container.house)
+        by_address[address].append(container)
+    # The streets of the file Ekonovus' streets are, or why there are none.
+    streets_at: dict[tuple[str, str, str], list[tuple[str, str, str]] | str] = {}
+    # A street of the file -> kind -> Ekonovus' house numbers on it -> their schedules.
+    found_at: dict[tuple[str, str, str], dict[str, dict[str, set[str]]]] = defaultdict(
+        lambda: defaultdict(lambda: defaultdict(set))
+    )
+    why: dict[Address, str] = {}
+    for address, containers in by_address.items():
+        eldership, town, street, house = address
+        if (eldership, town, street) not in streets_at:
+            places = towns_of(eldership, town)
+            found = [[(*t, s) for t in towns for s in streets_of(t, street)] for towns in places]
+            found = [streets for streets in found if streets]
+            # Places of one name that both have the street: which one is unknown.
+            reason = "street" if len(places) == 1 else "town"
+            streets_at[(eldership, town, street)] = found[0] if len(found) == 1 else reason
+        target = streets_at[(eldership, town, street)]
+        if isinstance(target, str):
+            why[address] = target
+            continue
+        for key in target:
+            for container in containers:
+                found_at[key][data.kind(container)][_house(house)].add(container.schedule)
+
+    keys: dict[Address, set[str]] = defaultdict(set)
+    taken: set[tuple[tuple[str, str, str], str]] = set()
+    for key, kinds in found_at.items():
+        eldership, town, street = key
+        for house in index[eldership][town][street]:
+            for houses in kinds.values():
+                if _house(house) in houses:
+                    numbers = [_house(house)]
+                elif _building(house) in houses:
+                    numbers = [_building(house)]
+                else:
+                    numbers = [n for n in houses if _building(n) == _building(house)]
+                for number in numbers:
+                    keys[(eldership, town, street, house)] |= houses[number]
+                    taken.add((key, number))
+    for address in by_address:
+        target = streets_at[address[:3]]
+        if not isinstance(target, str) and not any(
+            (k, _house(address[3])) in taken for k in target
+        ):
+            why[address] = "house"
+
+    start, end = today - timedelta(days=KEEP_DAYS), today + timedelta(days=HORIZON_DAYS)
+    used = {i for ids in keys.values() for i in ids}
+    areas = {i: data.schedules[i].to_json(start, end) for i in sorted(used)}
+    kind_of = {i: s.kind for i, s in data.schedules.items()}
+    missing = Counter(why.values())
+    stats = {
+        "containers": data.counts(),
+        "ekonovusAddresses": len(by_address),
+        "matched": len(by_address) - len(why),
+        # Ekonovus' addresses this file hasn't, by what it lacks: their town, their street (in
+        # a town it has) or their house number (on a street it has).
+        "notMatched": {reason: missing[reason] for reason in ("town", "street", "house")},
+        # This file's addresses that got Ekonovus' schedules, and of which kind.
+        "addresses": len(keys),
+        "addressesWith": _kinds_of(keys, kind_of),
+        "areas": dict(sorted(Counter(a["kind"] for a in areas.values()).items())),
+    }
+    warnings = list(data.warnings)
+    if why:
+        warnings.append(
+            f"{len(why)} of {len(by_address)} Ekonovus addresses aren't in Kauno švara's file, so"
+            f" they get no schedule: {missing['town']} in towns, {missing['street']} on streets"
+            f" and {missing['house']} at house numbers it doesn't have"
+        )
+    entry = _entry(stats, warnings, data.model.refreshed, data.model.url)
+    return Ekonovus(areas, dict(keys), entry, why)
+
+
+def kept_ekonovus(
+    part: Part, published: dict | None, files: dict[str, dict], today: date, error: str
+) -> Ekonovus | None:
+    """Ekonovus' part of the files published before (`published`, schedule.json, and `files`,
+    its address files by name), at the addresses this file still has (or has merged into
+    another spelling): when Ekonovus can't be read today, the glass and packaging stay as they
+    were, as every provider's part does. None if they had none."""
+    mine = ekonovus.PROVIDER["id"]
+    entry = next((p for p in (published or {}).get("providers", []) if p.get("id") == mine), None)
+    if not published or not entry:
+        return None
+    areas = published["areas"]
+    index, aliases = part.merged.index, part.merged.aliases
+    keys: dict[Address, set[str]] = defaultdict(set)
+    for data in files.values():
+        for town, streets in data["towns"].items():
+            for street, houses in streets.items():
+                for house, positions in houses.items():
+                    ids = {areas[p]["id"] for p in positions if areas[p].get("provider") == mine}
+                    address: Address | None = (data["eldership"], town, street, house)
+                    if ids and address and not _exists(index, address):
+                        address = aliases.get(address)
+                    if ids and address and _exists(index, address):
+                        keys[address] |= ids
+    if not keys:
+        return None
+    start = (today - timedelta(days=KEEP_DAYS)).isoformat()
+    used = {i for ids in keys.values() for i in ids}
+    kept = {
+        area["id"]: {**area, "dates": [d for d in area["dates"] if d >= start]}
+        for area in areas
+        if area.get("provider") == mine and area["id"] in used
+    }
+    kind_of = {i: area["kind"] for i, area in kept.items()}
+    stats = {**entry["stats"], "addresses": len(keys), "addressesWith": _kinds_of(keys, kind_of)}
+    return Ekonovus(kept, dict(keys), {**entry, "stats": stats}, error=error)
+
+
+def add_ekonovus(part: Part, found: Ekonovus) -> None:
+    """Adds Ekonovus' schedules to the addresses of the part."""
+    for (eldership, town, street, house), ids in found.keys.items():
+        part.merged.index[eldership][town][street][house] |= ids
+
+
+def load_published(base: str) -> tuple[dict | None, dict[str, dict]]:
+    """schedule.json of the published folder `base` and, if it has Ekonovus' schedules, its
+    address files by name; (None, {}) if nothing is published there."""
+    try:
+        published = json.loads(http.get(f"{base}/schedule.json", timeout=60))
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None, {}
+        raise
+    if not any(a.get("provider") == ekonovus.PROVIDER["id"] for a in published["areas"]):
+        return published, {}
+    files = {}
+    for entry in published["elderships"]:
+        url = f"{base}/addresses/{urllib.parse.quote(entry['id'])}.json"
+        files[entry["id"]] = json.loads(http.get(url, timeout=60))
+    return published, files
+
+
 def _stats(part: Part) -> dict:
     merged, counts = part.merged, Counter(s.kind for s in part.schedules.values())
     return {
@@ -795,18 +1071,22 @@ def _files(
     return files, elderships
 
 
-def assemble(parts: list[Part], today: date) -> tuple[dict, list[dict[str, dict]]]:
+def assemble(
+    parts: list[Part], today: date, found: Ekonovus | None = None
+) -> tuple[dict, list[dict[str, dict]]]:
     """schedule.json and the address files of each part (by file name, in the order of
-    `parts`)."""
+    `parts`), with Ekonovus' schedules (`found`, already added to the addresses)."""
     start, end = today - timedelta(days=KEEP_DAYS), today + timedelta(days=HORIZON_DAYS)
     # Address files refer to schedules by their position in this list, to stay small. Those of
     # Kauno r. come first, in their order, so its files are the same as when it was alone; the
-    # schedules only the others have follow.
+    # schedules only the others have follow, then Ekonovus'.
     ordered: list[Schedule] = []
     for part in parts:
         known = {s.id for s in ordered}
         ordered += sorted((s for s in part.schedules.values() if s.id not in known), key=_order)
     position = {s.id: i for i, s in enumerate(ordered)}
+    added = sorted(found.areas.values(), key=lambda a: (a["kind"], a["id"])) if found else []
+    position |= {area["id"]: len(ordered) + n for n, area in enumerate(added)}
 
     taken: set[str] = set()
     files_of: list[dict[str, dict]] = []
@@ -840,18 +1120,29 @@ def assemble(parts: list[Part], today: date) -> tuple[dict, list[dict[str, dict]
             }
             for part in others
         ]
-    dataset["areas"] = [s.to_json(start, end) for s in ordered]
+    # Added with Ekonovus: the companies of the data, with the pages their schedules come from.
+    # Rows without a `provider` are Kauno švara's.
+    dataset["providers"] = [{**PROVIDER, "source": SHARE_URL}, *([found.entry] if found else [])]
+    dataset["areas"] = [s.to_json(start, end) for s in ordered] + added
     dataset["elderships"] = elderships
     return dataset, files_of
 
 
 def build(
-    content: bytes, today: date, registries: dict[str, Registry] | None = None
+    content: bytes,
+    today: date,
+    registries: dict[str, Registry] | None = None,
+    glass_and_packaging: ekonovus.Data | None = None,
 ) -> tuple[dict, dict[str, dict], list[str]]:
     """Returns (schedule.json, {eldership file: addresses file}, warnings); warnings of the
-    municipalities after Kauno r. start with their name. `registries`: see read()."""
+    municipalities after Kauno r. start with their name. `registries`: see read().
+    `glass_and_packaging`: Ekonovus' containers, matched to the addresses of Kauno r."""
     parts, _ = read(content, today, registries)
-    dataset, files_of = assemble(parts, today)
+    found = None
+    if glass_and_packaging:
+        found = match_ekonovus(parts[0], glass_and_packaging, today)
+        add_ekonovus(parts[0], found)
+    dataset, files_of = assemble(parts, today, found)
     files = {name: data for files in files_of for name, data in files.items()}
     first, *others = parts
     warnings = first.warnings + [
@@ -988,10 +1279,65 @@ def _summary(part: Part, files: dict[str, dict], folder: Path, located: str) -> 
     return [*lines, ""]
 
 
+def _ekonovus_summary(found: Ekonovus | None, error: str | None, addresses: int) -> list[str]:
+    """The job summary of Ekonovus' part; `addresses`: how many Kauno r. has."""
+    lines = ["## Kauno r. glass and packaging (Ekonovus)", ""]
+    if error:
+        state = f"published data from {found.entry['generatedAt']} kept" if found else "left out"
+        lines += [f"**Today's read failed ({state}):** {error}", ""]
+    if not found:
+        return lines
+    stats = found.entry["stats"]
+
+    def listed(counts: dict[str, int]) -> str:
+        return ", ".join(f"{n} {kind}" for kind, n in counts.items())
+
+    share = f"{stats['addresses'] / addresses:.1%}" if addresses else "-"
+    missing = stats["notMatched"]
+    lines += [
+        f"- {stats['addresses']} of the {addresses} addresses got Ekonovus' schedules ({share}):"
+        f" {listed(stats['addressesWith'])}; schedules: {listed(stats['areas'])}",
+        f"- {sum(stats['containers'].values())} containers ({listed(stats['containers'])}) at"
+        f" {stats['ekonovusAddresses']} addresses, {stats['matched']} of them in Kauno švara's"
+        f" file; not in it: {missing['town']} in towns, {missing['street']} on streets,"
+        f" {missing['house']} at house numbers it doesn't have",
+        f"- the report's data was refreshed {found.entry['refreshedAt']}",
+    ]
+    lines += [
+        f"- not in the file ({reason}): " + ", ".join(part for part in address if part)
+        for reason in ("town", "street", "house")
+        for address in sorted(a for a, r in found.unmatched.items() if r == reason)[:5]
+    ]
+    lines += [f"- warning: {w}" for w in found.entry["warningTexts"]]
+    return [*lines, ""]
+
+
+def read_ekonovus(part: Part, saved: Path | None, today: date) -> Ekonovus:
+    """Ekonovus' glass and packaging at the addresses of the part, from its report (or from an
+    answer kept with python -m schedule_pipeline.ekonovus --save)."""
+    answer = ekonovus.Answer.load(saved) if saved else ekonovus.fetch()
+    return match_ekonovus(part, ekonovus.read(answer, today), today)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--out", type=Path, required=True, help="directory for the output files")
     parser.add_argument("--csv", type=Path, help="read this file instead of downloading")
+    parser.add_argument(
+        "--ekonovus",
+        type=Path,
+        help="read this answer of Ekonovus' report (ekonovus --save) instead of asking it",
+    )
+    parser.add_argument(
+        "--published",
+        default=PUBLISHED_URL,
+        help="the published Kauno r. folder, for Ekonovus' part if it can't be read today",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="fail if Ekonovus' part can't be read instead of keeping its published part",
+    )
     args = parser.parse_args(argv)
 
     content = args.csv.read_bytes() if args.csv else fetch()
@@ -1009,7 +1355,37 @@ def main(argv: list[str] | None = None) -> int:
     except ValidationError as error:
         print(f"Validation failed: {error}", file=sys.stderr)
         return 1
-    dataset, files_of = assemble(parts, today)
+    # Ekonovus' glass and packaging. Its failure must not hold back Kauno švara's data: its
+    # published part is kept instead, as the daily job keeps every provider's.
+    error = None
+    try:
+        found = read_ekonovus(parts[0], args.ekonovus, today)
+    except Exception as failure:
+        if args.strict:
+            print(f"Validation failed: Ekonovus: {failure}", file=sys.stderr)
+            return 1
+        traceback.print_exc()
+        error = f"{type(failure).__name__}: {failure}"
+        try:
+            found = kept_ekonovus(parts[0], *load_published(args.published), today, error)
+        except (OSError, ValueError, KeyError, TypeError) as problem:
+            # Without yesterday's files we can't tell whether leaving the part out takes
+            # schedules away from users: fail, and the daily job keeps yesterday's folder.
+            print(
+                f"Validation failed: Ekonovus can't be read ({error}), nor its published part"
+                f" ({type(problem).__name__}: {problem})",
+                file=sys.stderr,
+            )
+            return 1
+        if found:
+            kept = f"the data published on {found.entry['generatedAt'][:10]} is kept"
+        else:
+            kept = "there is no published data to keep, so it is left out"
+        # An annotation on the workflow run.
+        print(f"::warning::The Ekonovus part of the Kauno r. build failed; {kept}. {error}")
+    if found:
+        add_ekonovus(parts[0], found)
+    dataset, files_of = assemble(parts, today, found)
     write(args.out, dataset, {name: data for files in files_of for name, data in files.items()})
 
     lines: list[str] = []
@@ -1025,6 +1401,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"({missing} not found in the Address Register snapshot of {taken_at})"
             )
         lines += _summary(part, files, args.out / "addresses", located)
+    lines += _ekonovus_summary(found, error, parts[0].addresses)
     if tables:
         (args.out / "points.json").write_text(
             json.dumps(join_tables(tables), ensure_ascii=False, separators=(",", ":")),

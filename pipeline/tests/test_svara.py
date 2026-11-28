@@ -1,4 +1,5 @@
 # ruff: noqa: E501 (rows of the source file are long)
+from collections import Counter
 from dataclasses import replace
 from datetime import date
 
@@ -673,3 +674,372 @@ def test_the_location_tables_of_several_municipalities_are_joined():
     # Kauno r.'s places keep their index; the points stay sorted by latitude.
     assert table["places"] == kauno["places"] + kaisiadorys["places"]
     assert table["points"] == [[5480000, 2445000, 1, "1"], [5485000, 2375000, 0, "2"]]
+
+
+# --- UAB „Ekonovus“: glass and packaging ---------------------------------------------------
+
+
+def ekonovus_data(*containers):
+    """Ekonovus' containers: (eldership, town, street, house, schedule id); ep-1 packaging every
+    21 days, eg-2 and eg-3 glass every 84 and 28 days."""
+    from schedule_pipeline import ekonovus
+
+    def every(first, days, n=12):
+        return tuple(
+            date.fromordinal(date.fromisoformat(first).toordinal() + k * days) for k in range(n)
+        )
+
+    schedules = {
+        "ep-1": ekonovus.Schedule("ep-1", "packaging", "kas 21 dieną", every("2026-11-04", 21)),
+        "eg-2": ekonovus.Schedule("eg-2", "glass", "kas 84 dienas", every("2026-11-04", 84, 4)),
+        "eg-3": ekonovus.Schedule("eg-3", "glass", "kas 28 dienas", every("2026-11-10", 28, 8)),
+    }
+    model = ekonovus.Model("key", 1, "db", "report", "2026-11-16T03:02:45+00:00", "https://app/")
+    found = [ekonovus.Container(*c, f"52-{n}") for n, c in enumerate(containers)]
+    return ekonovus.Data(model, found, schedules, ["2 containers of other waste left out: …"])
+
+
+# At the addresses of SPELLINGS, written otherwise, and a few Kauno švara's file hasn't.
+EKONOVUS = [
+    # The town as the register names it, the street without its type.
+    ("Akademijos sen.", "Akademija", "Vynuogyno", "9", "ep-1"),
+    # No eldership, the street's full name.
+    ("", "Akademijos mstl.", "Silvestro Žukausko g.", "1", "eg-2"),
+    # A building whose flats the file lists apart: 8, 8-1 and 8-2.
+    ("Akademijos sen.", "Akademijos mstl.", "Forto g.", "8", "ep-1"),
+    # The house number written with a space, the street not in the register.
+    ("Akademijos sen.", "Akademijos mstl.", "Kadagių g.", "3 a", "eg-2"),
+    ("Akademijos sen.", "Akademijos mstl.", "Kaštonų", "2", "ep-1"),
+    # A flat of a house the file lists as a whole: Rugio g. 2.
+    ("Domeikavos sen.", "Domeikavos k.", "Rugio g.", "2-1", "eg-3"),
+    # Not in the file: a house number, a street, a town.
+    ("Akademijos sen.", "Akademijos mstl.", "Forto g.", "20", "ep-1"),
+    ("Akademijos sen.", "Akademijos mstl.", "Naujoji g.", "1", "ep-1"),
+    ("Lapių sen.", "Lapių mstl.", "Ulonų g.", "1", "ep-1"),
+]
+
+
+def build_with_ekonovus(monkeypatch, containers=EKONOVUS):
+    from schedule_pipeline.registry import Registry, Settlement, Street
+
+    relax(monkeypatch)
+    frequency = {"Maistinės atliekos": "kas 7 dienas"}
+    rows = [
+        f"Kauno r. sav.;{e};{t};{s};{h};C-{n};2026-11-20;{frequency.get(w, 'kas 14 dienų')};{w}"
+        for n, (e, t, s, h, w) in enumerate(SPELLINGS)
+    ]
+    settlements = [
+        Settlement(code, name, genitive, abbr, district, [Street(*s) for s in streets])
+        for code, name, genitive, abbr, district, streets in REGISTRY_FOR_SPELLINGS
+    ]
+    content = "\n".join(rows).encode("utf-8")
+    registries = {"kauno": Registry(settlements)}
+    return svara.build(content, TODAY, registries, ekonovus_data(*containers))
+
+
+def by_provider(dataset, ids):
+    return sorted(
+        (dataset["areas"][i].get("provider", "kauno-svara"), dataset["areas"][i]["kind"])
+        for i in ids
+    )
+
+
+def test_ekonovus_glass_and_packaging_join_kauno_svaras_addresses(monkeypatch):
+    dataset, files, _ = build_with_ekonovus(monkeypatch)
+    town = files["akademijos"]["towns"]["Akademijos mstl."]
+    assert by_provider(dataset, town["Vynuogyno g."]["9"]) == [
+        ("ekonovus", "packaging"),
+        ("kauno-svara", "green"),
+        ("kauno-svara", "household"),
+    ]
+    assert ("ekonovus", "glass") in by_provider(dataset, town["S. Žukausko g."]["1"])
+    assert ("ekonovus", "glass") in by_provider(dataset, town["Kadagių g."]["3A"])
+    assert ("ekonovus", "packaging") in by_provider(dataset, town["Kaštonų g."]["2"])
+    # Its building: the flats of house 8 get its packaging; house 2 the glass of its flat 2-1.
+    for house in ("8", "8-1", "8-2"):
+        assert ("ekonovus", "packaging") in by_provider(dataset, town["Forto g."][house])
+    rugio = files["domeikavos"]["towns"]["Domeikavos k."]["Rugio g."]
+    assert ("ekonovus", "glass") in by_provider(dataset, rugio["2"])
+    assert by_provider(dataset, rugio["1"]) == [("kauno-svara", "household")]
+    # Addresses only Ekonovus has aren't added.
+    assert "20" not in town["Forto g."]
+    assert "Naujoji g." not in town
+    assert "lapiu" not in files
+    # An address saved with a merged spelling finds the same address, Ekonovus' schedules too.
+    assert files["akademijos"]["aliases"]["Akademija"]["Vynuogyno g."]["9"][2:] == [
+        "Vynuogyno g.",
+        "9",
+    ]
+
+
+def test_ekonovus_schedules_are_its_dates_after_kauno_svaras(monkeypatch):
+    alone, alone_files, _ = build_spellings(monkeypatch)
+    dataset, _, warnings = build_with_ekonovus(monkeypatch)
+    # Kauno švara's schedules keep their positions, its numbers and warnings stay its own.
+    assert dataset["areas"][: len(alone["areas"])] == alone["areas"]
+    for key in ("provider", "source", "stats", "warnings", "warningTexts", "elderships"):
+        assert dataset[key] == alone[key]
+    assert warnings == alone["warningTexts"]
+    added = dataset["areas"][len(alone["areas"]) :]
+    assert [a["id"] for a in added] == ["eg-2", "eg-3", "ep-1"]
+    assert added[2] == {
+        "id": "ep-1",
+        "kind": "packaging",
+        "rule": "kas 21 dieną",
+        "every": 21,
+        # From 31 days back (KEEP_DAYS) to 180 ahead (HORIZON_DAYS) of 16 November.
+        "dates": ["2026-11-04", "2026-11-25", "2026-12-16", "2027-01-06", "2027-01-27"]
+        + ["2027-02-17", "2027-03-10", "2027-03-31", "2027-04-21", "2027-05-12"],
+        "provider": "ekonovus",
+    }
+
+
+def test_the_data_names_both_companies(monkeypatch):
+    dataset, _, _ = build_with_ekonovus(monkeypatch)
+    svara_entry, ekonovus_entry = dataset["providers"]
+    assert svara_entry == {**svara.PROVIDER, "source": svara.SHARE_URL}
+    assert {k: ekonovus_entry[k] for k in ("id", "name", "url", "source", "monitoringSource")} == {
+        "id": "ekonovus",
+        "name": "UAB „Ekonovus“",
+        "url": "https://www.ekonovus.lt/aptarnavimo-grafikai/",
+        "source": "https://app/",
+        "monitoringSource": "kauno-ekonovus",
+    }
+    assert ekonovus_entry["refreshedAt"] == "2026-11-16T03:02:45+00:00"
+    assert ekonovus_entry["stats"] == {
+        "containers": {"glass": 3, "packaging": 6},
+        "ekonovusAddresses": 9,
+        "matched": 6,
+        "notMatched": {"town": 1, "street": 1, "house": 1},
+        # Vynuogyno g. 9, Forto g. 8, 8-1, 8-2, Kaštonų g. 2; S. Žukausko g. 1, Kadagių g. 3A
+        # and Rugio g. 2.
+        "addresses": 8,
+        "addressesWith": {"glass": 3, "packaging": 5},
+        "areas": {"glass": 2, "packaging": 1},
+    }
+    assert ekonovus_entry["warningTexts"] == [
+        "2 containers of other waste left out: …",
+        "3 of 9 Ekonovus addresses aren't in Kauno švara's file, so they get no schedule: 1 in"
+        " towns, 1 on streets and 1 at house numbers it doesn't have",
+    ]
+    assert ekonovus_entry["warnings"] == 2
+
+
+def test_a_town_of_two_elderships_without_one_is_told_by_its_street(monkeypatch):
+    # Two Jonučiai in the register, neither in Domeikavos sen., where the file lists one.
+    containers = [("", "Jonučių k.", "Bičiulių g.", "1", "ep-1")]
+    dataset, files, _ = build_with_ekonovus(monkeypatch, containers)
+    jonuciai = files["domeikavos"]["towns"]["Jonučių k."]["Bičiulių g."]["1"]
+    assert ("ekonovus", "packaging") in by_provider(dataset, jonuciai)
+
+
+def test_one_town_of_a_name_in_two_elderships_with_the_street_is_not_guessed():
+
+    part = svara.Part(
+        svara.MUNICIPALITIES[0],
+        rows=2,
+        schedules={},
+        merged=svara.Merged(
+            {
+                "Alšėnų sen.": {"Poderiškių k.": {"Lietuvių g.": {"1": set()}}},
+                "Ringaudų sen.": {"Poderiškių k.": {"Lietuvių g.": {"1": set()}}},
+            },
+            {},
+            Counter(),
+        ),
+        filled=0,
+        addresses=2,
+        registry=None,
+        warnings=[],
+    )
+    data = ekonovus_data(("", "Poderiškių k.", "Lietuvių g.", "1", "ep-1"))
+    found = svara.match_ekonovus(part, data, TODAY)
+    assert found.keys == {}
+    assert found.unmatched == {("", "Poderiškių k.", "Lietuvių g.", "1"): "town"}
+    # With its eldership, it is that one.
+    data = ekonovus_data(("Ringaudų sen.", "Poderiškių k.", "Lietuvių g.", "1", "ep-1"))
+    found = svara.match_ekonovus(part, data, TODAY)
+    assert found.keys == {("Ringaudų sen.", "Poderiškių k.", "Lietuvių g.", "1"): {"ep-1"}}
+
+
+# --- the build when Ekonovus can't be read --------------------------------------------------
+
+
+class Published:
+    """The published kauno-r folder of a site in a directory, for svara.http.get."""
+
+    def __init__(self, folder, code=None):
+        self.folder, self.code, self.asked = folder, code, []
+
+    def get(self, url, timeout=120):
+        import urllib.error
+
+        self.asked.append(url)
+        path = self.folder / url.removeprefix(svara.PUBLISHED_URL + "/")
+        if self.code or not path.exists():
+            raise urllib.error.HTTPError(url, self.code or 404, "error", {}, None)
+        return path.read_bytes()
+
+
+def run_main(monkeypatch, tmp_path, out, *args, ekonovus_fails=False):
+    """svara.main on SPELLINGS, with Ekonovus' answer for EKONOVUS (or failing)."""
+    from schedule_pipeline import ekonovus
+
+    relax(monkeypatch)
+    monkeypatch.setattr(
+        svara,
+        "MUNICIPALITIES",
+        tuple(replace(m, registry_file=tmp_path / "none.json") for m in svara.MUNICIPALITIES),
+    )
+    rows = [
+        f"Kauno r. sav.;{e};{t};{s};{h};C-{n};2026-11-20;kas 14 dienų;{w}"
+        for n, (e, t, s, h, w) in enumerate(SPELLINGS)
+    ]
+    source = tmp_path / "svara.csv"
+    source.write_text("\n".join(rows), encoding="utf-8")
+
+    def read(answer, today):
+        if ekonovus_fails:
+            raise ekonovus.ValidationError("no Power BI report on the page")
+        return ekonovus_data(*EKONOVUS)
+
+    class Today(date):
+        @classmethod
+        def today(cls):
+            return TODAY
+
+    monkeypatch.setattr(svara, "date", Today)
+    monkeypatch.setattr(ekonovus, "fetch", lambda: None)
+    monkeypatch.setattr(ekonovus, "read", read)
+    return svara.main(["--out", str(out), "--csv", str(source), *args])
+
+
+def schedule(folder):
+    import json
+
+    return json.loads((folder / "schedule.json").read_text(encoding="utf-8"))
+
+
+def test_without_ekonovus_its_published_part_is_kept(monkeypatch, tmp_path, capsys):
+    yesterday = tmp_path / "site" / "kauno-r"
+    assert run_main(monkeypatch, tmp_path, yesterday) == 0
+    published = schedule(yesterday)
+    site = Published(yesterday)
+    monkeypatch.setattr(svara.http, "get", site.get)
+    today = tmp_path / "today"
+    assert run_main(monkeypatch, tmp_path, today, ekonovus_fails=True) == 0
+    built = schedule(today)
+    # Kauno švara's part is today's; Ekonovus' is yesterday's, at the same addresses.
+    assert built["generatedAt"] >= published["generatedAt"]
+    assert built["providers"] == published["providers"]
+    assert built["areas"] == published["areas"]
+    for name in ("akademijos", "domeikavos"):
+        path = f"addresses/{name}.json"
+        assert (today / path).read_text(encoding="utf-8") == (yesterday / path).read_text(
+            encoding="utf-8"
+        )
+    assert site.asked[0] == f"{svara.PUBLISHED_URL}/schedule.json"
+    out = capsys.readouterr().out
+    assert "::warning::The Ekonovus part of the Kauno r. build failed; the data published on" in out
+    assert "Today's read failed (published data from" in out
+
+
+def test_kept_ekonovus_follows_merged_spellings_and_drops_gone_addresses():
+    part = svara.Part(
+        svara.MUNICIPALITIES[0],
+        rows=1,
+        schedules={},
+        merged=svara.Merged(
+            {"Akademijos sen.": {"Akademijos mstl.": {"Vynuogyno g.": {"9": set()}}}},
+            {
+                ("Akademijos sen.", "Akademija", "Vynuogyno g.", "9"): (
+                    "Akademijos sen.",
+                    "Akademijos mstl.",
+                    "Vynuogyno g.",
+                    "9",
+                )
+            },
+            Counter(),
+        ),
+        filled=0,
+        addresses=1,
+        registry=None,
+        warnings=[],
+    )
+    areas = [
+        {"id": "kh-1", "kind": "household", "dates": ["2026-11-20"]},
+        {
+            "id": "ep-1",
+            "kind": "packaging",
+            "dates": ["2026-10-01", "2026-11-25"],
+            "provider": "ekonovus",
+        },
+    ]
+    entry = {
+        "id": "ekonovus",
+        "generatedAt": "2026-11-15T05:00:00+00:00",
+        "stats": {"addresses": 2},
+    }
+    published = {"areas": areas, "providers": [{"id": "kauno-svara"}, entry]}
+    files = {
+        "akademijos": {
+            "eldership": "Akademijos sen.",
+            "towns": {"Akademija": {"Vynuogyno g.": {"9": [0, 1]}, "Forto g.": {"8": [1]}}},
+        }
+    }
+    kept = svara.kept_ekonovus(part, published, files, TODAY, "OSError: down")
+    assert kept.keys == {("Akademijos sen.", "Akademijos mstl.", "Vynuogyno g.", "9"): {"ep-1"}}
+    # Dates older than KEEP_DAYS go, as they would in today's build.
+    assert kept.areas == {"ep-1": {**areas[1], "dates": ["2026-11-25"]}}
+    assert kept.entry["generatedAt"] == "2026-11-15T05:00:00+00:00"
+    assert kept.entry["stats"] == {"addresses": 1, "addressesWith": {"packaging": 1}}
+    assert kept.error == "OSError: down"
+    # Nothing of Ekonovus' published: nothing kept.
+    assert (
+        svara.kept_ekonovus(part, {"areas": areas[:1], "providers": []}, files, TODAY, "") is None
+    )
+    assert svara.kept_ekonovus(part, None, {}, TODAY, "") is None
+
+
+def test_without_ekonovus_nor_its_published_part_kauno_svara_is_built(
+    monkeypatch, tmp_path, capsys
+):
+    monkeypatch.setattr(svara.http, "get", Published(tmp_path / "nothing").get)
+    out = tmp_path / "kauno-r"
+    assert run_main(monkeypatch, tmp_path, out, ekonovus_fails=True) == 0
+    built = schedule(out)
+    assert [p["id"] for p in built["providers"]] == ["kauno-svara"]
+    assert not [a for a in built["areas"] if a.get("provider")]
+    assert "there is no published data to keep, so it is left out" in capsys.readouterr().out
+
+
+def test_without_ekonovus_and_the_published_files_the_build_fails(monkeypatch, tmp_path, capsys):
+    # Leaving Ekonovus' part out could take schedules away: the daily job keeps yesterday's folder.
+    monkeypatch.setattr(svara.http, "get", Published(tmp_path, code=503).get)
+    out = tmp_path / "kauno-r"
+    assert run_main(monkeypatch, tmp_path, out, ekonovus_fails=True) == 1
+    assert not out.exists()
+    assert "Ekonovus can't be read" in capsys.readouterr().err
+
+
+def test_strict_fails_without_ekonovus(monkeypatch, tmp_path, capsys):
+    # The live check of a pull request: Ekonovus not read is a failure.
+    out = tmp_path / "kauno-r"
+    assert run_main(monkeypatch, tmp_path, out, "--strict", ekonovus_fails=True) == 1
+    assert not out.exists()
+    assert "Validation failed: Ekonovus: no Power BI report" in capsys.readouterr().err
+    assert run_main(monkeypatch, tmp_path, out, "--strict") == 0
+    assert [p["id"] for p in schedule(out)["providers"]] == ["kauno-svara", "ekonovus"]
+
+
+def test_a_saved_answer_is_read_instead_of_the_report(monkeypatch, tmp_path):
+    from schedule_pipeline import ekonovus
+
+    saved = []
+    relax(monkeypatch, max_skipped=0.5)
+    monkeypatch.setattr(ekonovus, "fetch", lambda: pytest.fail("asked the report"))
+    monkeypatch.setattr(ekonovus.Answer, "load", classmethod(lambda cls, path: saved.append(path)))
+    monkeypatch.setattr(ekonovus, "read", lambda answer, today: ekonovus_data(*EKONOVUS))
+    part = svara.read(CSV.encode("utf-8"), TODAY)[0][0]
+    svara.read_ekonovus(part, tmp_path / "answer.json", TODAY)
+    assert saved == [tmp_path / "answer.json"]
