@@ -232,7 +232,7 @@ tests:
   - name: one missed scrape resolves nothing
     interval: 15m
     input_series:
-      # As two tests above, with the scrape at 32h00 failed.
+      # As three tests above, with the scrape at 32h00 failed.
       - series: 'siuksliaveze_status_checked_timestamp_seconds{job="siuksliaveze-data"}'
         values: "0x127 _ 0x15"
       - series: 'siuksliaveze_data_generated_timestamp_seconds{job="siuksliaveze-data",source="nemencine"}'
@@ -261,6 +261,67 @@ tests:
             exp_annotations:
               summary: "Schedule data of zarasai is 2d 8h 15m 0s old"
               description: *stale
+
+  - name: a fetch outage keeps ScheduleDataNotPublished firing until ScheduleDataNotScraped fires
+    interval: 15m
+    input_series:
+      # The job stopped after the run at 0h00, and from 32h00 every fetch fails (32h00 to
+      # 34h15). ScheduleDataNotScraped is pending from 32h00 and fires at 34h00, the 9th failed
+      # fetch. ScheduleDataNotPublished's last sample, from 31h45, stays in its [2h30m] window
+      # until 34h15, so it fires through the outage until NotScraped has taken over.
+      - series: 'siuksliaveze_status_checked_timestamp_seconds{job="siuksliaveze-data"}'
+        values: "0x127"
+      - series: 'siuksliaveze_data_generated_timestamp_seconds{job="siuksliaveze-data",source="nemencine"}'
+        values: "-600x127"
+      - series: 'up{job="siuksliaveze-data"}'
+        values: "1x127 0x9"
+    alert_rule_test:
+      # Two failed fetches in a row: the last sample is 44 minutes old.
+      - eval_time: 32h29m
+        alertname: ScheduleDataNotPublished
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              severity: warning
+            exp_annotations:
+              summary: "The daily job hasn't published for 1d 8h 29m 0s"
+              description: "Check the last run of the Schedule data workflow on GitHub."
+      - eval_time: 34h14m
+        alertname: ScheduleDataNotPublished
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              severity: warning
+            exp_annotations:
+              summary: "The daily job hasn't published for 1d 10h 14m 0s"
+              description: "Check the last run of the Schedule data workflow on GitHub."
+      - eval_time: 34h14m
+        alertname: ScheduleDataNotScraped
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              severity: warning
+            exp_annotations:
+              summary: "metrics.txt can't be fetched from GitHub Pages"
+      # The last sample has left the window: NotScraped's alert is the one left.
+      - eval_time: 34h15m
+        alertname: ScheduleDataNotPublished
+    promql_expr_test:
+      # Firing from 30h31m without a break: never back to pending after it first fired.
+      - expr: group by (alertname, alertstate) (last_over_time(ALERTS{alertname="ScheduleDataNotPublished",alertstate="pending"}[3h43m]))
+        eval_time: 34h14m
+        exp_samples: []
+      - expr: group by (alertname, alertstate) (last_over_time(ALERTS[35h]))
+        eval_time: 34h14m
+        exp_samples:
+          - labels: '{alertname="ScheduleDataNotPublished",alertstate="pending"}'
+            value: 1
+          - labels: '{alertname="ScheduleDataNotPublished",alertstate="firing"}'
+            value: 1
+          - labels: '{alertname="ScheduleDataNotScraped",alertstate="pending"}'
+            value: 1
+          - labels: '{alertname="ScheduleDataNotScraped",alertstate="firing"}'
+            value: 1
 
   - name: no checked time in metrics.txt raises no alert per source
     interval: 15m
@@ -961,6 +1022,122 @@ tests:
       # Acknowledged: back to 0 at 50h00.
       - eval_time: 50h10m
         alertname: ScheduleDataNewWarnings
+
+  - name: a fetch outage keeps ScheduleDataNewWarnings firing until ScheduleDataNotScraped fires
+    interval: 15m
+    input_series:
+      # nemezio has 2 new warnings from 0h00 (firing from 0h30); from 4h00 every fetch fails.
+      # NotScraped fires at 6h00, the 9th failed fetch; the last sample, from 3h45, stays in
+      # the [2h30m] window until 6h15.
+      - series: 'siuksliaveze_data_new_warnings{job="siuksliaveze-data",source="nemezio"}'
+        values: "2x15"
+      - series: 'up{job="siuksliaveze-data"}'
+        values: "1x15 0x9"
+    alert_rule_test:
+      - eval_time: 6h14m
+        alertname: ScheduleDataNewWarnings
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              source: nemezio
+              severity: warning
+            exp_annotations:
+              summary: "nemezio: 2 new build warnings (not in pipeline/known-warnings.json)"
+              dashboard: "https://aurimasnav.github.io/atlieku-surinkimo-grafikas/warnings.html#nemezio"
+      - eval_time: 6h14m
+        alertname: ScheduleDataNotScraped
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              severity: warning
+            exp_annotations:
+              summary: "metrics.txt can't be fetched from GitHub Pages"
+    promql_expr_test:
+      # Firing from 0h30 without a break.
+      - expr: group by (alertname, alertstate) (last_over_time(ALERTS{alertname="ScheduleDataNewWarnings",alertstate="pending"}[5h43m]))
+        eval_time: 6h14m
+        exp_samples: []
+
+  - name: a source that leaves metrics.txt takes its new warnings alert along
+    interval: 15m
+    input_series:
+      # nemezio has 2 new warnings and leaves the file after the fetch at 3h45, while the file
+      # is still fetched (ScheduleDataSourceMissing's case). Its last sample leaves the [45m]
+      # windows at 4h30, and the alert goes with it rather than staying for 2h30m.
+      - series: 'siuksliaveze_data_new_warnings{job="siuksliaveze-data",source="nemezio"}'
+        values: "2x15"
+      - series: 'siuksliaveze_data_new_warnings{job="siuksliaveze-data",source="panevezio-r"}'
+        values: "0x40"
+      - series: 'up{job="siuksliaveze-data"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 4h29m
+        alertname: ScheduleDataNewWarnings
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              source: nemezio
+              severity: warning
+            exp_annotations:
+              summary: "nemezio: 2 new build warnings (not in pipeline/known-warnings.json)"
+              dashboard: "https://aurimasnav.github.io/atlieku-surinkimo-grafikas/warnings.html#nemezio"
+      - eval_time: 4h30m
+        alertname: ScheduleDataNewWarnings
+      - eval_time: 9h
+        alertname: ScheduleDataNewWarnings
+    promql_expr_test:
+      - expr: group by (alertname, alertstate) (last_over_time(ALERTS[10h]))
+        eval_time: 9h
+        exp_samples:
+          - labels: '{alertname="ScheduleDataNewWarnings",alertstate="pending"}'
+            value: 1
+          - labels: '{alertname="ScheduleDataNewWarnings",alertstate="firing"}'
+            value: 1
+
+  - name: two missed scrapes in a row resolve no ScheduleDataShrank or ScheduleDataRunsOut
+    interval: 15m
+    input_series:
+      # nemencine: 100 places until 24h00, 80 from 24h15; the fetches at 24h30 and 24h45 fail.
+      - series: 'siuksliaveze_data_places{job="siuksliaveze-data",source="nemencine"}'
+        values: "100x96 80 _ _ 80x6"
+      # mazeikiai: mixed waste ends 5 days after the start, so ScheduleDataRunsOut is pending
+      # from 0h00 and fires at 1h00; the fetches at 24h30 and 24h45 fail here too.
+      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="mazeikiai",kind="household"}'
+        values: "432000x97 _ _ 432000x6"
+      - series: 'up{job="siuksliaveze-data"}'
+        values: "1x97 0 0 1x6"
+    alert_rule_test:
+      # 44 minutes after the last sample, between the two failed fetches and the next one.
+      - eval_time: 24h59m
+        alertname: ScheduleDataShrank
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              source: nemencine
+              severity: warning
+            exp_annotations:
+              summary: "nemencine covers 10% fewer places than yesterday"
+      - eval_time: 24h59m
+        alertname: ScheduleDataRunsOut
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              source: mazeikiai
+              kind: household
+              severity: warning
+            exp_annotations:
+              summary: "mazeikiai: the household schedule ends within a week"
+    promql_expr_test:
+      # Neither went back to pending or away while the two fetches failed.
+      - expr: group by (alertname, alertstate) (last_over_time(ALERTS{alertname="ScheduleDataRunsOut",alertstate="pending"}[24h]))
+        eval_time: 25h30m
+        exp_samples: []
+      # Firing at each of the 76 evaluations from 24h15 to 25h30.
+      - expr: sum by (alertname) (count_over_time(ALERTS{alertname="ScheduleDataShrank",alertstate="firing"}[1h16m]))
+        eval_time: 25h30m
+        exp_samples:
+          - labels: '{alertname="ScheduleDataShrank"}'
+            value: 76
 
   - name: a source disappears from metrics.txt before it has the list
     interval: 15m

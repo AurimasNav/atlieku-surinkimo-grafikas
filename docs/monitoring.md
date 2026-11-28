@@ -516,12 +516,17 @@ scrape_configs:
 
 Alert rules:
 
-Every rule reads the newest sample of the last 30 minutes with `last_over_time(...[30m])`, but
-`ScheduleDataSourceMissing`, which reads longer windows (`[45m]`, `[2h30m]`; see its comment). A
-plain selector like `siuksliaveze_data_places` only looks back 5 minutes (Prometheus'
-`--query.lookback-delta`), so with a 15-minute scrape it has no value for 10 of every 15
-minutes: alerts with `for:` never fire, and the others fire and resolve every 15 minutes.
-Keep the window at least twice the scrape interval.
+Every rule reads the newest sample of a window with `last_over_time(...)`. A plain selector like
+`siuksliaveze_data_places` only looks back 5 minutes (Prometheus' `--query.lookback-delta`), so
+with a 15-minute scrape it has no value for 10 of every 15 minutes: alerts with `for:` never
+fire, and the others fire and resolve every 15 minutes. Keep every window at least twice the
+scrape interval (`[30m]`).
+
+A failed fetch leaves a gap in every series but `up`, which gets a 0, and a window bridges
+(window / 15 minutes - 1) failed fetches in a row. Once it is empty, an alert that should stay
+until someone fixes something resolves with nothing fixed and fires again after its `for:`. So
+those rules read longer windows: `[45m]` bridges two failed fetches in a row, `[2h30m]` nine,
+until `ScheduleDataNotScraped` has fired (at the 9th). Each rule says which window and why.
 
 ```yaml
 groups:
@@ -531,8 +536,11 @@ groups:
         # The job runs daily at 04:17 UTC and writes checked_timestamp at the end of every run
         # that publishes, whatever its sources' builds did: 30 hours means the job itself missed
         # a run (the schedule didn't start, the run hit its time limit, the deploy failed). One
-        # alert for all sources.
-        expr: time() - last_over_time(siuksliaveze_status_checked_timestamp_seconds[30m]) > 30 * 3600
+        # alert for all sources. [2h30m] bridges nine failed fetches in a row, so in a fetch
+        # outage it keeps firing until ScheduleDataNotScraped has fired (at the 9th); a shorter
+        # window would resolve it before that one fires. The newest sample still wins, so a
+        # publish clears it at the next evaluation.
+        expr: time() - last_over_time(siuksliaveze_status_checked_timestamp_seconds{job="siuksliaveze-data"}[2h30m]) > 30 * 3600
         for: 30m
         labels: { severity: warning }
         annotations:
@@ -544,26 +552,48 @@ groups:
         # It fires 30 hours after the source's last good build. While the whole job is late,
         # every source is about as old as the checked time, so only ScheduleDataNotPublished
         # fires. max(): `on ()` needs one checked series.
+        # [30m], not [45m]: a source the run drops from metrics.txt keeps its last, old sample
+        # in the window next to the new checked time for the window less one scrape. [30m]
+        # holds it 15 minutes, well under the `for: 30m`; [45m] would hold it the whole 30
+        # minutes, the edge of firing next to ScheduleDataSourceMissing (two alerts for one
+        # cause). So two failed fetches in a row still resolve it once.
         expr: |-
-          (time() - last_over_time(siuksliaveze_data_generated_timestamp_seconds[30m]) > 30 * 3600)
+          (time() - last_over_time(siuksliaveze_data_generated_timestamp_seconds{job="siuksliaveze-data"}[30m]) > 30 * 3600)
             and
-          (max(last_over_time(siuksliaveze_status_checked_timestamp_seconds[30m]))
-            - on () group_right last_over_time(siuksliaveze_data_generated_timestamp_seconds[30m])
+          (max(last_over_time(siuksliaveze_status_checked_timestamp_seconds{job="siuksliaveze-data"}[30m]))
+            - on () group_right last_over_time(siuksliaveze_data_generated_timestamp_seconds{job="siuksliaveze-data"}[30m])
             > 2 * 3600)
         for: 30m
         labels: { severity: warning }
         annotations:
           summary: "Schedule data of {{ $labels.source }} is {{ $value | humanizeDuration }} old"
           description: "The daily build of this source fails, so the job keeps publishing its old data. See the Schedule data workflow on GitHub."
+      # [45m] on both sides keeps it firing through two failed fetches in a row.
       - alert: ScheduleDataShrank
-        expr: last_over_time(siuksliaveze_data_places[30m]) < 0.9 * last_over_time(siuksliaveze_data_places[30m] offset 1d)
+        expr: |-
+          last_over_time(siuksliaveze_data_places{job="siuksliaveze-data"}[45m])
+            < 0.9 * last_over_time(siuksliaveze_data_places{job="siuksliaveze-data"}[45m] offset 1d)
         labels: { severity: warning }
         annotations:
           summary: "{{ $labels.source }} covers 10% fewer places than yesterday"
       # A warning pipeline/known-warnings.json doesn't list (new typo or renamed place?). It
-      # stays until the parser is fixed or the warning acknowledged (see Build warnings).
+      # stays until the parser is fixed or the warning acknowledged (see Build warnings), so
+      # [2h30m], as for ScheduleDataNotPublished: it keeps firing through a fetch outage until
+      # ScheduleDataNotScraped has fired. The 0 published after a fix or an acknowledgement
+      # still clears it at the next evaluation. The `unless` part drops a source that left
+      # metrics.txt while the file is fetched (ScheduleDataSourceMissing's alert; same [45m]
+      # windows as that rule's), so its last warnings don't stay for 2h30m beside that alert.
       - alert: ScheduleDataNewWarnings
-        expr: last_over_time(siuksliaveze_data_new_warnings[30m]) > 0
+        expr: |-
+          last_over_time(siuksliaveze_data_new_warnings{job="siuksliaveze-data"}[2h30m]) > 0
+            unless on (source)
+          (
+            group by (source) (last_over_time(siuksliaveze_data_new_warnings{job="siuksliaveze-data"}[2h30m]))
+              unless on (source)
+            group by (source) (last_over_time(siuksliaveze_data_new_warnings{job="siuksliaveze-data"}[45m]))
+              and on ()
+            (max_over_time(up{job="siuksliaveze-data"}[45m]) == 1)
+          )
         for: 30m
         labels: { severity: warning }
         annotations:
@@ -721,61 +751,62 @@ groups:
       # all year (the 2026 data has dates in every month) and ends on 31 December 2026, so this
       # fires from 24 December until next year's mixed waste is read. Not packaging and glass
       # (2026: April to December) nor green waste (December only): their gap over winter is normal.
+      # [45m] keeps it firing through two failed fetches in a row.
       - alert: ScheduleDataRunsOut
         expr: |-
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source=~"mazeikiai|telsiai|plunge"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source=~"mazeikiai|telsiai|plunge"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source=~"klaipedos|jurbarkas|siauliai|rietavas",kind=~"household|packaging"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source=~"klaipedos|jurbarkas|siauliai|rietavas",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="alytus",kind="household"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="alytus",kind="household"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="radviliskis",kind=~"household|packaging"}[30m]) - time() < 2 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="radviliskis",kind=~"household|packaging"}[45m]) - time() < 2 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="silale"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="silale"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="taurage",kind=~"household|packaging|food"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="taurage",kind=~"household|packaging|food"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="pagegiai",kind=~"household|packaging|glass"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="pagegiai",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source=~"pasvalys|rokiskis|birzai|panevezio-r",kind=~"household|packaging|glass"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source=~"pasvalys|rokiskis|birzai|panevezio-r",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source=~"marijampole|vilkaviskis|kalvarija|kazluruda|sakiai",kind=~"household|packaging|food"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source=~"marijampole|vilkaviskis|kalvarija|kazluruda|sakiai",kind=~"household|packaging|food"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="raseiniai",kind=~"household|packaging|glass"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="raseiniai",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="jonava",kind=~"household|packaging"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="jonava",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="kretinga",kind=~"household|packaging|food"}[30m]) - time() < 2 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kretinga",kind=~"household|packaging|food"}[45m]) - time() < 2 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source=~"silute|trakai|salcininkai"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source=~"silute|trakai|salcininkai"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="kedainiai",kind=~"household|packaging"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kedainiai",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="moletai",kind=~"household|packaging"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="moletai",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="skuodas",kind=~"household|packaging"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="skuodas",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="ukmerge",kind=~"household|packaging"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="ukmerge",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="anyksciai",kind=~"household|packaging|glass"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="anyksciai",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="utena",kind=~"household|packaging"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="utena",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="ignalina",kind=~"household|packaging"}[30m]) - time() < 2 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="ignalina",kind=~"household|packaging"}[45m]) - time() < 2 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="elektrenai",kind=~"household|packaging"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="elektrenai",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="sirvintos",kind="household"}[30m]) - time() < 2 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind="household"}[45m]) - time() < 2 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="sirvintos",kind=~"packaging|glass"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind=~"packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="kupiskis",kind="packaging"}[30m]) - time() < 2 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="packaging"}[45m]) - time() < 2 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="svencionys",kind="packaging"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="svencionys",kind="packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="zarasai",kind=~"packaging|glass"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind=~"packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{source="kaisiadorys",kind="household"}[30m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind="household"}[45m]) - time() < 7 * 86400
         for: 1h
         labels: { severity: warning }
         annotations:
