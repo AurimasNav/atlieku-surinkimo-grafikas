@@ -27,6 +27,7 @@ import {
   type Region,
   regionOf,
   searchGuide,
+  unknownKinds,
 } from '@/lib/guide';
 import { useMotion } from '@/lib/motion';
 import { placeLabel, resolvePlace, sourcePageUrl } from '@/lib/resolve';
@@ -67,6 +68,8 @@ export default function Guide() {
   const region = regionOf(place, resolved);
   // Without the data every official container would look missing.
   const available = data ? availableKinds(place, resolved) : undefined;
+  // Containers its company may have given it without publishing their dates (Kaišiadorių r. food waste).
+  const unknown = data ? unknownKinds(place, resolved) : [];
   const placeName = placeLabel(place, resolved).name;
   const browsing = !deferred.trim() && !category;
   const results = useMemo(
@@ -128,7 +131,7 @@ export default function Guide() {
       renderItem={({ item }) => (
         <GuideRow
           item={item}
-          advice={advise(item, region, available)}
+          advice={advise(item, region, available, unknown)}
           language={language}
           region={region}
           open={open === item.id}

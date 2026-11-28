@@ -1,6 +1,7 @@
-import { KAUNO_SOURCE_PAGE_URL, SOURCE_PAGE_URL } from './config';
+import { KAISIADORYS_SOURCE_PAGE_URL, KAUNO_SOURCE_PAGE_URL, SOURCE_PAGE_URL } from './config';
 import { customDates, type CustomSchedule } from './custom-schedule';
 import { parseIsoDate } from './dates';
+import { isKaisiadorysAddress, kaisiadorysProvider } from './kaisiadorys';
 import { type KaunoAddress, kaunoKey } from './kauno';
 import { type Area, isCurrent, type Location, personalsOf, type ScheduleData, WASTE_KINDS, type WasteKind } from './schedule';
 
@@ -164,11 +165,16 @@ export const isWebPage = (url: string | undefined): url is string => /^https?:\/
 
 /**
  * The official schedule page of the company that serves the place: Kauno švara for an address
- * of its data (Kauno r., Kaišiadorių r.), otherwise the `provider` of the location (or of a row
- * picked by hand) as listed in the data. Places without one are Nemenčinės komunalininkas', as in
- * data published before.
+ * of its data (Kauno r.; SĮ „Kaišiadorių paslaugos“ for one of Kaišiadorių r. saved from it before
+ * it left that data), otherwise the `provider` of the location (or of a row picked by hand) as
+ * listed in the data. Places without one are Nemenčinės komunalininkas', as in data published
+ * before.
  */
 export function sourcePageUrl(data: ScheduleData | null, place: Place | null, resolved: Resolved): string {
+  if (place?.kauno && isKaisiadorysAddress(place.kauno)) {
+    const { url } = kaisiadorysProvider(data);
+    return isWebPage(url) ? url : KAISIADORYS_SOURCE_PAGE_URL;
+  }
   if (place?.kauno) return KAUNO_SOURCE_PAGE_URL;
   const id = resolved.location?.provider ?? resolved.areas.find((area) => !isCustomArea(area))?.provider;
   const url = data?.providers?.find((provider) => provider.id === id)?.url;

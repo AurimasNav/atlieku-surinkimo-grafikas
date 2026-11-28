@@ -36,8 +36,8 @@ export type GuideCategory = (typeof GUIDE_CATEGORIES)[number];
 
 /**
  * Waste companies whose rules differ in places: the two in Vilniaus r., Kauno švara and
- * Ekonovus in Kauno r. and Kaišiadorių r. (one region here, with the sites of the Kaunas regional
- * centre) and the Telšiai regional centre (TRATC). Other companies get the general rules.
+ * Ekonovus in Kauno r. (one region here, with the sites of the Kaunas regional centre) and the
+ * Telšiai regional centre (TRATC). Other companies get the general rules.
  */
 export const REGIONS = ['nemencine', 'nemezio', 'kauno', 'mazeikiai'] as const;
 export type Region = (typeof REGIONS)[number];
@@ -50,7 +50,21 @@ const SAME_RULES = new Map<string, Region>([
   ['telsiai', 'mazeikiai'],
   ['plunge', 'mazeikiai'],
   ['rietavas', 'mazeikiai'],
+  // Kaišiadorių r. (SĮ „Kaišiadorių paslaugos“) is in the Kaunas regional centre's area, with a
+  // site in Kaišiadorys (kaunoratc.lt/dgasa), and its glass and packaging are Ekonovus' (the
+  // company's schedules page lists them as Ekonovus' schedules), as in Kauno r. Kauno švara's tip
+  // about food waste bags is for places with a food waste bin in the data, which it has none of.
+  ['kaisiadorys', 'kauno'],
 ]);
+
+/**
+ * Waste types a company collects in some of its places without publishing their dates, so the
+ * data can't tell whether a place has that container: SĮ „Kaišiadorių paslaugos“ collects food
+ * waste separately in Kaišiadorys, Žiežmariai, Rumšiškės, Gudiena, Pravieniškės, Aviliai and
+ * Stasiūnai (https://www.kaisiadoriupaslaugos.lt/informacija-gyventojams-7/), and its schedules
+ * have no food waste.
+ */
+const UNPUBLISHED_KINDS = new Map<string, WasteKind[]>([['kaisiadorys', ['food']]]);
 
 export type GuideRule = {
   /** Where it goes, best first; more than one reads "A, or B". */
@@ -60,7 +74,7 @@ export type GuideRule = {
   tip?: Localized;
   /**
    * The tip is about this container (Kauno švara's bags for food waste): where the place doesn't
-   * have it, as in Kaišiadorių r., the item's general tip is shown instead.
+   * have it, the item's general tip is shown instead.
    */
   tipFor?: WasteKind;
 };
@@ -200,6 +214,16 @@ export function availableKinds(place: Place | null, resolved: Resolved): Set<Was
   return kinds;
 }
 
+/**
+ * Containers the place may or may not have: the user didn't say, and its company collects them
+ * in some places without publishing the dates (UNPUBLISHED_KINDS).
+ */
+export function unknownKinds(place: Place | null, resolved: Resolved): WasteKind[] {
+  if (!place || place.kauno) return [];
+  const kinds = UNPUBLISHED_KINDS.get(resolved.location?.provider ?? '') ?? [];
+  return kinds.filter((kind) => place.choices[kind] === undefined && resolved.kinds[kind].status === 'none');
+}
+
 /** Where things go when the place has no container of `kind`. */
 function defaultFallback(kind: WasteKind, item: GuideItem, region: Region | undefined): Destination[] {
   switch (kind) {
@@ -221,10 +245,15 @@ const unique = <T>(list: T[]) => [...new Set(list)];
 
 /**
  * Where the item goes for this place. `available` comes from availableKinds(): a container the
- * place doesn't have is replaced by the fallback, and when we don't know, the fallback for the
- * first container is given as `otherwise`.
+ * place doesn't have is replaced by the fallback, and when we don't know (no place, or one of
+ * `unknown`, from unknownKinds()), the fallback for the first container is given as `otherwise`.
  */
-export function advise(item: GuideItem, region: Region | undefined, available: Set<WasteKind> | undefined): Advice {
+export function advise(
+  item: GuideItem,
+  region: Region | undefined,
+  available: Set<WasteKind> | undefined,
+  unknown: WasteKind[] = [],
+): Advice {
   const rule: GuideRule = { to: item.to, fallback: item.fallback, tip: item.tip, ...(region && item.regions?.[region]) };
   const tip = rule.tipFor && available && !available.has(rule.tipFor) ? item.tip : rule.tip;
   const fallbackFor = (kind: WasteKind) => {
@@ -239,12 +268,17 @@ export function advise(item: GuideItem, region: Region | undefined, available: S
     return { to: rule.to, tip, otherwise: kind && { kind, to: fallbackFor(kind) } };
   }
   let missing: WasteKind | undefined;
+  let otherwise: Advice['otherwise'];
   const to = rule.to.flatMap((destination) => {
     if (!isKind(destination) || available.has(destination)) return [destination];
+    if (unknown.includes(destination)) {
+      otherwise ??= { kind: destination, to: fallbackFor(destination) };
+      return [destination];
+    }
     missing ??= destination;
     return fallbackFor(destination);
   });
-  return { to: unique(to), missing, tip };
+  return { to: unique(to), missing, ...(otherwise ? { otherwise } : {}), tip };
 }
 
 /** Lists of places for a destination in the region, where a regional waste centre publishes one. */

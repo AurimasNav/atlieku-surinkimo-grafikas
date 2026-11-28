@@ -45,6 +45,7 @@ const OFFICIAL_SCHEDULES = [
   'UAB „Kupiškio komunalininkas“: http://www.kupkom.lt/atlieku-isvezimas/',
   'Švenčionių rajono savivaldybė: https://svencionys.lt/aplinkosauga/komunaliniu-atlieku-isvezimo-grafikai/',
   'Zarasų rajono savivaldybė: https://www.zarasai.lt/veiklos-sritys/aplinkos-apsauga/atlieku-tvarkymas/269',
+  'SĮ „Kaišiadorių paslaugos“: https://www.kaisiadoriupaslaugos.lt/kaisiadoriu-atlieku-isvezimo-grafikai/',
 ]
   .map((line) => `- ${line}`)
   .join('\n');

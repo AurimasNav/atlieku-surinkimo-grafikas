@@ -31,8 +31,8 @@ Before you distribute your build (for example in the App Store or Google Play):
 
 This project is independent. It is not made, endorsed or operated by any of the waste
 companies and regional waste centres whose schedules it uses (listed in the [README](README.md)),
-by UAB "Ekonovus" (whose glass and packaging schedules for Kaunas and Kaišiadorys districts the
-app links to), or by the companies that collect the waste. Their names and the schedule data
+by UAB "Ekonovus" (whose glass and packaging schedules for Kaunas district the app links to), or
+by the companies that collect the waste. Their names and the schedule data
 they publish belong to them.
 
 ## Questions

@@ -9,11 +9,11 @@ import {
 } from './schedule';
 
 /**
- * Kauno r. and Kaišiadorių r.: schedules of UAB „Kauno švara“, published per address rather than
- * per settlement (pipeline/src/schedule_pipeline/svara.py). The app downloads the list of towns,
- * then only the address file of the user's eldership, and keeps the schedules of the user's own
- * address. Names and types say "Kauno" because Kauno r. came first; an eldership of another
- * municipality says which (`municipality`).
+ * Kauno r.: schedules of UAB „Kauno švara“, published per address rather than per settlement
+ * (pipeline/src/schedule_pipeline/svara.py). The app downloads the list of towns, then only the
+ * address file of the user's eldership, and keeps the schedules of the user's own address. An
+ * eldership of another municipality of that file says which (`municipality`): Kaišiadorių r. until
+ * November 2026, none since (its saved addresses move to its own region, lib/kaisiadorys.ts).
  */
 
 /** The municipality of an eldership that doesn't name one. */
@@ -35,7 +35,7 @@ export type KaunoIndex = {
      * "Akademija". People search for it. Added later, so older data doesn't have it.
      */
     registerNames?: Record<string, string>;
-    /** "Kaišiadorių r."; absent for the elderships of Kauno r. Added later, like registerNames. */
+    /** Another municipality's name; absent for the elderships of Kauno r. Added later, like registerNames. */
     municipality?: string;
   }[];
 };
@@ -69,11 +69,11 @@ export type KaunoTown = {
   town: string;
   /** Its name in the Address Register ("Akademija"), if that is different. */
   registerName?: string;
-  /** "Kaišiadorių r.", or absent for Kauno r. (see municipalityOf). */
+  /** Another municipality's name, or absent for Kauno r. (see municipalityOf). */
   municipality?: string;
 };
 
-/** The municipality of a town, as shown next to it: "Kauno r." or "Kaišiadorių r.". */
+/** The municipality of a town, as shown next to it: "Kauno r.", or the one the data names. */
 export const municipalityOf = (town: Pick<KaunoTown, 'municipality'>) => town.municipality ?? KAUNO_MUNICIPALITY;
 
 export const kaunoKey = (a: KaunoAddress) => [a.eldership, a.town, a.street, a.house].join('|');

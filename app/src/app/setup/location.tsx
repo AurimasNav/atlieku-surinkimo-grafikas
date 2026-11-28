@@ -61,8 +61,8 @@ export default function ChooseLocation() {
   const [locating, setLocating] = useState(false);
   const [gps, setGps] = useState<GeolocateResult | null>(null);
 
-  // Kauno r. and Kaišiadorių r. are a separate, small download; without it the search just
-  // covers less.
+  // Kauno r. is a separate, small download; without it the search just covers less. (Kaišiadorių
+  // r. left it in November 2026: its places are in the data, as the other regions'.)
   const [kauno, setKauno] = useState<KaunoTown[]>([]);
   useEffect(() => {
     fetchKaunoIndex()

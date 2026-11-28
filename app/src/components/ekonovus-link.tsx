@@ -9,10 +9,11 @@ import { spacing, useTheme } from '@/theme';
 import { AppText, KindIcon, PressableScale } from './ui';
 
 /**
- * Kauno r. (and Kaišiadorių r., the other municipality of the Kauno švara data): glass and
- * packaging containers are emptied by UAB „Ekonovus“, not Kauno švara, and its schedules are only
- * published on its website. A row like the waste types next to it that opens them. `size` is the
- * size of the waste type icons around it.
+ * Addresses of the Kauno švara data (Kauno r.): glass and packaging containers are emptied by UAB
+ * „Ekonovus“, not Kauno švara, and its schedules are only published on its website. A row like the
+ * waste types next to it that opens them. `size` is the size of the waste type icons around it.
+ * (Kaišiadorių r.'s glass and packaging are Ekonovus' too, and in the data of SĮ „Kaišiadorių
+ * paslaugos“; an address of it saved from the Kauno švara data still has the row until it moves.)
  */
 export function EkonovusLink({ size = 44, variant = 'row' }: { size?: number; variant?: 'row' | 'compact' }) {
   const { t } = useTranslation();

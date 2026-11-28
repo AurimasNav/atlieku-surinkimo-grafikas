@@ -9,10 +9,18 @@ municipalities. By publisher:
   [UAB "Nemenčinės komunalininkas"](https://www.nemenkom.lt/buitiniu-ir-pakuociu-atlieku-surinkimo-grafikas/)
   and [UAB "Nemėžio komunalininkas"](https://www.nkom.lt/kita.html), each serving its own
   elderships.
-- **Kaunas and Kaišiadorys districts**: mixed waste, and food and green waste in Kaunas
-  district, from the open-data file of [UAB "Kauno švara"](https://grafikai.svara.lt/). Glass
-  and packaging there are collected by UAB "Ekonovus", which doesn't publish its schedules as
-  data; the app links to [its schedules](https://www.ekonovus.lt/aptarnavimo-grafikai/).
+- **Kaunas district**: mixed waste, and food and green waste, from the open-data file of
+  [UAB "Kauno švara"](https://grafikai.svara.lt/). Glass and packaging there are collected by
+  UAB "Ekonovus", which doesn't publish its schedules as data; the app links to
+  [its schedules](https://www.ekonovus.lt/aptarnavimo-grafikai/).
+- **Kaišiadorys district**: mixed waste, packaging and glass, and green waste in some places, from
+  the schedules page of the municipal company that collects the waste,
+  [SĮ "Kaišiadorių paslaugos"](https://www.kaisiadoriupaslaugos.lt/kaisiadoriu-atlieku-isvezimo-grafikai/),
+  which took over from UAB "Švara ID" on 16 November 2026. Glass and packaging are collected by
+  UAB "Ekonovus", and the page has their schedules too. Food waste, collected separately in some
+  towns and villages since November 2026, is only in a PDF on that page, not in the app. Before
+  that the district came from Kauno švara's file; the app moves addresses saved from it to their
+  village, or street of Kaišiadorys.
 - **Mažeikiai, Telšiai and Plungė districts and Rietavas municipality**: mixed waste, packaging
   and glass, and food waste in Mažeikiai, Plungė and a few villages, from the spreadsheets of
   the regional waste centre,

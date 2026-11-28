@@ -13,6 +13,7 @@ import {
   REGIONS,
   regionOf,
   searchGuide,
+  unknownKinds,
 } from './guide';
 import { GUIDE_ITEMS } from './guide-items';
 import { kaunoKey } from './kauno';
@@ -150,7 +151,7 @@ describe('advise', () => {
   it("gives Kauno švara's food waste bag tip only where the address has a food waste bin", () => {
     const bag = item('peels').regions?.kauno?.tip;
     expect(advise(item('peels'), 'kauno', kinds('household', 'food', 'packaging', 'glass')).tip).toBe(bag);
-    // Kaišiadorių r.: mixed waste only (and Ekonovus' glass and packaging).
+    // An address without a food waste bin (mixed waste, and Ekonovus' glass and packaging).
     const kaisiadorys = kinds('household', 'packaging', 'glass');
     expect(advise(item('peels'), 'kauno', kaisiadorys)).toMatchObject({ to: ['compost', 'household'], tip: undefined });
     expect(advise(item('meat-fish'), 'kauno', kaisiadorys).tip).toBeUndefined();
@@ -212,6 +213,14 @@ const locations: Location[] = [
     schedule: { household: { area: 'ph' }, packaging: { area: 'pp' } },
   },
   { id: 'simnas', name: 'Simnas', type: 'm.', district: 'Simno', provider: 'alytus', schedule: { household: { area: 'ah' } } },
+  {
+    id: 'kaisiadorys',
+    name: 'Kaišiadorys',
+    type: 'm.',
+    district: 'Kaišiadorių miesto',
+    provider: 'kaisiadorys',
+    schedule: { household: { area: 'kh' }, packaging: { area: 'kp' }, glass: { area: 'kg' }, green: { area: 'kz' } },
+  },
 ];
 const data: ScheduleData = {
   schemaVersion: 1,
@@ -229,6 +238,10 @@ const data: ScheduleData = {
     area('ph', 'household', { provider: 'plunge' }),
     area('pp', 'packaging', { provider: 'plunge' }),
     area('ah', 'household', { provider: 'alytus' }),
+    area('kh', 'household', { provider: 'kaisiadorys' }),
+    area('kp', 'packaging', { provider: 'kaisiadorys' }),
+    area('kg', 'glass', { provider: 'kaisiadorys' }),
+    area('kz', 'green', { provider: 'kaisiadorys' }),
   ],
   locations,
   personal: { key: '', areas: [] },
@@ -280,6 +293,13 @@ describe('regionOf', () => {
     }
   });
 
+  it("gives Kaišiadorių r. the Kaunas regional centre's and Ekonovus' rules", () => {
+    const kaisiadorys = at({ locationId: 'kaisiadorys', choices: {} });
+    expect(regionOf(...kaisiadorys)).toBe('kauno');
+    expect(locationsUrl('site', regionOf(...kaisiadorys))).toBe('https://kaunoratc.lt/dgasa/');
+    expect(advise(item('tyres'), regionOf(...kaisiadorys), availableKinds(...kaisiadorys)).tip).toBe(item('tyres').regions?.kauno?.tip);
+  });
+
   it("gives TRATC's rules in all four of its municipalities", () => {
     const plunge = at({ locationId: 'plunge', choices: {} });
     expect(regionOf(...plunge)).toBe('mazeikiai');
@@ -306,7 +326,7 @@ describe('availableKinds', () => {
     );
   });
 
-  it('has no food waste bin at a Kaišiadorių r. address, so no food waste bag tip', () => {
+  it('has no food waste bin at a Kaišiadorių r. address saved from the Kauno švara data (mixed waste only), so no food waste bag tip', () => {
     const place: Place = {
       kauno: { eldership: 'ziezmariu', eldershipName: 'Žiežmarių sen.', town: 'Žiežmarių mstl.', street: 'Vytauto g.', house: '1' },
       choices: {},
@@ -316,6 +336,30 @@ describe('availableKinds', () => {
     const available = availableKinds(place, resolved);
     expect(available).toEqual(kinds('household', 'packaging', 'glass'));
     expect(advise(item('peels'), regionOf(place, resolved), available)).toMatchObject({ missing: 'food', tip: undefined });
+  });
+
+  it("doesn't say a Kaišiadorių r. place has no food waste bin: some towns have one, without dates in the data", () => {
+    const place = at({ locationId: 'kaisiadorys', choices: {} });
+    const available = availableKinds(...place);
+    expect(available).toEqual(kinds('household', 'packaging', 'glass', 'green'));
+    expect(unknownKinds(...place)).toEqual(['food']);
+    // Food waste bin, or without one compost or mixed waste; Kauno švara's bag tip isn't given.
+    expect(advise(item('peels'), regionOf(...place), available, unknownKinds(...place))).toEqual({
+      to: ['food'],
+      otherwise: { kind: 'food', to: ['compost', 'household'] },
+      missing: undefined,
+      tip: item('peels').tip,
+    });
+    // The user said they don't have one.
+    const without = at({ locationId: 'kaisiadorys', choices: { food: null } });
+    expect(unknownKinds(...without)).toEqual([]);
+    expect(advise(item('peels'), regionOf(...without), availableKinds(...without), unknownKinds(...without))).toMatchObject({
+      to: ['compost', 'household'],
+      missing: 'food',
+    });
+    // Elsewhere a place without food waste in the data has no food waste bin.
+    expect(unknownKinds(...at({ locationId: 'riese', choices: {} }))).toEqual([]);
+    expect(unknownKinds(...at(kaunoPlace))).toEqual([]);
   });
 
   it("knows nothing without a place or before the place's schedules are loaded", () => {

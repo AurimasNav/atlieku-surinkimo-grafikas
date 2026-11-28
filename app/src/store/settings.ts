@@ -33,6 +33,11 @@ type SettingsState = {
   setKaunoAddress: (address: KaunoAddress) => void;
   /** A saved Kauno r. address (`key`), as the data writes it now: keeps every answer. */
   moveKaunoAddress: (key: string, address: KaunoAddress) => void;
+  /**
+   * A saved address of the Kauno švara data (`key`) that is a place of schedule.json now
+   * (lib/kaisiadorys.ts): keeps the user's own schedules and "I don't have this container" answers.
+   */
+  moveKaunoToLocation: (key: string, locationId: string, street?: string) => void;
   /** Answers one waste type: an area id, or null for "I don't have this container". */
   choose: (kind: WasteKind, areaId: string | null) => void;
   /** Sets (or with undefined removes) the user's own schedule for one waste type. */
@@ -82,6 +87,17 @@ export const useSettings = create<SettingsState>()(
       moveKaunoAddress: (key, kauno) =>
         set((state) => {
           const move = (place: Place | null) => (place?.kauno && kaunoKey(place.kauno) === key ? { ...place, kauno } : place);
+          return { place: move(state.place), otherPlaces: state.otherPlaces.map((saved) => ({ ...saved, place: move(saved.place) })) };
+        }),
+      moveKaunoToLocation: (key, locationId, street) =>
+        set((state) => {
+          const move = (place: Place | null): Place | null => {
+            if (!place?.kauno || kaunoKey(place.kauno) !== key) return place;
+            // A row picked by hand meant nothing for an address (resolvePlace): only "I don't
+            // have it" carries over.
+            const choices = Object.fromEntries(Object.entries(place.choices).filter(([, choice]) => choice === null));
+            return { locationId, ...(street ? { street } : {}), choices, ...(place.custom ? { custom: place.custom } : {}) };
+          };
           return { place: move(state.place), otherPlaces: state.otherPlaces.map((saved) => ({ ...saved, place: move(saved.place) })) };
         }),
       choose: (kind, areaId) =>
