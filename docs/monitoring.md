@@ -504,7 +504,8 @@ scrape_configs:
 
 Alert rules:
 
-Every rule reads the newest sample of the last 30 minutes with `last_over_time(...[30m])`. A
+Every rule reads the newest sample of the last 30 minutes with `last_over_time(...[30m])`, but
+`ScheduleDataSourceMissing`, which reads longer windows (`[45m]`, `[2h30m]`; see its comment). A
 plain selector like `siuksliaveze_data_places` only looks back 5 minutes (Prometheus'
 `--query.lookback-delta`), so with a 15-minute scrape it has no value for 10 of every 15
 minutes: alerts with `for:` never fire, and the others fire and resolve every 15 minutes.
