@@ -92,33 +92,11 @@ def read(site: Path) -> tuple[dict, dict[str, list[str] | None]]:
     # zarasu-r is Zarasų r. (schedule_pipeline.zarasai), "zarasai".
     # kaisiadoriu-r is Kaišiadorių r. (schedule_pipeline.kaisiadorys), "kaisiadorys": read from
     # Kauno švara's file with Kauno r. until its operator changed on 16 November 2026.
+    # Every build's folder (live_builds.BUILDS), but Kauno švara's, which has a format of its own.
     for path in (
-        site / "schedule.json",
-        site / "mazeikiu-r" / "schedule.json",
-        site / "klaipedos-r" / "schedule.json",
-        site / "jurbarko-r" / "schedule.json",
-        site / "sratc" / "schedule.json",
-        site / "alytaus-ratc" / "schedule.json",
-        site / "panevezio-ratc" / "schedule.json",
-        site / "maatc" / "schedule.json",
-        site / "raseiniu-r" / "schedule.json",
-        site / "jonavos-r" / "schedule.json",
-        site / "kretingos-r" / "schedule.json",
-        site / "silutes-r" / "schedule.json",
-        site / "ecoservice" / "schedule.json",
-        site / "kedainiu-r" / "schedule.json",
-        site / "moletu-r" / "schedule.json",
-        site / "skuodo-r" / "schedule.json",
-        site / "ukmerges-r" / "schedule.json",
-        site / "anyksciu-r" / "schedule.json",
-        site / "utenos-r" / "schedule.json",
-        site / "ignalinos-r" / "schedule.json",
-        site / "elektrenu-sav" / "schedule.json",
-        site / "sirvintu-r" / "schedule.json",
-        site / "kupiskio-r" / "schedule.json",
-        site / "svencioniu-r" / "schedule.json",
-        site / "zarasu-r" / "schedule.json",
-        site / "kaisiadoriu-r" / "schedule.json",
+        site / build.folder / "schedule.json" if build.folder else site / build.out
+        for build in BUILDS
+        if build.module != "schedule_pipeline.svara"
     ):
         if not path.exists():
             continue
