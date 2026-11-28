@@ -226,6 +226,20 @@ def test_a_next_pickup_the_dates_dont_have_is_a_warning(relaxed):
     assert data.schedules["ep-6390"].dates == (date(2026, 12, 23),)
 
 
+def test_a_report_not_refreshed_for_days_is_a_warning(relaxed):
+    objects = [container_row("Girininkų k.", "1", "52-P-1 (Pakuotė)", 6390)]
+    answer = made_answer(objects, [[6390, ms("2026-12-16")]])
+    # Refreshed 2026-11-28: three days later it is still fresh.
+    assert ekonovus.read(answer, date(2026, 12, 1)).warnings == []
+    warning = (
+        "the report's data was last refreshed on 2026-11-28, more than 3 days ago: Ekonovus'"
+        " schedules may be out of date"
+    )
+    assert ekonovus.read(answer, date(2026, 12, 2)).warnings == [warning]
+    # The same warning every day until Ekonovus refreshes it: one new warning that stays.
+    assert ekonovus.read(answer, date(2026, 12, 9)).warnings == [warning]
+
+
 def test_other_municipalities_are_left_out(relaxed):
     row = container_row("Girininkų k.", "1", "52-P-1 (Pakuotė)", 6390)
     other = ["Kauno apskr.", "Kėdainių r. sav.", *row[2:]]

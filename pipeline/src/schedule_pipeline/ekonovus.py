@@ -18,7 +18,9 @@ with its schedule: Schedule's ScheduleId, Name "Kauno raj. AŽ ind - B03 Rokai",
 "kas 21 dieną" and NextRun), then the dates of those schedules (ScheduleDates: two calendar
 years, 2026 and 2027 in November 2026). In November 2026: 76,229 rows in three pages, 309
 schedules with 8,471 dates, about 10 s. Ekonovus refreshes the model every night (LastRefreshTime,
-published as `refreshedAt`).
+published as `refreshedAt`). A report not refreshed for more than REFRESHED_DAYS is a warning:
+the API still answers then, with schedules that may no longer be Ekonovus' (status.py has no
+other way to tell).
 
 The key is read from the page on every run rather than kept here: if Ekonovus publishes the
 report again, it gets a new key, and the page has it. A page without the iframe fails the build
@@ -93,6 +95,8 @@ WINDOW = 30_000
 # More pages than this means the paging went wrong (three in November 2026).
 MAX_PAGES = 20
 INVENTORY_KINDS = {"pakuotė": "packaging", "stiklas": "glass"}
+# Ekonovus refreshes the report every night; older than this, its schedules may be stale.
+REFRESHED_DAYS = 3
 SHARED = re.compile(r"\bAŽ bendri\s*-\s*(stiklas|plastikas|popierius)", re.IGNORECASE)
 SHARED_KINDS = {"stiklas": "glass", "plastikas": "packaging", "popierius": "packaging"}
 # Fewer than this means the report or the query changed (28 November 2026: 38,158 packaging
@@ -483,6 +487,12 @@ def read(answer: Answer, today: date) -> Data:
         containers.add(Container(*address, schedule.id, clean_text(inventory)))
 
     warnings = []
+    refreshed = datetime.fromisoformat(answer.model.refreshed).date()
+    if (today - refreshed).days > REFRESHED_DAYS:
+        warnings.append(
+            f"the report's data was last refreshed on {refreshed.isoformat()}, more than"
+            f" {REFRESHED_DAYS} days ago: Ekonovus' schedules may be out of date"
+        )
     if left_out["other"]:
         warnings.append(
             f"{left_out['other']} containers of other waste left out: no packaging or glass in"
