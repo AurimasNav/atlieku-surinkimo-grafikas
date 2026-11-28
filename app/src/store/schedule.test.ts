@@ -1,8 +1,10 @@
+import { kaisiadorysMove } from '@/lib/kaisiadorys';
 import { type KaunoAddress, kaunoKey } from '@/lib/kauno';
-import type { ScheduleData } from '@/lib/schedule';
+import { resolvePlace } from '@/lib/resolve';
+import { personalsOf, type ScheduleData } from '@/lib/schedule';
 
 import { useSchedule } from './schedule';
-import { useSettings } from './settings';
+import { allPlaces, useSettings } from './settings';
 
 jest.mock('@/lib/storage', () => ({
   storage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
@@ -354,5 +356,146 @@ describe('refreshing a Kauno r. address', () => {
     // House 11 isn't in the address file: the dates saved before stay.
     expect(personals[1].areas).toEqual(keptAreas);
     expect(useSchedule.getState().data?.personal).toBeUndefined();
+  });
+});
+
+describe('an address of Kaišiadorių r. saved from the Kauno švara data', () => {
+  // Kaišiadorių r. left that data on 24 November 2026; its address files are 404 since.
+  const gedimino: KaunoAddress = {
+    eldership: 'kaisiadoriu-miesto',
+    eldershipName: 'Kaišiadorių miesto sen.',
+    town: 'Kaišiadorių m.',
+    street: 'Gedimino g.',
+    house: '5',
+  };
+  const gudiena: KaunoAddress = {
+    eldership: 'kaisiadoriu-apylinkes',
+    eldershipName: 'Kaišiadorių apylinkės sen.',
+    town: 'Gudienos k.',
+    street: '',
+    house: '12',
+  };
+  // Kruonis k. has no schedule of SĮ „Kaišiadorių paslaugos“, and the city without a street could
+  // be anywhere in it.
+  const kruonis: KaunoAddress = { eldership: 'kruonio', eldershipName: 'Kruonio sen.', town: 'Kruonio k.', street: '', house: '3' };
+  const noStreet: KaunoAddress = { ...gedimino, street: '', house: '' };
+  const oldDates = (address: KaunoAddress) => ({
+    key: kaunoKey(address),
+    areas: [{ id: 'kauno-household', kind: 'household' as const, name: 'kas 14 dienų', dates: ['2026-12-02'], current: true }],
+    generatedAt: '2026-11-23T04:20:00Z',
+  });
+  const region: ScheduleData = {
+    ...data,
+    providers: [{ id: 'kaisiadorys', name: 'SĮ „Kaišiadorių paslaugos“', url: 'https://www.kaisiadoriupaslaugos.lt/grafikai/' }],
+    areas: [
+      { id: 'h-k', kind: 'household', name: 'Kaišiadorių m.', dates: ['2026-12-03'], provider: 'kaisiadorys' },
+      { id: 'h-g', kind: 'household', name: 'Gudienos k.', dates: ['2026-12-04'], provider: 'kaisiadorys' },
+    ],
+    locations: [
+      {
+        id: 'g16843',
+        name: 'Kaišiadorys',
+        type: 'm.',
+        district: 'Kaišiadorių miesto',
+        provider: 'kaisiadorys',
+        streets: [['s1433022', 'Gedimino g.']],
+        schedule: { household: { area: 'h-k' } },
+      },
+      { id: 'g15546', name: 'Gudiena', type: 'k.', district: 'Kaišiadorių apylinkės', provider: 'kaisiadorys', schedule: { household: { area: 'h-g' } } },
+      { id: 'g18472', name: 'Kruonis', type: 'k.', district: 'Kruonio', provider: 'kaisiadorys' },
+    ],
+  };
+  const kauno = { ...saved, town: 'Akademijos mstl.' };
+  const custom = { household: { every: 2, unit: 'week' as const, start: '2026-12-01' } };
+
+  beforeEach(() => {
+    files['regions.json'] = {
+      schemaVersion: 1,
+      regions: [{ path: 'kaisiadoriu-r/', kind: 'settlements', files: ['schedule.json', 'addresses.json'], providers: ['kaisiadorys'] }],
+    };
+    files['kaisiadoriu-r/schedule.json'] = region;
+    useSchedule.setState({
+      data: { ...data, personals: [gedimino, gudiena, kruonis, noStreet, kauno].map(oldDates) },
+      etag: undefined,
+      regions: undefined,
+      index: undefined,
+    });
+    useSettings.setState({
+      place: { kauno: gedimino, choices: { green: null, packaging: 'kauno-packaging' }, custom },
+      placeId: 'home',
+      otherPlaces: [
+        { id: 'summer', name: 'Vasarnamis', place: { kauno: gudiena, choices: {} } },
+        { id: 'farm', place: { kauno: kruonis, choices: { glass: null } } },
+        { id: 'city', place: { kauno: noStreet, choices: {} } },
+        { id: 'kauno', place: { kauno, choices: {} } },
+      ],
+    });
+  });
+  afterEach(() => {
+    delete files['regions.json'];
+    delete files['kaisiadoriu-r/schedule.json'];
+  });
+
+  const places = () => Object.fromEntries(allPlaces(useSettings.getState()).map((p) => [p.id, p]));
+  const keys = () => personalsOf(useSchedule.getState().data).map((p) => p.key);
+
+  it('moves to its place of SĮ „Kaišiadorių paslaugos“, keeping its id, name and settings', async () => {
+    expect(await useSchedule.getState().refresh()).toBe(true);
+    const { home, summer } = places();
+    // Reminders and the widget follow the place by its id; own schedules and "I don't have it" stay.
+    expect(home).toEqual({ id: 'home', place: { locationId: 'g16843', street: 's1433022', choices: { green: null }, custom } });
+    expect(summer).toEqual({ id: 'summer', name: 'Vasarnamis', place: { locationId: 'g15546', choices: {} } });
+    const today = '2026-11-29';
+    const resolved = resolvePlace(useSchedule.getState().data, home.place, today);
+    expect(resolved.location?.name).toBe('Kaišiadorys');
+    expect(resolved.kinds.household).toMatchObject({ status: 'ok', custom: true });
+    expect(resolved.kinds.green).toEqual({ status: 'none', skipped: true });
+    expect(resolvePlace(useSchedule.getState().data, summer.place, today).areas.map((area) => area.id)).toEqual(['h-g']);
+    // Their old dates go; those of the addresses that stay are kept.
+    expect(keys()).toEqual([kaunoKey(kruonis), kaunoKey(noStreet), kaunoKey(kauno)]);
+  });
+
+  it('stays, with its old dates, when it has no single place there, and home asks to choose it again', async () => {
+    await useSchedule.getState().refresh();
+    const { farm, city } = places();
+    expect(farm.place).toEqual({ kauno: kruonis, choices: { glass: null } });
+    expect(city.place).toEqual({ kauno: noStreet, choices: {} });
+    const now = useSchedule.getState().data;
+    expect(kaisiadorysMove(now, kruonis)).toEqual({ status: 'choose' });
+    expect(kaisiadorysMove(now, noStreet)).toEqual({ status: 'choose' });
+    expect(personalsOf(now).find((p) => p.key === kaunoKey(kruonis))).toEqual(oldDates(kruonis));
+  });
+
+  it('leaves a Kauno r. address as it is', async () => {
+    await useSchedule.getState().refresh();
+    expect(places().kauno.place).toEqual({ kauno, choices: {} });
+    expect(personalsOf(useSchedule.getState().data).find((p) => p.key === kaunoKey(kauno))?.areas).toEqual([
+      expect.objectContaining({ kind: 'household', dates: ['2026-11-25'] }),
+    ]);
+  });
+
+  it('does not download the address files of Kaišiadorių r. any more', async () => {
+    await useSchedule.getState().refresh();
+    const urls = (globalThis.fetch as jest.Mock).mock.calls.map(([url]) => String(url));
+    expect(urls.filter((url) => url.includes('kauno-r/addresses/'))).toEqual([expect.stringContaining('/akademijos.json')]);
+  });
+
+  it('waits for the new data when it cannot be downloaded, and moves on a later refresh', async () => {
+    delete files['kaisiadoriu-r/schedule.json'];
+    await useSchedule.getState().refresh();
+    expect(places().home.place).toEqual(expect.objectContaining({ kauno: gedimino }));
+    expect(kaisiadorysMove(useSchedule.getState().data, gedimino)).toEqual({ status: 'wait' });
+    files['kaisiadoriu-r/schedule.json'] = region;
+    await useSchedule.getState().refresh();
+    expect(places().home.place).toEqual(expect.objectContaining({ locationId: 'g16843', street: 's1433022' }));
+  });
+
+  it('is moved once: another refresh changes nothing', async () => {
+    await useSchedule.getState().refresh();
+    const settings = allPlaces(useSettings.getState());
+    const personals = keys();
+    await useSchedule.getState().refresh();
+    expect(allPlaces(useSettings.getState())).toEqual(settings);
+    expect(keys()).toEqual(personals);
   });
 });

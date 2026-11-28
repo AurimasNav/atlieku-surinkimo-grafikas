@@ -3,6 +3,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 
 import { activeChanges, type PickupChange } from '@/lib/changes';
 import { toIsoDate } from '@/lib/dates';
+import { isKaisiadorysAddress, kaisiadorysMove } from '@/lib/kaisiadorys';
 import { kaunoKey, loadKaunoAddress } from '@/lib/kauno';
 import { fetchRegionIndex, type RegionIndex, regionUrls } from '@/lib/regions';
 import {
@@ -71,11 +72,14 @@ export const useSchedule = create<ScheduleState>()(
         set({ refreshing: true, error: null });
         try {
           // Each saved Kauno r. address has its own, smaller download; a failure keeps its saved
-          // dates.
+          // dates. Kaišiadorių r. left that data (lib/kaisiadorys.ts): its address files are gone,
+          // so its saved dates are kept until the address moves to its new place below.
           const addresses = allPlaces(useSettings.getState()).flatMap((saved) => (saved.place?.kauno ? [saved.place.kauno] : []));
-          const found = await Promise.all(addresses.map((address) => loadKaunoAddress(address).catch(() => undefined)));
+          const found = await Promise.all(
+            addresses.map((address) => (isKaisiadorysAddress(address) ? undefined : loadKaunoAddress(address).catch(() => undefined))),
+          );
           const saved = personalsOf(get().data);
-          const personals = addresses.flatMap((address, i): Personal[] => {
+          let personals = addresses.flatMap((address, i): Personal[] => {
             const result = found[i];
             if (!result) return saved.filter((p) => p.key === kaunoKey(address));
             // The saved spelling of the address was merged into another one: save that instead.
@@ -123,6 +127,19 @@ export const useSchedule = create<ScheduleState>()(
             // Also drop the rows of companies the file listed before, should it rename one.
             const ids = [...new Set([...(known?.providers ?? []), ...(regions[url]?.providers ?? [])])];
             if (part && regions[url]) data = withRegion(data, ids, part);
+          }
+          // A saved address of Kaišiadorių r. becomes its place of SĮ „Kaišiadorių paslaugos“ once
+          // that is on the phone, with its answers and own schedules (one with no single place
+          // stays, and home asks to choose it again). Its old dates go.
+          const moved = addresses.flatMap((address) => {
+            const move = kaisiadorysMove(data, address);
+            if (move?.status !== 'move') return [];
+            useSettings.getState().moveKaunoToLocation(kaunoKey(address), move.locationId, move.street);
+            return [kaunoKey(address)];
+          });
+          if (moved.length) {
+            personals = personals.filter((personal) => !moved.includes(personal.key));
+            changed = true;
           }
           if (!changed) {
             set({ refreshing: false, lastChecked, index, indexEtag, ...(loaded ? { data: keep(data) } : {}) });

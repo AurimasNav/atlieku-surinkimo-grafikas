@@ -122,6 +122,7 @@
     "nothingUpcoming": "Paskelbtame grafike artimiausių išvežimų dar nėra. Naujo grafiko patikrinsime automatiškai.",
     "nothingForKind": "Paskelbtame grafike artimiausių išvežimų nėra ({{kind}}).",
     "placeMissing": "Naujame grafike jūsų vietovė pasikeitė. Pasirinkite ją iš naujo.",
+    "placeNewCompany": "Kaišiadorių r. grafikus dabar skelbia {{company}}, o išsaugoto adreso {{address}} juose rasti nepavyko. Pasirinkite vietovę iš naujo.",
     "choosePending": "Patikslinkite, kuris grafikas jūsų ({{kind}}).",
     "noteOnly": "{{kind}}: grafike nurodyta tik „{{note}}“, todėl priminimų siųsti negalime.",
     "nextNotAnnounced": "{{kind}}: paskutinis išvežimas buvo {{date}}. Kita data dar nepaskelbta – ji atsiras čia, kai tik bus paskelbtas naujas grafikas.",

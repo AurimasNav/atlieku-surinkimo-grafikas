@@ -18,6 +18,7 @@ import { toIsoDate } from '@/lib/dates';
 import { openIssue } from '@/lib/feedback';
 import { formatTime, useDateFormat } from '@/lib/format';
 import { checkOverdue, staleSources } from '@/lib/freshness';
+import { kaisiadorysMove, kaisiadorysProvider } from '@/lib/kaisiadorys';
 import { hasNotificationPermission } from '@/lib/notifications';
 import { doneKey, type Pickup, sortTimes, timesFor, upcomingPickups } from '@/lib/reminders';
 import { refreshSchedule } from '@/lib/refresh';
@@ -85,6 +86,9 @@ export default function Home() {
   const stale = staleSources(data, place, resolved, now);
   const overdue = checkOverdue(lastChecked, now);
   const shownChanges = activeChanges(changes, today);
+  // An address of Kaišiadorių r. saved from the Kauno švara data that has no single place in the
+  // schedules of the company that publishes them now (lib/kaisiadorys.ts).
+  const chooseAgain = place?.kauno && kaisiadorysMove(data, place.kauno)?.status === 'choose';
   // The reminders of the next pickup: its waste types may have their own.
   const nextTimes = next
     ? sortTimes(
@@ -195,6 +199,15 @@ export default function Home() {
             {!notificationsOn && (
               <Notice action={<Button variant="secondary" title={t('common.openSettings')} onPress={() => Linking.openSettings()} />}>
                 {t('home.notificationsOff')}
+              </Notice>
+            )}
+            {chooseAgain && (
+              <Notice
+                action={<Button variant="secondary" title={t('home.choosePlace')} onPress={() => router.push('/setup/location')} />}>
+                {t('home.placeNewCompany', {
+                  company: kaisiadorysProvider(data).name,
+                  address: [label.name, label.detail].filter(Boolean).join(', '),
+                })}
               </Notice>
             )}
             {pending.length > 0 && (

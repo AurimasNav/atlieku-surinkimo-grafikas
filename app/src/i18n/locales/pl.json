@@ -122,6 +122,7 @@
     "nothingUpcoming": "W opublikowanym harmonogramie nie ma jeszcze najbliższych odbiorów. Nowy harmonogram sprawdzimy automatycznie.",
     "nothingForKind": "W opublikowanym harmonogramie nie ma najbliższych odbiorów ({{kind}}).",
     "placeMissing": "W nowym harmonogramie Twoja miejscowość się zmieniła. Wybierz ją ponownie.",
+    "placeNewCompany": "Harmonogramy rejonu koszedarskiego (Kaišiadorių r.) publikuje teraz {{company}}, a zapisanego adresu {{address}} nie udało się w nich znaleźć. Wybierz miejsce ponownie.",
     "choosePending": "Wskaż, który harmonogram jest Twój ({{kind}}).",
     "noteOnly": "{{kind}}: harmonogram podaje tylko „{{note}}”, więc nie możemy wysyłać przypomnień.",
     "nextNotAnnounced": "{{kind}}: ostatni odbiór był {{date}}. Następny termin nie został jeszcze opublikowany – pojawi się tutaj, gdy tylko ukaże się nowy harmonogram.",

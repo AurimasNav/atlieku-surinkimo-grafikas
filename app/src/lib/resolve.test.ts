@@ -1,4 +1,4 @@
-import { KAUNO_SOURCE_PAGE_URL, SOURCE_PAGE_URL } from './config';
+import { KAISIADORYS_SOURCE_PAGE_URL, KAUNO_SOURCE_PAGE_URL, SOURCE_PAGE_URL } from './config';
 import { isHousingChoice, pendingKinds, type Place, resolvePlace, sourcePageUrl, visibleKinds } from './resolve';
 import type { Area, Location, ScheduleData } from './schedule';
 import { searchAreas, searchLocations } from './schedule';
@@ -388,5 +388,12 @@ describe('official schedule link', () => {
   it('opens Kauno švara for a Kauno r. address', () => {
     const kauno = { eldership: 'ringaudu', eldershipName: 'Ringaudų', town: 'Ringaudai', street: '', house: '' };
     expect(link(twoCompanies, { kauno, choices: {} })).toBe(KAUNO_SOURCE_PAGE_URL);
+  });
+
+  it('opens SĮ „Kaišiadorių paslaugos“ for a Kaišiadorių r. address saved from the Kauno švara data', () => {
+    const kauno = { eldership: 'kruonio', eldershipName: 'Kruonio sen.', town: 'Kruonio k.', street: '', house: '3' };
+    expect(link(twoCompanies, { kauno, choices: {} })).toBe(KAISIADORYS_SOURCE_PAGE_URL);
+    const listed = { ...twoCompanies, providers: [{ id: 'kaisiadorys', name: 'SĮ „Kaišiadorių paslaugos“', url: 'https://www.kaisiadoriupaslaugos.lt/x/' }] };
+    expect(link(listed, { kauno, choices: {} })).toBe('https://www.kaisiadoriupaslaugos.lt/x/');
   });
 });

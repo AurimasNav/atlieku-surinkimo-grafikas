@@ -1,4 +1,5 @@
-import { KAUNO_SOURCE_PAGE_URL, SOURCE_PAGE_URL } from './config';
+import { KAISIADORYS_SOURCE_PAGE_URL, KAUNO_SOURCE_PAGE_URL, SOURCE_PAGE_URL } from './config';
+import { isKaisiadorysAddress, kaisiadorysProvider } from './kaisiadorys';
 import { isCustomArea, isWebPage, type Place, type Resolved } from './resolve';
 import { kaunoKey } from './kauno';
 import { personalsOf, type ScheduleData } from './schedule';
@@ -24,10 +25,14 @@ const older = (iso: string | undefined, days: number, now: Date) =>
 export function staleSources(data: ScheduleData | null, place: Place | null, resolved: Resolved, now: Date): StaleSource[] {
   if (!data) return [];
   if (place?.kauno) {
-    // Kauno r. and Kaišiadorių r.: one file, built from one source.
+    // Kauno r.: one file, built from one source. An address of Kaišiadorių r. saved from that
+    // file names the company that publishes its schedules now (lib/kaisiadorys.ts).
     const key = kaunoKey(place.kauno);
     const since = personalsOf(data).find((p) => p.key === key)?.generatedAt;
-    return older(since, STALE_DATA_DAYS, now) ? [{ name: 'UAB „Kauno švara“', url: KAUNO_SOURCE_PAGE_URL, since: since! }] : [];
+    if (!older(since, STALE_DATA_DAYS, now)) return [];
+    if (!isKaisiadorysAddress(place.kauno)) return [{ name: 'UAB „Kauno švara“', url: KAUNO_SOURCE_PAGE_URL, since: since! }];
+    const { name, url } = kaisiadorysProvider(data);
+    return [{ name, url: isWebPage(url) ? url : KAISIADORYS_SOURCE_PAGE_URL, since: since! }];
   }
   // Rows without a provider are Nemenčinės komunalininkas', as in data published before.
   const ids = new Set(resolved.areas.filter((area) => !isCustomArea(area)).map((area) => area.provider ?? 'nemencine'));

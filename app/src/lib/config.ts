@@ -12,17 +12,23 @@ export const REGIONS_URL = `${SITE_URL}/regions.json`;
 /** Only downloaded when the user asks to find their address by GPS. */
 export const ADDRESSES_URL = `${SITE_URL}/addresses.json`;
 /**
- * Kauno r. and Kaišiadorių r. (UAB „Kauno švara“): schedule.json and addresses/<eldership>.json.
- * The folder is named after Kauno r., which came first.
+ * Kauno r. (UAB „Kauno švara“): schedule.json and addresses/<eldership>.json. Until November
+ * 2026 it had Kaišiadorių r. too, which has its own region now (lib/kaisiadorys.ts).
  */
 export const KAUNO_URL = `${SITE_URL}/kauno-r`;
 /** Only downloaded when the user asks to find their address by GPS. */
 export const KAUNO_POINTS_URL = `${KAUNO_URL}/points.json`;
 export const KAUNO_SOURCE_PAGE_URL = 'https://grafikai.svara.lt/';
 /**
+ * Kaišiadorių r. (SĮ „Kaišiadorių paslaugos“): its schedules page, for addresses saved from the
+ * Kauno švara data before they move to its places. Its places link the page the data lists.
+ */
+export const KAISIADORYS_SOURCE_PAGE_URL = 'https://www.kaisiadoriupaslaugos.lt/kaisiadoriu-atlieku-isvezimo-grafikai/';
+/**
  * Glass and packaging in Kauno r. are emptied by UAB „Ekonovus“; its schedules are only on its
- * site. The company is also licensed to collect glass packaging in Kaišiadorių r., so the link is
- * shown for every address of the Kauno švara data.
+ * site, so the link is shown for every address of the Kauno švara data. Ekonovus empties them in
+ * Kaišiadorių r. too, but there SĮ „Kaišiadorių paslaugos“ publishes those schedules with its own,
+ * so they are in the data.
  */
 export const EKONOVUS_SCHEDULES_URL = 'https://www.ekonovus.lt/aptarnavimo-grafikai/';
 /**
@@ -49,7 +55,7 @@ export const EKONOVUS_SCHEDULES_URL = 'https://www.ekonovus.lt/aptarnavimo-grafi
  * Rūdos sav. and Šakių r.), ecoservice (Trakų r. and Šalčininkų r.), and a folder named after each
  * of Raseinių r., Jonavos r., Kretingos r., Šilutės r., Kėdainių r., Molėtų r., Skuodo r.,
  * Ukmergės r., Anykščių r., Utenos r., Elektrėnų sav., Ignalinos r., Širvintų r., Kupiškio r.,
- * Švenčionių r. and Zarasų r. (raseiniu-r, elektrenu-sav, …).
+ * Švenčionių r., Zarasų r. and Kaišiadorių r. (raseiniu-r, elektrenu-sav, kaisiadoriu-r, …).
  */
 export const REGION_URLS = ['mazeikiu-r', 'klaipedos-r', 'jurbarko-r', 'sratc', 'alytaus-ratc'].map(
   (folder) => `${SITE_URL}/${folder}`,
@@ -106,6 +112,7 @@ export const COMPANIES = [
   'Zarasų rajono savivaldybė',
   'UAB „Zarasų būstas“',
   'UAB „Zarasų komunalininkas“',
+  'SĮ „Kaišiadorių paslaugos“',
 ];
 
 /** Highest schedule.json schemaVersion this app version understands. */

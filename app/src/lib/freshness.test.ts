@@ -74,6 +74,17 @@ describe('staleSources', () => {
       { name: 'UAB „Kauno švara“', url: 'https://grafikai.svara.lt/', since: '2026-11-01T04:20:00Z' },
     ]);
   });
+
+  it('names SĮ „Kaišiadorių paslaugos“ for a Kaišiadorių r. address saved from the Kauno švara data', () => {
+    const kauno = { eldership: 'kruonio', eldershipName: 'Kruonio sen.', town: 'Kruonio k.', street: '', house: '3' };
+    const personals = [{ key: 'kruonio|Kruonio k.||3', areas: [], generatedAt: '2026-11-01T04:20:00Z' }];
+    const page = 'https://www.kaisiadoriupaslaugos.lt/kaisiadoriu-atlieku-isvezimo-grafikai/';
+    const company = { name: 'SĮ „Kaišiadorių paslaugos“', url: page, since: '2026-11-01T04:20:00Z' };
+    // Its name and page as the data lists them, or as the app knows them before that is downloaded.
+    const listed = { ...data, personals, providers: [{ id: 'kaisiadorys', name: 'SĮ „Kaišiadorių paslaugos“', url: page }] };
+    expect(staleSources(listed, { kauno, choices: {} }, resolvedWith(), now)).toEqual([company]);
+    expect(staleSources({ ...data, personals }, { kauno, choices: {} }, resolvedWith(), now)).toEqual([company]);
+  });
 });
 
 describe('checkOverdue', () => {
