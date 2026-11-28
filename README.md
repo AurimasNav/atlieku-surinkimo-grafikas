@@ -11,8 +11,10 @@ municipalities. By publisher:
   elderships.
 - **Kaunas district**: mixed waste, and food and green waste, from the open-data file of
   [UAB "Kauno švara"](https://grafikai.svara.lt/). Glass and packaging there are collected by
-  UAB "Ekonovus", which doesn't publish its schedules as data; the app links to
-  [its schedules](https://www.ekonovus.lt/aptarnavimo-grafikai/).
+  UAB "Ekonovus": they are read from the Power BI report on
+  [its schedules page](https://www.ekonovus.lt/aptarnavimo-grafikai/) and added to the addresses
+  of Kauno švara's file (about 94% of them). For an address the report doesn't cover, the app
+  links that page, and you can set your own glass and packaging schedule.
 - **Kaišiadorys district**: mixed waste, packaging and glass, and green waste in some places, from
   the schedules page of the municipal company that collects the waste,
   [SĮ "Kaišiadorių paslaugos"](https://www.kaisiadoriupaslaugos.lt/kaisiadoriu-atlieku-isvezimo-grafikai/),

@@ -78,6 +78,10 @@ is refreshed. GitHub's servers can therefore see which eldership a request is fo
 with the technical information above. Your town, street and house number are looked up on
 your phone and are never sent.
 
+The glass and packaging schedules of UAB „Ekonovus“ in Kaunas district are in the same
+`kauno-r/` files. The project's daily data job reads them from Ekonovus' Power BI report on
+GitHub's servers; your phone never contacts Ekonovus or Power BI for them.
+
 If you tap a link in the app (privacy policy, official schedule, the glass and packaging schedules
 of UAB „Ekonovus“ in Kaunas district, source code), it opens in your browser,
 and that website's own privacy policy applies.
@@ -192,6 +196,10 @@ skelbiami kiekvienam adresui atskirai, todėl programėlė atsisiunčia jūsų *
 grafiką. Taigi „GitHub“ serveriai gali matyti, kurios seniūnijos failo prašoma, kartu su
 aukščiau minėta technine informacija. Jūsų gyvenvietė, gatvė ir namo numeris surandami
 jūsų telefone ir niekur nesiunčiami.
+
+UAB „Ekonovus“ stiklo ir pakuočių grafikai Kauno rajone yra tuose pačiuose `kauno-r/` failuose.
+Juos iš „Ekonovus“ „Power BI“ ataskaitos kasdien nuskaito projekto duomenų užduotis „GitHub“
+serveriuose; jūsų telefonas dėl jų nesikreipia nei į „Ekonovus“, nei į „Power BI“.
 
 Paspaudus nuorodą programėlėje (privatumo politika, oficialus grafikas, UAB „Ekonovus“ stiklo ir
 pakuočių grafikai Kauno rajone, programos kodas), ji atidaroma naršyklėje, ir

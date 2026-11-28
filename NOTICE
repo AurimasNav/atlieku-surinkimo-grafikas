@@ -8,6 +8,7 @@ The project name, logo and app icon are not licensed under the Apache License.
 See TRADEMARKS.md.
 
 Waste collection schedule data is published by the waste companies and regional waste
-centres listed in README.md, each for its own municipalities. For Kaunas district the app
-links to the glass and packaging schedules of UAB "Ekonovus"
-(https://www.ekonovus.lt). This project is not affiliated with or endorsed by them.
+centres listed in README.md, each for its own municipalities. For Kaunas district the glass
+and packaging schedules of UAB "Ekonovus" are read from the Power BI report on its schedules
+page (https://www.ekonovus.lt/aptarnavimo-grafikai/), which the app links for addresses the
+report doesn't cover. This project is not affiliated with or endorsed by them.
