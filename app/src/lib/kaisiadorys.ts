@@ -63,13 +63,16 @@ export type KaisiadorysMove =
 
 /**
  * What happens to a saved address of the old data, or undefined if it isn't one (a Kauno r.
- * address). A place the table gives that the data no longer has must be chosen again too.
+ * address). A place the table gives that the data no longer has, or lists without any schedule
+ * (114 of its 391 places have none), must be chosen again too: moving there would swap the saved
+ * dates for none.
  */
 export function kaisiadorysMove(data: ScheduleData | null, address: KaunoAddress): KaisiadorysMove | undefined {
   if (!isKaisiadorysAddress(address)) return undefined;
   const place = kaisiadorysPlace(address);
   if (!place) return { status: 'choose' };
-  if (data?.locations?.some((loc) => loc.id === place.locationId && loc.provider === KAISIADORYS_PROVIDER)) {
+  const target = data?.locations?.find((loc) => loc.id === place.locationId && loc.provider === KAISIADORYS_PROVIDER);
+  if (target && Object.keys(target.schedule ?? {}).length > 0) {
     return { status: 'move', ...place };
   }
   return data?.providers?.some((provider) => provider.id === KAISIADORYS_PROVIDER)

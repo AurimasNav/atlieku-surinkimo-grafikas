@@ -17,14 +17,18 @@ const provider = {
   name: 'SĮ „Kaišiadorių paslaugos“',
   url: 'https://www.kaisiadoriupaslaugos.lt/x/',
 };
-const data = (locations: string[]): ScheduleData => ({
+// Places with a mixed waste schedule; `bare` ones are listed without any (as 114 of 391 are).
+const data = (locations: string[], bare: string[] = []): ScheduleData => ({
   schemaVersion: 1,
   generatedAt: '',
   source: '',
   coverage: {},
   areas: [],
   providers: [provider],
-  locations: locations.map((id) => ({ id, name: id, type: 'k.', district: '', provider: 'kaisiadorys' })),
+  locations: [
+    ...locations.map((id) => ({ id, name: id, type: 'k.', district: '', provider: 'kaisiadorys', schedule: { household: { area: 'h' } } })),
+    ...bare.map((id) => ({ id, name: id, type: 'k.', district: '', provider: 'kaisiadorys' })),
+  ],
 });
 
 describe('the place of an old Kaišiadorių r. address', () => {
@@ -95,6 +99,11 @@ describe('moving an old Kaišiadorių r. address', () => {
     expect(kaisiadorysMove(null, kruonis)).toEqual({ status: 'choose' });
     expect(kaisiadorysMove(data(['g15546']), kruonis)).toEqual({ status: 'choose' });
     expect(kaisiadorysMove(data(['g16843']), gudiena)).toEqual({ status: 'choose' });
+  });
+
+  it('asks to choose the place again when the data lists its place without any schedule', () => {
+    expect(kaisiadorysMove(data([], ['g15546']), gudiena)).toEqual({ status: 'choose' });
+    expect(kaisiadorysMove({ ...data([]), locations: [{ id: 'g15546', name: 'Gudiena', type: 'k.', district: '', provider: 'kaisiadorys', schedule: {} }] }, gudiena)).toEqual({ status: 'choose' });
   });
 });
 
