@@ -18,7 +18,7 @@ def get(url: str, timeout: float = 120, user_agent: str = USER_AGENT, sleep=time
     """GET `url`, retrying server errors, rate limits and network failures with backoff
     (2, 4, 8, 16 s). Other HTTP errors, like 404, fail immediately."""
     request = urllib.request.Request(url, headers={"User-Agent": user_agent})
-    return _open(request, timeout, sleep)
+    return open_request(request, timeout, sleep)
 
 
 def post(url: str, form: dict[str, str], timeout: float = 120, sleep=time.sleep) -> bytes:
@@ -26,10 +26,11 @@ def post(url: str, form: dict[str, str], timeout: float = 120, sleep=time.sleep)
     request = urllib.request.Request(
         url, data=urllib.parse.urlencode(form).encode(), headers={"User-Agent": USER_AGENT}
     )
-    return _open(request, timeout, sleep)
+    return open_request(request, timeout, sleep)
 
 
-def _open(request: urllib.request.Request, timeout: float, sleep) -> bytes:
+def open_request(request: urllib.request.Request, timeout: float, sleep=time.sleep) -> bytes:
+    """Opens `request` (any method and headers), retrying as get does."""
     for attempt in range(1, ATTEMPTS + 1):
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
