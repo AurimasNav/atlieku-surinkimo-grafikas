@@ -798,7 +798,11 @@ def match_ekonovus(part: Part, data: ekonovus.Data, today: date) -> Ekonovus:
     the same eldership. The street: its register code ("S. Lozoraičio g." is "Stasio Lozoraičio
     g."), else its name ("Vynuogyno" is "Vynuogyno g."). The house number, kind by kind: as
     written ("21 A" is "21A"), else its building's (Ekonovus' "8" for the flats "8-1" and "8-2"
-    of the file, and its "8-1" and "8-2" for the file's "8"). Ekonovus' addresses this file
+    of the file, and its "8-1" and "8-2" for the file's "8"), else the other flats of the
+    building Ekonovus has (its "56E-2" for the file's "56E-3", "98-2" for "98-12"), all of them
+    when they differ: as fill_buildings() gives a flat the kinds of its building's other flats
+    (in November 2026, 75 addresses got Ekonovus' schedules only from another flat, and 18
+    address and kind pairs the schedules of several flats). Ekonovus' addresses this file
     hasn't get no address of their own: they are counted, by what the file lacks."""
     index = part.merged.index
     settlements = part.registry.settlements if part.registry else []

@@ -95,8 +95,8 @@ MAX_PAGES = 20
 INVENTORY_KINDS = {"pakuotė": "packaging", "stiklas": "glass"}
 SHARED = re.compile(r"\bAŽ bendri\s*-\s*(stiklas|plastikas|popierius)", re.IGNORECASE)
 SHARED_KINDS = {"stiklas": "glass", "plastikas": "packaging", "popierius": "packaging"}
-# Fewer than this means the report or the query changed (November 2026: 37,596 packaging and
-# 37,273 glass containers at 36,846 addresses).
+# Fewer than this means the report or the query changed (28 November 2026: 38,158 packaging
+# and 37,570 glass containers at 37,164 addresses).
 MIN_CONTAINERS = {"packaging": 25_000, "glass": 25_000}
 MIN_ADDRESSES = 25_000
 
