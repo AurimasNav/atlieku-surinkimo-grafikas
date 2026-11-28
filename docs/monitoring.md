@@ -10,13 +10,14 @@ Users see it too: when the data of the company behind their schedule hasn't been
 days (`providers[].generatedAt`, or Kauno švara's `generatedAt`), the app shows a warning with a
 link to the company's official schedule (`app/src/lib/freshness.ts`).
 
-There are forty-three sources:
+There are forty-four sources:
 
 | `source` | Company | Published in |
 |---|---|---|
 | `nemencine` | UAB „Nemenčinės komunalininkas“, 12 elderships of Vilniaus r. | `schedule.json` (rows and places without a `provider` field) |
 | `nemezio` | UAB „Nemėžio komunalininkas“, the other 11 elderships of Vilniaus r. | `schedule.json` (`provider: "nemezio"`) |
 | `kauno` | UAB „Kauno švara“, Kauno r. | `kauno-r/` |
+| `kauno-ekonovus` | UAB „Ekonovus“, glass and packaging of Kauno r. (at the addresses of Kauno švara's file) | `kauno-r/` (`provider: "ekonovus"`; its `providers[]` entry has `monitoringSource: "kauno-ekonovus"`) |
 | `kaisiadorys` | SĮ „Kaišiadorių paslaugos“, Kaišiadorių r. (until November 2026 UAB „Kauno švara“'s file, in `kauno-r/`) | `kaisiadoriu-r/` (`provider: "kaisiadorys"`) |
 | `mazeikiai` | UAB „Telšių regiono atliekų tvarkymo centras“, Mažeikių r. | `mazeikiu-r/` |
 | `telsiai` | UAB „Telšių regiono atliekų tvarkymo centras“, Telšių r. | `mazeikiu-r/` (`provider: "telsiai"`) |
@@ -69,6 +70,18 @@ carry other municipalities, published with Kauno r. and counted apart
 one, as `kaisiadorys`. If the rows of any municipality it reads can't be read (too few, or too
 many not understood), the step fails and yesterday's `kauno-r/` is kept for all of them
 (`ScheduleDataStale`): none is published without the others.
+
+`kauno-ekonovus` is the glass and packaging of the same addresses, which UAB „Ekonovus“ empties:
+the same step reads them from Ekonovus' Power BI report (`schedule_pipeline.ekonovus`) and adds
+them to the addresses of Kauno švara's file (its own rows, `provider: "ekonovus"`, after Kauno
+švara's). Its `places` are the addresses that got one of its schedules, its `areas` its
+schedules, and its last date is Ekonovus' own dates cut at 180 days ahead, as Kauno švara's are
+calculated (so always about six months away). If the report can't be read, the step keeps
+Ekonovus' part of yesterday's `kauno-r/` (its `providers[].generatedAt` stays old, so
+`ScheduleDataStale` fires for `kauno-ekonovus` only) and still publishes Kauno švara's new data;
+with no published part to keep, the folder is published without it
+(`ScheduleDataSourceMissing`); if yesterday's files can't be downloaded either, the step fails
+and yesterday's `kauno-r/` is kept for both.
 
 `siauliai` is one file a year for each of five municipalities, from one site in one template,
 built by one step into `sratc/`. If any of the five files can't be read, their part of
@@ -382,10 +395,10 @@ The job therefore publishes the state of the data with every run:
 | Metric | Meaning |
 |---|---|
 | `siuksliaveze_data_expected{source}` | 1 for every source of [`pipeline/expected-sources.json`](../pipeline/expected-sources.json), the sources the site should have, built or not (see [The sources the site should have](#the-sources-the-site-should-have)); the first lines of the file |
-| `siuksliaveze_data_generated_timestamp_seconds{source}` | when the published data of `nemencine` / `nemezio` / `kauno` / `mazeikiai` / `telsiai` / `plunge` / `rietavas` / `klaipedos` / `jurbarkas` / `taurage` / `silale` / `pagegiai` / `siauliai` / `radviliskis` / `alytus` / `pasvalys` / `rokiskis` / `birzai` / `panevezio-r` / `marijampole` / `vilkaviskis` / `kalvarija` / `kazluruda` / `sakiai` / `raseiniai` / `jonava` / `kretinga` / `silute` / `trakai` / `salcininkai` / `kedainiai` / `moletai` / `skuodas` / `ukmerge` / `anyksciai` / `utena` / `ignalina` / `elektrenai` / `sirvintos` / `kupiskis` / `svencionys` / `zarasai` / `kaisiadorys` was built |
+| `siuksliaveze_data_generated_timestamp_seconds{source}` | when the published data of `nemencine` / `nemezio` / `kauno` / `kauno-ekonovus` / `mazeikiai` / `telsiai` / `plunge` / `rietavas` / `klaipedos` / `jurbarkas` / `taurage` / `silale` / `pagegiai` / `siauliai` / `radviliskis` / `alytus` / `pasvalys` / `rokiskis` / `birzai` / `panevezio-r` / `marijampole` / `vilkaviskis` / `kalvarija` / `kazluruda` / `sakiai` / `raseiniai` / `jonava` / `kretinga` / `silute` / `trakai` / `salcininkai` / `kedainiai` / `moletai` / `skuodas` / `ukmerge` / `anyksciai` / `utena` / `ignalina` / `elektrenai` / `sirvintos` / `kupiskis` / `svencionys` / `zarasai` / `kaisiadorys` was built |
 | `siuksliaveze_data_areas{source,kind}` | schedules per waste type |
-| `siuksliaveze_data_places{source}` | settlements (`nemencine`, `nemezio`; for `mazeikiai`, `telsiai`, `plunge`, `rietavas`, `klaipedos`, `jurbarkas`, `taurage`, `silale`, `pagegiai`, `siauliai`, `radviliskis`, `alytus`, `pasvalys`, `rokiskis`, `birzai`, `panevezio-r`, `marijampole`, `vilkaviskis`, `kalvarija`, `kazluruda`, `sakiai`, `raseiniai`, `jonava`, `kretinga`, `silute`, `trakai`, `salcininkai`, `kedainiai`, `moletai`, `skuodas`, `ukmerge`, `anyksciai`, `utena`, `ignalina`, `elektrenai`, `sirvintos`, `kupiskis`, `svencionys`, `zarasai` and `kaisiadorys` those with a schedule) or addresses (`kauno`) covered |
-| `siuksliaveze_data_last_date_timestamp_seconds{source,kind}` | the last pickup date in the published schedules (not for `kauno`, whose dates are calculated ahead; `kupiskis` mixed waste is calculated ahead too, to the end of the 13th month, and `svencionys` mixed waste, the end of its rules' rolling window, about 13 months ahead; `zarasai`'s mixed waste dates are calculated ahead too, so its last date is always about 13 months away) |
+| `siuksliaveze_data_places{source}` | settlements (`nemencine`, `nemezio`; for `mazeikiai`, `telsiai`, `plunge`, `rietavas`, `klaipedos`, `jurbarkas`, `taurage`, `silale`, `pagegiai`, `siauliai`, `radviliskis`, `alytus`, `pasvalys`, `rokiskis`, `birzai`, `panevezio-r`, `marijampole`, `vilkaviskis`, `kalvarija`, `kazluruda`, `sakiai`, `raseiniai`, `jonava`, `kretinga`, `silute`, `trakai`, `salcininkai`, `kedainiai`, `moletai`, `skuodas`, `ukmerge`, `anyksciai`, `utena`, `ignalina`, `elektrenai`, `sirvintos`, `kupiskis`, `svencionys`, `zarasai` and `kaisiadorys` those with a schedule) or addresses (`kauno`; for `kauno-ekonovus` those that got its glass or packaging) covered |
+| `siuksliaveze_data_last_date_timestamp_seconds{source,kind}` | the last pickup date in the published schedules (not for `kauno`, whose dates are calculated ahead; `kauno-ekonovus` has Ekonovus' dates cut at 180 days ahead, so its last date is always about six months away; `kupiskis` mixed waste is calculated ahead too, to the end of the 13th month, and `svencionys` mixed waste, the end of its rules' rolling window, about 13 months ahead; `zarasai`'s mixed waste dates are calculated ahead too, so its last date is always about 13 months away) |
 | `siuksliaveze_data_warnings{source}` | warnings of the last build, e.g. rows not linked to a settlement |
 | `siuksliaveze_data_new_warnings{source}` | warnings of the last build that [`pipeline/known-warnings.json`](../pipeline/known-warnings.json) doesn't list: new typos and renamed places show up here (see [Build warnings](#build-warnings)) |
 | `siuksliaveze_status_checked_timestamp_seconds` | when the daily job last wrote this file |
@@ -400,7 +413,7 @@ that is one problem, so only `ScheduleDataNotPublished` fires, not an alert per 
 If a source's build fails and there is no published data to keep, or `metrics.txt` is cut
 short, the source's series leave the file, and a rule over them can't fire for it.
 [`pipeline/expected-sources.json`](../pipeline/expected-sources.json) lists the sources the
-site should have (the 43 above), and `metrics.txt` publishes them first, as
+site should have (the 44 above), and `metrics.txt` publishes them first, as
 `siuksliaveze_data_expected{source} 1`, so `ScheduleDataSourceMissing` (below) fires for a
 listed source that is missing until it is back or a PR removes it from the list. `status.json`
 has the list too (`expected`), with the listed sources the run didn't publish (`notBuilt`) and
@@ -422,8 +435,8 @@ it has, and the alert names what is missing.
 Every build lists what it couldn't read cleanly: a row whose place isn't a settlement, a text
 kept without exact dates, a site copy used because the site didn't answer. Most of them stay the
 same from day to day and have been checked, so the count alone says little. Each part of
-`schedule.json` (and Kauno švara's `kauno-r/schedule.json`, with its other municipalities)
-therefore publishes the texts next to the count (`warningTexts`), and the status step compares
+`schedule.json` (and Kauno švara's `kauno-r/schedule.json`, with its other municipalities and
+Ekonovus' part in `providers[]`) therefore publishes the texts next to the count (`warningTexts`), and the status step compares
 them with [`pipeline/known-warnings.json`](../pipeline/known-warnings.json), the warnings
 someone has checked, per source. `siuksliaveze_data_new_warnings` counts the rest, and
 `warnings.html` lists them first.
@@ -885,6 +898,7 @@ Add the [Infinity](https://grafana.com/grafana/plugins/yesoreyeram-infinity-data
 source, query `status.json` (type JSON, URL above) and alert when `checkedAt` is older than
 30 hours (the job didn't publish), and when `sources.nemencine.generatedAt`,
 `sources.nemezio.generatedAt`, `sources.kauno.generatedAt`,
+`sources.kauno-ekonovus.generatedAt`,
 `sources.mazeikiai.generatedAt`,
 `sources.telsiai.generatedAt`, `sources.plunge.generatedAt`, `sources.rietavas.generatedAt`,
 `sources.klaipedos.generatedAt`, `sources.jurbarkas.generatedAt`,

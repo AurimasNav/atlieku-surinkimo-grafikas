@@ -15,7 +15,7 @@ A region is the site root or a folder directly under it with a schedule.json:
         {"path": "", "kind": "settlements", "files": ["schedule.json", "addresses.json"],
          "providers": ["nemencine", "nemezio"]},
         {"path": "kauno-r/", "kind": "addresses", "files": ["schedule.json", "points.json"],
-         "elderships": ["akademijos", ...], "providers": ["kauno-svara"]},
+         "elderships": ["akademijos", ...], "providers": ["kauno-svara", "ekonovus"]},
         {"path": "sratc/", "kind": "settlements", "files": ["schedule.json", "addresses.json"],
          "providers": ["siauliai"]},
         ...
@@ -31,7 +31,8 @@ A region is the site root or a folder directly under it with a schedule.json:
   for the "addresses" kind) the folder has.
 - `elderships`: for the "addresses" kind, the eldership files, addresses/<id>.json.
 - `providers`: the ids of the companies in schedule.json (`providers[].id`; nemencine for the
-  rows of the root file without one; `provider.id` of the "addresses" kind).
+  rows of the root file without one; for the "addresses" kind `provider.id` when it has no
+  `providers`, as before Ekonovus' glass and packaging were added).
 
 Apps ignore fields they don't know and regions of a kind they don't know, so both can be added
 without a new schemaVersion. Bump it only for a change older apps would misread.
@@ -65,7 +66,8 @@ def region(site: Path, folder: Path) -> dict | None:
     if entry["kind"] == "addresses":
         entry["elderships"] = sorted(path.stem for path in (folder / "addresses").glob("*.json"))
         provider = data.get("provider") or {}
-        entry["providers"] = [provider["id"]] if provider.get("id") else []
+        listed = [p["id"] for p in data.get("providers", [])]
+        entry["providers"] = listed or ([provider["id"]] if provider.get("id") else [])
         return entry
     providers = [provider["id"] for provider in data.get("providers", [])]
     # Rows and places of the root file without a `provider` are Nemenčinė's (status.FIRST).

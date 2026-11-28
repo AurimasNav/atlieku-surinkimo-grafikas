@@ -75,6 +75,60 @@ def test_kaisiadorys_is_a_source_of_its_own(tmp_path):
     }
 
 
+def test_ekonovus_is_a_source_of_its_own(tmp_path):
+    # Glass and packaging at Kauno r.'s addresses (schedule_pipeline.svara with
+    # schedule_pipeline.ekonovus), in kauno-r/ with Kauno švara's: counted apart, by its
+    # `providers` entry. Kauno švara's numbers stay its own.
+    (tmp_path / "kauno-r").mkdir()
+    ekonovus = {"provider": "ekonovus"}
+    (tmp_path / "kauno-r" / "schedule.json").write_text(
+        json.dumps(
+            {
+                "generatedAt": "2026-11-28T04:20:00+00:00",
+                "warnings": 3,
+                "stats": {"addresses": 39206, "areas": {"food": 13, "packaging": 6}},
+                "providers": [
+                    {"id": "kauno-svara", "name": "UAB „Kauno švara“"},
+                    {
+                        "id": "ekonovus",
+                        "monitoringSource": "kauno-ekonovus",
+                        "generatedAt": "2026-11-27T04:25:00+00:00",
+                        "stats": {"addresses": 36926},
+                        "warnings": 1,
+                        "warningTexts": ["459 containers of other waste left out"],
+                    },
+                ],
+                "areas": [
+                    {"id": "kp-1", "kind": "packaging", "dates": ["2027-05-20"]},
+                    {"id": "ep-1", "kind": "packaging", "dates": ["2027-05-26"], **ekonovus},
+                    {
+                        "id": "eg-2",
+                        "kind": "glass",
+                        "dates": ["2027-01-27", "2027-04-21"],
+                        **ekonovus,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    known = {"kauno-ekonovus": {"# containers of other waste left out"}}
+    published = status.collect(tmp_path, known)
+    assert published["sources"]["kauno"]["areas"] == {"food": 13, "packaging": 6}
+    assert published["sources"]["kauno"]["places"] == 39206
+    assert published["sources"]["kauno-ekonovus"] == {
+        "generatedAt": "2026-11-27T04:25:00+00:00",
+        "areas": {"glass": 1, "packaging": 1},
+        "places": 36926,
+        "warnings": 1,
+        "lastDate": {"glass": "2027-04-21", "packaging": "2027-05-26"},
+        "newWarnings": 0,
+    }
+    text = status.metrics(published)
+    assert 'siuksliaveze_data_places{source="kauno-ekonovus"} 36926' in text
+    assert 'siuksliaveze_data_areas{source="kauno-ekonovus",kind="glass"} 1' in text
+
+
 def test_kaisiadorys_comes_from_its_own_folder(tmp_path):
     # Since its operator changed (November 2026) Kaišiadorių r. has a folder of its own
     # (schedule_pipeline.kaisiadorys), the same source id: an old kauno-r part of it doesn't count.

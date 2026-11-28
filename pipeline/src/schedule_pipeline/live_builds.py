@@ -75,10 +75,15 @@ BUILDS: tuple[Build, ...] = (
     ),
     Build(
         name="Kauno r.",
-        title="Build the Kauno r. schedule from Kauno švara's open-data file",
+        title=(
+            "Build the Kauno r. schedule from Kauno švara's open-data file and Ekonovus' Power BI"
+            " report"
+        ),
         module="schedule_pipeline.svara",
         folder="kauno-r",
-        sources=("kauno",),
+        # Kauno švara's addresses, and Ekonovus' glass and packaging at them.
+        sources=("kauno", "kauno-ekonovus"),
+        args=(STRICT,),  # Ekonovus' part failing fails the check
     ),
     Build(
         name="Mažeikių r., Telšių r., Plungės r., Rietavo sav.",

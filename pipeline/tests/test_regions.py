@@ -86,3 +86,19 @@ def test_no_data_is_an_error(tmp_path):
     (tmp_path / "privacy").mkdir()
     assert regions.main(["--site", str(tmp_path)]) == 1
     assert not (tmp_path / "regions.json").exists()
+
+
+def test_kauno_r_names_both_its_companies(tmp_path):
+    # Kauno švara's addresses with Ekonovus' glass and packaging (`providers`).
+    write(
+        tmp_path / "kauno-r" / "schedule.json",
+        {
+            "provider": {"id": "kauno-svara"},
+            "providers": [{"id": "kauno-svara"}, {"id": "ekonovus"}],
+            "elderships": [{"id": "akademijos"}],
+        },
+    )
+    write(tmp_path / "kauno-r" / "addresses" / "akademijos.json", {})
+    (region,) = regions.collect(tmp_path)["regions"]
+    assert region["kind"] == "addresses"
+    assert region["providers"] == ["kauno-svara", "ekonovus"]

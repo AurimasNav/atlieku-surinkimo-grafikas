@@ -145,6 +145,25 @@ def read(site: Path) -> tuple[dict, dict[str, list[str] | None]]:
             "warnings": data.get("warnings", 0),
         }
         texts["kauno"] = data.get("warningTexts")
+        # Glass and packaging of the same addresses, UAB „Ekonovus“'s (schedule_pipeline.ekonovus):
+        # read apart, a source of its own (its `monitoringSource`, "kauno-ekonovus"). `places` are
+        # the addresses it gave a schedule.
+        for provider in data.get("providers", []):
+            if "monitoringSource" not in provider:
+                continue
+            areas = [a for a in data["areas"] if a.get("provider") == provider["id"]]
+            sources[provider["monitoringSource"]] = {
+                "generatedAt": provider["generatedAt"],
+                "areas": dict(sorted(Counter(a["kind"] for a in areas).items())),
+                "places": provider["stats"]["addresses"],
+                "warnings": provider.get("warnings", 0),
+                "lastDate": {
+                    kind: max(dates)
+                    for kind in sorted({a["kind"] for a in areas})
+                    if (dates := [d for a in areas if a["kind"] == kind for d in a["dates"]])
+                },
+            }
+            texts[provider["monitoringSource"]] = provider.get("warningTexts")
         # The other municipalities of Kauno švara's file, published with Kauno r.: built
         # together, counted apart (none since Kaišiadorių r. left it; a source a folder of its
         # own has published, as "kaisiadorys" now, is that folder's).
@@ -534,7 +553,8 @@ def metrics(status: dict) -> str:
             "rokiskis, birzai, panevezio-r, marijampole, vilkaviskis, kalvarija, kazluruda, "
             "sakiai, raseiniai, jonava, kretinga, silute, trakai, salcininkai, kedainiai, "
             "moletai, skuodas, ukmerge, anyksciai, utena, ignalina, elektrenai, sirvintos, "
-            "kupiskis, svencionys, zarasai, kaisiadorys) or addresses (kauno) the data covers.",
+            "kupiskis, svencionys, zarasai, kaisiadorys) or addresses (kauno, kauno-ekonovus) the"
+            " data covers.",
             [({"source": s}, d["places"]) for s, d in status["sources"].items()],
         ),
         "siuksliaveze_data_warnings": (
