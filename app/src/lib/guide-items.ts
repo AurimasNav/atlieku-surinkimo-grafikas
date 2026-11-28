@@ -12,7 +12,8 @@ import type { GuideItem, GuideRule, Localized } from './guide';
  *   vrsa.lt (orange bags for food waste).
  * - Kauno r.: kaunoratc.lt (atlieku-rusiavimo-abc, dgasa, zaka), svara.lt (rusiavimo-gidas,
  *   maisto-atlieku-tvarkymas), rkpc.lt (atlieku-tvarkymas-informacija: Ekonovus empties the bins
- *   for all packaging except glass, and glass; food waste in a paper or plastic bag).
+ *   for all packaging except glass, and glass; food waste in a paper or plastic bag). The same
+ *   rules for Kaišiadorių r. (guide.ts, SAME_RULES).
  * - Mažeikių r., Telšių r., Plungės r., Rietavo sav. (region `mazeikiai`): tratc.lt
  *   (atlieku-rusiavimas-2/*, tratc-atlieku-surinkimo-aiksteles).
  * - National: grazintiverta.lt (deposit, 10 ct), eei.lt (electronics and batteries go back to
@@ -37,10 +38,7 @@ const kaunoBag: Localized = {
   ru: 'В Каунасском районе собирайте пищевые отходы в бумажный или пластиковый пакет и завязывайте его, прежде чем выбросить.',
   pl: 'W rejonie kowieńskim zbieraj odpady spożywcze do papierowej lub plastikowej torebki i zawiąż ją przed wyrzuceniem.',
 };
-/**
- * A tip about the food waste bin of Kauno švara's addresses: not shown where an address has none,
- * as in Kaišiadorių r., where it collects mixed waste only.
- */
+/** A tip about the food waste bin of Kauno švara's addresses: not shown where an address has none. */
 const kaunoFoodBin = (tip: Localized): Partial<GuideRule> => ({ tip, tipFor: 'food' });
 
 const leftoversTip: Localized = {

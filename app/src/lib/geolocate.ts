@@ -8,7 +8,10 @@ import { addressRegionUrls, type RegionIndex } from './regions';
 /** Further than this from any served address: probably not at home, or not served here. */
 const MAX_DISTANCE_M = 400;
 
-/** kauno-r/points.json: the addresses of Kauno r. and Kaišiadorių r. with coordinates. */
+/**
+ * kauno-r/points.json: the addresses of Kauno r. with coordinates. Those of Kaišiadorių r. left it
+ * in November 2026; its places' are in kaisiadoriu-r/addresses.json, one of the regions'.
+ */
 type KaunoPoints = {
   /** [eldership file, eldership, town, street] */
   places: [string, string, string, string][];
