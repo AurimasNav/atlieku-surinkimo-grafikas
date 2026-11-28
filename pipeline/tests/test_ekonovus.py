@@ -293,6 +293,19 @@ def test_an_answer_without_data_fails(answer):
         ekonovus.query(answer.model, ekonovus.objects_query(), post)
 
 
+def test_an_answer_that_isnt_complete_fails(answer):
+    last = copy.deepcopy(answer.objects[-1])
+    data = last["results"][0]["result"]["data"]["dsr"]["DS"][0]
+    assert data["IC"] is True and "RT" not in data
+    data["IC"] = False
+
+    with pytest.raises(ValidationError, match="isn't complete after 1 pages"):
+        ekonovus.query(answer.model, ekonovus.objects_query(), lambda url, key, body: last)
+    del data["IC"]
+    with pytest.raises(ValidationError, match="isn't complete"):
+        ekonovus.query(answer.model, ekonovus.objects_query(), lambda url, key, body: last)
+
+
 def test_endless_pages_fail(answer, monkeypatch):
     monkeypatch.setattr(ekonovus, "MAX_PAGES", 2)
     endless = copy.deepcopy(answer.objects[0])

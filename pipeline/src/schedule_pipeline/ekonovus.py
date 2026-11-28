@@ -38,6 +38,8 @@ The first row (`S`) names the columns; a column with `DN` gives a position in th
 values (or the value itself). `C` has the values of the columns the bits of `R` (the previous
 row's) and `Ø` (null) don't mark. `RT` means there are more rows: asked again with those restart
 tokens, the next page starts with the last row again, marked `RF`. A page has at most WINDOW rows.
+The last page says the answer is complete (`IC`: true); one that doesn't fails the build rather
+than publish part of the containers.
 
 Kinds: a container's is the end of its inventory number, "(Pakuotė)" packaging and "(Stiklas)"
 glass (the houses' containers, "Kauno raj. AŽ ind - …", and companies' packaging and glass,
@@ -368,8 +370,13 @@ def query(model: Model, query: dict, post=_post) -> list[dict]:
         }
         page = post(f"{API}/public/reports/querydata?synchronous=true", model.key, body)
         pages.append(page)
-        restart = _dataset(page).get("RT")
+        data = _dataset(page)
+        restart = data.get("RT")
         if not restart:
+            if data.get("IC") is not True:
+                raise ValidationError(
+                    f"the API's answer isn't complete after {len(pages)} pages (no IC)"
+                )
             return pages
         if len(pages) == MAX_PAGES:
             raise ValidationError(f"more than {MAX_PAGES} pages of {WINDOW} rows")
