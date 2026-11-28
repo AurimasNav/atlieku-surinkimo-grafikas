@@ -66,7 +66,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-from . import ekonovus, http, snapshot
+from . import ekonovus, snapshot
+
+# Not `http`: that is the standard library's here (http.cookiejar, for fetch).
+from . import http as web
 from .addresses import AddressPoint
 from .http import ATTEMPTS, USER_AGENT
 from .model import SCHEMA_VERSION, clean_text
@@ -982,7 +985,7 @@ def load_published(base: str) -> tuple[dict | None, dict[str, dict]]:
     """schedule.json of the published folder `base` and, if it has Ekonovus' schedules, its
     address files by name; (None, {}) if nothing is published there."""
     try:
-        published = json.loads(http.get(f"{base}/schedule.json", timeout=60))
+        published = json.loads(web.get(f"{base}/schedule.json", timeout=60))
     except urllib.error.HTTPError as error:
         if error.code == 404:
             return None, {}
@@ -992,7 +995,7 @@ def load_published(base: str) -> tuple[dict | None, dict[str, dict]]:
     files = {}
     for entry in published["elderships"]:
         url = f"{base}/addresses/{urllib.parse.quote(entry['id'])}.json"
-        files[entry["id"]] = json.loads(http.get(url, timeout=60))
+        files[entry["id"]] = json.loads(web.get(url, timeout=60))
     return published, files
 
 

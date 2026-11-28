@@ -866,7 +866,7 @@ def test_one_town_of_a_name_in_two_elderships_with_the_street_is_not_guessed():
 
 
 class Published:
-    """The published kauno-r folder of a site in a directory, for svara.http.get."""
+    """The published kauno-r folder of a site in a directory, for svara.web.get."""
 
     def __init__(self, folder, code=None):
         self.folder, self.code, self.asked = folder, code, []
@@ -925,7 +925,7 @@ def test_without_ekonovus_its_published_part_is_kept(monkeypatch, tmp_path, caps
     assert run_main(monkeypatch, tmp_path, yesterday) == 0
     published = schedule(yesterday)
     site = Published(yesterday)
-    monkeypatch.setattr(svara.http, "get", site.get)
+    monkeypatch.setattr(svara.web, "get", site.get)
     today = tmp_path / "today"
     assert run_main(monkeypatch, tmp_path, today, ekonovus_fails=True) == 0
     built = schedule(today)
@@ -1004,7 +1004,7 @@ def test_kept_ekonovus_follows_merged_spellings_and_drops_gone_addresses():
 def test_without_ekonovus_nor_its_published_part_kauno_svara_is_built(
     monkeypatch, tmp_path, capsys
 ):
-    monkeypatch.setattr(svara.http, "get", Published(tmp_path / "nothing").get)
+    monkeypatch.setattr(svara.web, "get", Published(tmp_path / "nothing").get)
     out = tmp_path / "kauno-r"
     assert run_main(monkeypatch, tmp_path, out, ekonovus_fails=True) == 0
     built = schedule(out)
@@ -1015,7 +1015,7 @@ def test_without_ekonovus_nor_its_published_part_kauno_svara_is_built(
 
 def test_without_ekonovus_and_the_published_files_the_build_fails(monkeypatch, tmp_path, capsys):
     # Leaving Ekonovus' part out could take schedules away: the daily job keeps yesterday's folder.
-    monkeypatch.setattr(svara.http, "get", Published(tmp_path, code=503).get)
+    monkeypatch.setattr(svara.web, "get", Published(tmp_path, code=503).get)
     out = tmp_path / "kauno-r"
     assert run_main(monkeypatch, tmp_path, out, ekonovus_fails=True) == 1
     assert not out.exists()
@@ -1043,3 +1043,28 @@ def test_a_saved_answer_is_read_instead_of_the_report(monkeypatch, tmp_path):
     part = svara.read(CSV.encode("utf-8"), TODAY)[0][0]
     svara.read_ekonovus(part, tmp_path / "answer.json", TODAY)
     assert saved == [tmp_path / "answer.json"]
+
+
+def test_the_file_is_downloaded_with_the_cookie_of_its_sharing_link(monkeypatch):
+    # fetch() uses the standard library's http.cookiejar, which the pipeline's own http module
+    # (imported as `web`) must not hide.
+    import http.cookiejar
+    import io
+
+    opened = []
+
+    class Opener:
+        addheaders: list = []
+
+        def open(self, url, timeout):
+            opened.append(url)
+            return io.BytesIO(b"a;b") if url == svara.DOWNLOAD_URL else io.BytesIO(b"")
+
+    def build_opener(*handlers):
+        (cookies,) = handlers
+        assert isinstance(cookies.cookiejar, http.cookiejar.CookieJar)
+        return Opener()
+
+    monkeypatch.setattr(svara.urllib.request, "build_opener", build_opener)
+    assert svara.fetch(sleep=lambda _: None) == b"a;b"
+    assert opened == [svara.SHARE_URL, svara.DOWNLOAD_URL]
