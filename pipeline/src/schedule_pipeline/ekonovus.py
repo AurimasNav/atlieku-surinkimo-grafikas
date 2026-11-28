@@ -16,7 +16,7 @@ Two questions: the containers of Kauno r. (WasteObject, a container a row: Distr
 Subdistrict = the eldership, City, Street, House and `Inventorinis nr.`, "52-P-56717 (Pakuotė)",
 with its schedule: Schedule's ScheduleId, Name "Kauno raj. AŽ ind - B03 Rokai", Description
 "kas 21 dieną" and NextRun), then the dates of those schedules (ScheduleDates: two calendar
-years, 2026 and 2027 in November 2026). In November 2026: 76,231 rows in three pages, 309
+years, 2026 and 2027 in November 2026). In November 2026: 76,229 rows in three pages, 309
 schedules with 8,471 dates, about 10 s. Ekonovus refreshes the model every night (LastRefreshTime,
 published as `refreshedAt`).
 
@@ -45,8 +45,8 @@ glass (the houses' containers, "Kauno raj. AŽ ind - …", and companies' packag
 in the number), its schedule's name: "Kauno raj. AŽ bendri - stiklas I" glass, "… - plastikas
 …" and "… - popierius …" packaging (the app's packaging is paper, plastic and metal). Other
 containers are companies' contracts of other waste (mixed waste routes "Kauno raj. BA - …",
-"AŽ", "PP", "A1"…): left out, with a warning that counts them. November 2026: 74,406 houses',
-903 shared and 463 companies' packaging and glass containers, 459 others.
+"AŽ", "PP", "A1"…): left out, with a warning that counts them. In rows, November 2026: 74,404
+houses', 903 shared and 463 companies' packaging and glass containers, 459 others.
 
 Dates: the schedule's dates from ScheduleDates, not its interval from NextRun. They are what the
 report shows, and they don't always keep the interval: in January 2026, when routes changed, 40
