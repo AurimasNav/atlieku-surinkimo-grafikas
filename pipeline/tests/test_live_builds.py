@@ -9,7 +9,7 @@ from pathlib import Path
 from types import ModuleType
 
 from schedule_pipeline import build as schedule_build
-from schedule_pipeline import ecoservice, live_builds, svara
+from schedule_pipeline import ecoservice, live_builds, status, svara
 from schedule_pipeline.live_builds import BUILDS
 from schedule_pipeline.model import Provider
 
@@ -167,3 +167,20 @@ def test_the_monitoring_doc_lists_the_expected_sources():
     table = doc[doc.index("| `source` | Company | Published in |") :].split("\n\n")[0]
     rows = re.findall(r"^\| `([\w-]+)` \| ", table, flags=re.M)[1:]
     assert sorted(rows) == json.loads(EXPECTED.read_text(encoding="utf-8"))
+
+
+def test_the_other_lists_of_sources_are_the_expected_sources():
+    # The other copies of the ids, kept by hand: the generated and places rows of the metrics
+    # table and the Grafana section of docs/monitoring.md, and the places HELP text of
+    # metrics.txt (Kauno r. counts addresses, so it is named apart).
+    expected = json.loads(EXPECTED.read_text(encoding="utf-8"))
+    doc = MONITORING.read_text(encoding="utf-8")
+    for metric in ("siuksliaveze_data_generated_timestamp_seconds", "siuksliaveze_data_places"):
+        row = next(line for line in doc.splitlines() if line.startswith(f"| `{metric}"))
+        assert sorted(re.findall(r"`([\w-]+)`", row.split("|")[2])) == expected, metric
+    grafana = doc[doc.index("## Grafana without Prometheus") :]
+    assert sorted(re.findall(r"sources\.([\w-]+)\.generatedAt", grafana)) == expected
+    text = status.metrics({"checkedAt": "2026-11-28T00:00:00+00:00", "sources": {}})
+    line = next(x for x in text.splitlines() if x.startswith("# HELP siuksliaveze_data_places"))
+    named = re.findall(r"[a-z][\w-]*", line.split("(", 1)[1].split(") or addresses")[0])
+    assert sorted([*named, "kauno"]) == expected
