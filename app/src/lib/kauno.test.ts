@@ -5,14 +5,16 @@ import {
   type KaunoAddresses,
   kaunoAlias,
   kaunoAreas,
+  kaunoCompanies,
   type KaunoIndex,
   kaunoKey,
+  kaunoPersonal,
   kaunoTowns,
   loadKaunoAddress,
   municipalityOf,
   searchKaunoTowns,
 } from './kauno';
-import { placeLabel, resolvePlace, visibleKinds } from './resolve';
+import { ekonovusLinkKinds, type Place, placeLabel, resolvePlace, sourcePages, sourcePageUrl, visibleKinds } from './resolve';
 import type { ScheduleData } from './schedule';
 
 const index: KaunoIndex = {
@@ -144,8 +146,18 @@ describe('a place in Kauno r.', () => {
     const r = resolvePlace(data, place, today);
     expect(r.areas.map((a) => a.id)).toEqual(['kauno-household', 'kauno-food']);
     expect(r.kinds.green).toEqual({ status: 'none' });
-    expect(visibleKinds(place, r)).toEqual(['household', 'food', 'green']);
     expect(placeLabel(place, r)).toEqual({ name: 'Ganyklų g. 2', detail: 'Karkiškių k. · Ringaudų sen.' });
+  });
+
+  it('shows every waste type, so an own schedule can be set for one the data has none of', () => {
+    // Glass and packaging are UAB „Ekonovus“', whose report has no match for this address.
+    const r = resolvePlace(data, place, today);
+    expect(r.kinds.glass).toEqual({ status: 'none' });
+    expect(visibleKinds(place, r)).toEqual(['household', 'packaging', 'glass', 'food', 'green']);
+    const custom = { glass: { start: '2026-12-14', every: 12, unit: 'week' as const } };
+    const own = resolvePlace(data, { ...place, custom }, today);
+    expect(own.kinds.glass).toEqual(expect.objectContaining({ status: 'ok', custom: true }));
+    expect(own.areas.find((a) => a.kind === 'glass')?.dates.slice(0, 2)).toEqual(['2026-12-14', '2027-03-08']);
   });
 
   it('ignores schedules kept for another address', () => {
@@ -162,6 +174,144 @@ describe('a place in Kauno r.', () => {
   it('keeps showing mixed, packaging and glass elsewhere', () => {
     const r = resolvePlace(data, { locationId: 'x', choices: {} }, today);
     expect(visibleKinds({ locationId: 'x', choices: {} }, r)).toEqual(['household', 'packaging', 'glass']);
+  });
+});
+
+describe("UAB „Ekonovus“' glass and packaging of a Kauno r. address", () => {
+  // As kauno-r/schedule.json has them since #126: Ekonovus' rows after Kauno švara's, with
+  // `provider`, and both companies in `providers` (Ekonovus' with its own build time).
+  const providers = [
+    { id: 'kauno-svara', name: 'UAB „Kauno švara“', url: 'https://grafikai.svara.lt/', source: 'https://kaunosvara.sharepoint.com/x' },
+    {
+      id: 'ekonovus',
+      name: 'UAB „Ekonovus“',
+      url: 'https://www.ekonovus.lt/aptarnavimo-grafikai/',
+      source: 'https://app.powerbi.com/view?r=x',
+      monitoringSource: 'kauno-ekonovus',
+      kinds: ['glass', 'packaging'],
+      generatedAt: '2026-11-28T22:49:48+00:00',
+      stats: { addresses: 36926 },
+      warnings: 2,
+    },
+  ];
+  const withEkonovus: KaunoIndex = {
+    ...index,
+    generatedAt: '2026-11-28T22:49:49+00:00',
+    providers,
+    areas: [
+      ...index.areas,
+      { id: 'kp-a', kind: 'packaging', rule: 'kiekvieną mėnesį, pirmadienį', dates: ['2026-11-30', '2026-12-28'] },
+      { id: 'eg-6417', kind: 'glass', rule: 'kas 84 dienas', dates: ['2026-12-14', '2027-03-08'], provider: 'ekonovus' },
+      { id: 'ep-8578', kind: 'packaging', rule: 'kas 21 dieną', dates: ['2026-12-01', '2026-12-22'], provider: 'ekonovus' },
+    ],
+  };
+  const file: KaunoAddresses = {
+    eldership: 'Ringaudų sen.',
+    // 2: both of Ekonovus' kinds; 4: Kauno švara's and Ekonovus' packaging; 6: Ekonovus' glass
+    // only; 8: no match in Ekonovus' report.
+    towns: { 'Karkiškių k.': { 'Ganyklų g.': { '2': [0, 2, 4, 5], '4': [0, 3, 5], '6': [1, 4], '8': [1] } } },
+  };
+  const at = (house: string): KaunoAddress => ({ ...address, house });
+  const dataFor = (house: string): ScheduleData => ({
+    schemaVersion: 1,
+    generatedAt: '',
+    source: '',
+    coverage: {},
+    areas: [],
+    personals: [kaunoPersonal(withEkonovus, file, at(house))!],
+  });
+
+  it('names its company on the glass and packaging of the address', () => {
+    expect(kaunoAreas(withEkonovus, file, at('2'))).toEqual([
+      { id: 'kauno-household', kind: 'household', name: 'kas 14 dienų', dates: ['2026-11-25', '2026-12-09'], current: true },
+      { id: 'kauno-food', kind: 'food', name: 'kas 7 dienas', dates: ['2026-11-20', '2026-11-27'], current: true },
+      { id: 'kauno-glass', kind: 'glass', name: 'kas 84 dienas', dates: ['2026-12-14', '2027-03-08'], current: true, companies: ['ekonovus'] },
+      { id: 'kauno-packaging', kind: 'packaging', name: 'kas 21 dieną', dates: ['2026-12-01', '2026-12-22'], current: true, companies: ['ekonovus'] },
+    ]);
+    expect(kaunoAreas(withEkonovus, file, at('2'))!.map(kaunoCompanies)).toEqual([
+      ['kauno-svara'],
+      ['kauno-svara'],
+      ['ekonovus'],
+      ['ekonovus'],
+    ]);
+  });
+
+  it('names both companies where the address has a container of each', () => {
+    const packaging = kaunoAreas(withEkonovus, file, at('4'))!.find((a) => a.kind === 'packaging');
+    expect(packaging).toEqual({
+      id: 'kauno-packaging',
+      kind: 'packaging',
+      name: 'kiekvieną mėnesį, pirmadienį; kas 21 dieną',
+      dates: ['2026-11-30', '2026-12-01', '2026-12-22', '2026-12-28'],
+      current: true,
+      companies: ['kauno-svara', 'ekonovus'],
+    });
+  });
+
+  it("keeps the file's companies and their build times with the schedules, not their counts", () => {
+    expect(kaunoPersonal(withEkonovus, file, at('2'))).toEqual({
+      key: 'ringaudu|Karkiškių k.|Ganyklų g.|2',
+      areas: kaunoAreas(withEkonovus, file, at('2')),
+      generatedAt: '2026-11-28T22:49:49+00:00',
+      providers: [
+        { id: 'kauno-svara', name: 'UAB „Kauno švara“', url: 'https://grafikai.svara.lt/' },
+        {
+          id: 'ekonovus',
+          name: 'UAB „Ekonovus“',
+          url: 'https://www.ekonovus.lt/aptarnavimo-grafikai/',
+          generatedAt: '2026-11-28T22:49:48+00:00',
+        },
+      ],
+    });
+    // Data published before the file listed its companies.
+    expect(kaunoPersonal(index, addresses, address)).toEqual({ key: kaunoKey(address), areas: kaunoAreas(index, addresses, address), generatedAt: '' });
+  });
+
+  it('shows the dates and reminds of them like the other waste types', () => {
+    const place = { kauno: at('2'), choices: {} };
+    const r = resolvePlace(dataFor('2'), place, today);
+    expect(r.kinds.glass).toEqual({ status: 'ok', area: expect.objectContaining({ id: 'kauno-glass', companies: ['ekonovus'] }) });
+    expect(r.areas.map((a) => a.kind)).toEqual(['household', 'packaging', 'glass', 'food']);
+  });
+
+  it('links Ekonovus only for the glass and packaging the address has no schedule of', () => {
+    const link = (house: string, choices: Place['choices'] = {}) => ekonovusLinkKinds(dataFor(house), { kauno: at(house), choices });
+    expect(link('2')).toEqual([]);
+    expect(link('4')).toEqual(['glass']);
+    expect(link('6')).toEqual(['packaging']);
+    expect(link('8')).toEqual(['packaging', 'glass']);
+    // Not for a container the user said they don't have; an own schedule keeps the link.
+    expect(link('8', { packaging: null })).toEqual(['glass']);
+    expect(ekonovusLinkKinds(dataFor('8'), { kauno: at('8'), choices: {}, custom: { glass: { start: '2026-12-14', every: 12, unit: 'week' } } })).toEqual([
+      'packaging',
+      'glass',
+    ]);
+    // Schedules saved before the data had Ekonovus', or not saved yet: the link, as before.
+    expect(ekonovusLinkKinds(null, { kauno: at('2'), choices: {} })).toEqual(['packaging', 'glass']);
+    // Never for a place of another region.
+    expect(ekonovusLinkKinds(dataFor('2'), { locationId: 'g1', choices: {} })).toEqual([]);
+  });
+
+  it("names Kauno švara's official schedule, and Ekonovus' for its glass and packaging", () => {
+    const pages = (house: string, place: Place = { kauno: at(house), choices: {} }) =>
+      sourcePages(dataFor(house), place, resolvePlace(dataFor(house), place, today));
+    const svara = { name: 'UAB „Kauno švara“', url: 'https://grafikai.svara.lt/' };
+    const ekonovus = { name: 'UAB „Ekonovus“', url: 'https://www.ekonovus.lt/aptarnavimo-grafikai/' };
+    expect(pages('2')).toEqual([
+      { ...svara, kinds: ['household', 'food'] },
+      { ...ekonovus, kinds: ['packaging', 'glass'] },
+    ]);
+    expect(pages('4')).toEqual([
+      { ...svara, kinds: ['household', 'packaging'] },
+      { ...ekonovus, kinds: ['packaging'] },
+    ]);
+    // No Ekonovus schedule, or only the user's own: Kauno švara alone, as before.
+    expect(pages('8')).toEqual([{ ...svara, kinds: ['household'] }]);
+    const own = { kauno: at('6'), choices: {}, custom: { glass: { start: '2026-12-14', every: 12, unit: 'week' as const } } };
+    expect(pages('6', own)).toEqual([{ ...svara, kinds: ['household'] }]);
+    expect(sourcePageUrl(dataFor('2'), { kauno: at('2'), choices: {} }, resolvePlace(dataFor('2'), { kauno: at('2'), choices: {} }, today))).toBe(
+      svara.url,
+    );
   });
 });
 

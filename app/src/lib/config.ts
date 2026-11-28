@@ -12,8 +12,9 @@ export const REGIONS_URL = `${SITE_URL}/regions.json`;
 /** Only downloaded when the user asks to find their address by GPS. */
 export const ADDRESSES_URL = `${SITE_URL}/addresses.json`;
 /**
- * Kauno r. (UAB „Kauno švara“): schedule.json and addresses/<eldership>.json. Until November
- * 2026 it had Kaišiadorių r. too, which has its own region now (lib/kaisiadorys.ts).
+ * Kauno r.: schedule.json and addresses/<eldership>.json, with the schedules of UAB „Kauno švara“
+ * and, for glass and packaging, of UAB „Ekonovus“. Until November 2026 it had Kaišiadorių r. too,
+ * which has its own region now (lib/kaisiadorys.ts).
  */
 export const KAUNO_URL = `${SITE_URL}/kauno-r`;
 /** Only downloaded when the user asks to find their address by GPS. */
@@ -25,10 +26,11 @@ export const KAUNO_SOURCE_PAGE_URL = 'https://grafikai.svara.lt/';
  */
 export const KAISIADORYS_SOURCE_PAGE_URL = 'https://www.kaisiadoriupaslaugos.lt/kaisiadoriu-atlieku-isvezimo-grafikai/';
 /**
- * Glass and packaging in Kauno r. are emptied by UAB „Ekonovus“; its schedules are only on its
- * site, so the link is shown for every address of the Kauno švara data. Ekonovus empties them in
- * Kaišiadorių r. too, but there SĮ „Kaišiadorių paslaugos“ publishes those schedules with its own,
- * so they are in the data.
+ * Glass and packaging in Kauno r. are emptied by UAB „Ekonovus“. The Kauno r. file has its
+ * schedules, read from the Power BI report on this page, for most addresses; the app links the
+ * page for an address it has none of (resolve.ekonovusLinkKinds) and names it as the official
+ * schedule of the glass and packaging it has. Ekonovus empties them in Kaišiadorių r. too, but
+ * there SĮ „Kaišiadorių paslaugos“ publishes those schedules with its own, so they are in the data.
  */
 export const EKONOVUS_SCHEDULES_URL = 'https://www.ekonovus.lt/aptarnavimo-grafikai/';
 /**

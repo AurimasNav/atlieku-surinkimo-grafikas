@@ -1,5 +1,5 @@
 import { KAISIADORYS_SOURCE_PAGE_URL, KAUNO_SOURCE_PAGE_URL, SOURCE_PAGE_URL } from './config';
-import { isHousingChoice, pendingKinds, type Place, resolvePlace, sourcePageUrl, visibleKinds } from './resolve';
+import { isHousingChoice, pendingKinds, type Place, resolvePlace, sourcePages, sourcePageUrl, visibleKinds } from './resolve';
 import type { Area, Location, ScheduleData } from './schedule';
 import { searchAreas, searchLocations } from './schedule';
 
@@ -388,6 +388,13 @@ describe('official schedule link', () => {
   it('opens Kauno švara for a Kauno r. address', () => {
     const kauno = { eldership: 'ringaudu', eldershipName: 'Ringaudų', town: 'Ringaudai', street: '', house: '' };
     expect(link(twoCompanies, { kauno, choices: {} })).toBe(KAUNO_SOURCE_PAGE_URL);
+  });
+
+  it("lists one page, with its company's name, for every place but a Kauno r. address", () => {
+    const place = { locationId: 'n1', choices: {} };
+    expect(sourcePages(twoCompanies, place, resolvePlace(twoCompanies, place, today))).toEqual([
+      { name: 'UAB „Nemėžio komunalininkas“', url: nkom, kinds: ['household'] },
+    ]);
   });
 
   it('opens SĮ „Kaišiadorių paslaugos“ for a Kaišiadorių r. address saved from the Kauno švara data', () => {

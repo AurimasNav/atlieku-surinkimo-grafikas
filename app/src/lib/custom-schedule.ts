@@ -22,6 +22,9 @@ export const REPEAT_OPTIONS: { every: number; unit: CustomSchedule['unit'] }[] =
   { every: 2, unit: 'week' },
   { every: 3, unit: 'week' },
   { every: 4, unit: 'week' },
+  // UAB „Ekonovus“ empties most glass containers in Kauno r. every 84 days: for an address its
+  // schedules don't cover.
+  { every: 12, unit: 'week' },
   { every: 1, unit: 'month' },
   { every: 2, unit: 'month' },
   { every: 3, unit: 'month' },

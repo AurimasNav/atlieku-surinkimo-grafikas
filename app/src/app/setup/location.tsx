@@ -123,11 +123,12 @@ export default function ChooseLocation() {
         });
       if (found.street !== 'ok') return askAddress();
       setConfirming(true);
-      const personal = await loadKaunoAddress(kauno).catch(() => undefined);
+      const loaded = await loadKaunoAddress(kauno).catch(() => undefined);
       setConfirming(false);
-      if (!personal) return askAddress();
-      useSettings.getState().setKaunoAddress(personal.address);
-      useSchedule.getState().setPersonal({ key: personal.key, areas: personal.areas, generatedAt: personal.generatedAt });
+      if (!loaded) return askAddress();
+      const { address, ...personal } = loaded;
+      useSettings.getState().setKaunoAddress(address);
+      useSchedule.getState().setPersonal(personal);
       return router.push('/setup/done');
     }
     // Only pass the street when we trust it; otherwise the street step asks.

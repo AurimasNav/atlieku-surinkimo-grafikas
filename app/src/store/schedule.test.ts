@@ -357,6 +357,40 @@ describe('refreshing a Kauno r. address', () => {
     expect(personals[1].areas).toEqual(keptAreas);
     expect(useSchedule.getState().data?.personal).toBeUndefined();
   });
+
+  it("keeps UAB „Ekonovus“' glass with its company, and the file's companies with their build times", async () => {
+    const before = files['kauno-r/schedule.json'];
+    files['kauno-r/schedule.json'] = {
+      ...(before as object),
+      generatedAt: '2026-11-28T22:49:49+00:00',
+      providers: [
+        { id: 'kauno-svara', name: 'UAB „Kauno švara“', url: 'https://grafikai.svara.lt/', source: 'https://kaunosvara.sharepoint.com/x' },
+        { id: 'ekonovus', name: 'UAB „Ekonovus“', url: 'https://www.ekonovus.lt/aptarnavimo-grafikai/', generatedAt: '2026-11-21T22:49:48+00:00', stats: {} },
+      ],
+      areas: [
+        { id: 'kh', kind: 'household', rule: 'kas 14 dienų', dates: ['2026-11-25'] },
+        { id: 'eg-6417', kind: 'glass', rule: 'kas 84 dienas', dates: ['2026-12-14'], provider: 'ekonovus' },
+      ],
+    };
+    const addressesBefore = files['kauno-r/addresses/akademijos.json'];
+    files['kauno-r/addresses/akademijos.json'] = { eldership: 'Akademijos sen.', towns: { 'Akademijos mstl.': { 'Vynuogyno g.': { '9': [0, 1] } } } };
+    try {
+      const address = { ...saved, town: 'Akademijos mstl.' };
+      useSettings.setState({ place: { kauno: address, choices: {} }, otherPlaces: [] });
+      useSchedule.setState({ data, etag: undefined });
+      await useSchedule.getState().refresh();
+      const [personal] = personalsOf(useSchedule.getState().data);
+      expect(personal.areas.find((area) => area.kind === 'glass')).toEqual(expect.objectContaining({ dates: ['2026-12-14'], companies: ['ekonovus'] }));
+      expect(personal.generatedAt).toBe('2026-11-28T22:49:49+00:00');
+      expect(personal.providers).toEqual([
+        { id: 'kauno-svara', name: 'UAB „Kauno švara“', url: 'https://grafikai.svara.lt/' },
+        { id: 'ekonovus', name: 'UAB „Ekonovus“', url: 'https://www.ekonovus.lt/aptarnavimo-grafikai/', generatedAt: '2026-11-21T22:49:48+00:00' },
+      ]);
+    } finally {
+      files['kauno-r/schedule.json'] = before;
+      files['kauno-r/addresses/akademijos.json'] = addressesBefore;
+    }
+  });
 });
 
 describe('an address of Kaišiadorių r. saved from the Kauno švara data', () => {

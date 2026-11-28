@@ -7,11 +7,12 @@ import { fonts, radius, spacing, useTheme } from '@/theme';
 
 import { PressableScale } from './ui';
 
-const DAYS = 42;
+/** Twelve weeks: the next date of the longest weekly rhythm (REPEAT_OPTIONS) can be picked. */
+const DAYS = 84;
 const ITEM_WIDTH = 64;
 const GAP = spacing.sm;
 
-/** Horizontal day picker for the next six weeks, scrolled to the selected day. */
+/** Horizontal day picker for the next twelve weeks, scrolled to the selected day. */
 export function DateStrip({ value, onChange }: { value?: string; onChange: (iso: string) => void }) {
   const theme = useTheme();
   const { i18n } = useTranslation();

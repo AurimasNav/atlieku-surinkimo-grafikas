@@ -1,4 +1,4 @@
-import { customDates, customPreview, tidyExceptions } from './custom-schedule';
+import { customDates, customPreview, REPEAT_OPTIONS, tidyExceptions } from './custom-schedule';
 
 const today = new Date(2026, 9, 11); // Sunday, 11 October 2026
 
@@ -28,6 +28,13 @@ describe('customDates', () => {
   it('supports every 3 months and covers about a year', () => {
     const dates = customDates({ start: '2026-10-13', every: 3, unit: 'month' }, today);
     expect(dates).toEqual(['2026-10-13', '2027-01-12', '2027-04-13', '2027-07-13', '2027-10-12']);
+  });
+
+  it('offers every 12 weeks, as UAB „Ekonovus“ empties most glass containers in Kauno r.', () => {
+    expect(REPEAT_OPTIONS).toContainEqual({ every: 12, unit: 'week' });
+    // Its "kas 84 dienas" from a pickup on 21 September: the same dates as its schedule eg-6417.
+    const dates = customDates({ start: '2026-09-21', every: 12, unit: 'week' }, today);
+    expect(dates.slice(0, 4)).toEqual(['2026-12-14', '2027-03-08', '2027-05-31', '2027-08-23']);
   });
 
   it('crosses daylight saving time without drifting', () => {

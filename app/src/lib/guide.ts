@@ -201,7 +201,7 @@ export function regionOf(place: Place | null, resolved: Resolved): Region | unde
  * Containers the place has, or undefined if we can't tell (no place, or the data isn't loaded).
  * A kind counts unless it isn't collected there or the user said they don't have it. Every home
  * has a mixed waste container. In Kauno r. glass and packaging are emptied by UAB „Ekonovus“,
- * which publishes no data, but every home has them.
+ * whose schedules don't cover every address, but every home has them.
  */
 export function availableKinds(place: Place | null, resolved: Resolved): Set<WasteKind> | undefined {
   if (!place) return undefined;

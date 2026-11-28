@@ -75,6 +75,54 @@ describe('staleSources', () => {
     ]);
   });
 
+  describe("a Kauno r. address with UAB „Ekonovus“' glass and packaging", () => {
+    const kauno = { eldership: 'e', eldershipName: 'E', town: 'T', street: '', house: '' };
+    const place = { kauno, choices: {} };
+    const svara = { id: 'kauno-svara', name: 'UAB „Kauno švara“', url: 'https://grafikai.svara.lt/' };
+    const ekonovus = { id: 'ekonovus', name: 'UAB „Ekonovus“', url: 'https://www.ekonovus.lt/aptarnavimo-grafikai/' };
+    // As kaunoAreas makes them: Ekonovus' glass, and Kauno švara's mixed waste.
+    const areas = [
+      { id: 'kauno-household', kind: 'household', name: '', dates: [] },
+      { id: 'kauno-glass', kind: 'glass', name: '', dates: [], companies: ['ekonovus'] },
+    ];
+    const resolved = { kinds: {}, areas } as unknown as Resolved;
+    // The file was built today; Ekonovus' part is the one it kept from 10 November.
+    const saved = (svaraBuilt: string, ekonovusBuilt: string): ScheduleData => ({
+      ...data,
+      personals: [{ key: 'e|T||', areas: [], generatedAt: svaraBuilt, providers: [svara, { ...ekonovus, generatedAt: ekonovusBuilt }] }],
+    });
+
+    it("names Ekonovus when its part is over a week old, even though Kauno švara's is fresh", () => {
+      expect(staleSources(saved('2026-11-21T04:20:00Z', '2026-11-10T04:30:00Z'), place, resolved, now)).toEqual([
+        { name: 'UAB „Ekonovus“', url: 'https://www.ekonovus.lt/aptarnavimo-grafikai/', since: '2026-11-10T04:30:00Z' },
+      ]);
+      expect(staleSources(saved('2026-11-21T04:20:00Z', '2026-11-20T04:30:00Z'), place, resolved, now)).toEqual([]);
+    });
+
+    it('names both when the schedules of the address could not be refreshed for a week', () => {
+      expect(staleSources(saved('2026-11-10T04:20:00Z', '2026-11-10T04:20:00Z'), place, resolved, now)).toEqual([
+        { name: 'UAB „Kauno švara“', url: 'https://grafikai.svara.lt/', since: '2026-11-10T04:20:00Z' },
+        { name: 'UAB „Ekonovus“', url: 'https://www.ekonovus.lt/aptarnavimo-grafikai/', since: '2026-11-10T04:20:00Z' },
+      ]);
+    });
+
+    it("says nothing of Ekonovus when the address has none of its schedules, or only the user's own", () => {
+      const stale = saved('2026-11-21T04:20:00Z', '2026-11-10T04:30:00Z');
+      const svaraOnly = { kinds: {}, areas: [areas[0]] } as unknown as Resolved;
+      expect(staleSources(stale, place, svaraOnly, now)).toEqual([]);
+      const own = { kinds: {}, areas: [areas[0], { id: 'custom-glass', kind: 'glass', name: '', dates: [] }] } as unknown as Resolved;
+      expect(staleSources(stale, place, own, now)).toEqual([]);
+    });
+
+    it('uses the file build time and the known page for schedules saved before the file listed its companies', () => {
+      const old = { ...data, personals: [{ key: 'e|T||', areas: [], generatedAt: '2026-11-10T04:20:00Z' }] };
+      expect(staleSources(old, place, resolved, now)).toEqual([
+        { name: 'UAB „Kauno švara“', url: 'https://grafikai.svara.lt/', since: '2026-11-10T04:20:00Z' },
+        { name: 'UAB „Ekonovus“', url: 'https://www.ekonovus.lt/aptarnavimo-grafikai/', since: '2026-11-10T04:20:00Z' },
+      ]);
+    });
+  });
+
   it('names SĮ „Kaišiadorių paslaugos“ for a Kaišiadorių r. address saved from the Kauno švara data', () => {
     const kauno = { eldership: 'kruonio', eldershipName: 'Kruonio sen.', town: 'Kruonio k.', street: '', house: '3' };
     const personals = [{ key: 'kruonio|Kruonio k.||3', areas: [], generatedAt: '2026-11-01T04:20:00Z' }];

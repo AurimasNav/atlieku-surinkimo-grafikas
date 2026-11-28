@@ -22,7 +22,7 @@ import { kaisiadorysMove, kaisiadorysProvider } from '@/lib/kaisiadorys';
 import { hasNotificationPermission } from '@/lib/notifications';
 import { doneKey, type Pickup, sortTimes, timesFor, upcomingPickups } from '@/lib/reminders';
 import { refreshSchedule } from '@/lib/refresh';
-import { pendingKinds, placeLabel, resolvePlace, visibleKinds } from '@/lib/resolve';
+import { ekonovusLinkKinds, pendingKinds, placeLabel, resolvePlace, visibleKinds } from '@/lib/resolve';
 import { useMotion } from '@/lib/motion';
 import type { WasteKind } from '@/lib/schedule';
 import { useReminderActions } from '@/store/reminder-actions';
@@ -60,6 +60,7 @@ export default function Home() {
 
   const resolved = useMemo(() => resolvePlace(data, place, toIsoDate(new Date())), [data, place]);
   const shownKinds = visibleKinds(place, resolved);
+  const linkKinds = ekonovusLinkKinds(data, place);
   const activeKinds = shownKinds.filter((kind) => resolved.kinds[kind].status === 'ok');
   const label = placeLabel(place, resolved);
   const allPickups = useMemo(() => upcomingPickups(resolved.areas, new Date()), [resolved]);
@@ -382,10 +383,10 @@ export default function Home() {
               </Animated.View>
             ))}
 
-            {/* Kauno r.: glass and packaging are another company's (UAB „Ekonovus“) */}
-            {place?.kauno && (
+            {/* Kauno r.: glass and packaging the data has no schedule of here are UAB „Ekonovus“' */}
+            {linkKinds.length > 0 && (
               <View style={[styles.ekonovus, { backgroundColor: theme.surface }]}>
-                <EkonovusLink size={36} />
+                <EkonovusLink size={36} kinds={linkKinds} />
               </View>
             )}
 

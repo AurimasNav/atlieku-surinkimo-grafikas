@@ -1,9 +1,18 @@
-import { KAISIADORYS_SOURCE_PAGE_URL, KAUNO_SOURCE_PAGE_URL, SOURCE_PAGE_URL } from './config';
+import { EKONOVUS_SCHEDULES_URL, KAISIADORYS_SOURCE_PAGE_URL, KAUNO_SOURCE_PAGE_URL, SOURCE_PAGE_URL } from './config';
 import { customDates, type CustomSchedule } from './custom-schedule';
 import { parseIsoDate } from './dates';
 import { isKaisiadorysAddress, kaisiadorysProvider } from './kaisiadorys';
-import { type KaunoAddress, kaunoKey } from './kauno';
-import { type Area, isCurrent, type Location, personalsOf, type ScheduleData, WASTE_KINDS, type WasteKind } from './schedule';
+import { EKONOVUS_KINDS, EKONOVUS_PROVIDER, KAUNO_PROVIDER, type KaunoAddress, kaunoCompanies, kaunoKey } from './kauno';
+import {
+  type Area,
+  isCurrent,
+  type Location,
+  type Personal,
+  personalsOf,
+  type ScheduleData,
+  WASTE_KINDS,
+  type WasteKind,
+} from './schedule';
 
 /** What the user picked, stored on the phone. */
 export type Place = {
@@ -19,9 +28,8 @@ export type Place = {
   custom?: Partial<Record<WasteKind, CustomSchedule>>;
 };
 
-/** The waste types every place is asked about, and those of Kauno švara's addresses in Kauno r. */
+/** The waste types every place is asked about. */
 const BASE_KINDS: WasteKind[] = ['household', 'packaging', 'glass'];
-const KAUNO_KINDS: WasteKind[] = ['household', 'food', 'green'];
 
 /** Id of the synthetic area a custom schedule turns into (stable, for reminders). */
 export const customAreaId = (kind: WasteKind) => `custom-${kind}`;
@@ -115,6 +123,9 @@ export function resolvePlace(data: ScheduleData | null, place: Place | null, tod
   return { location, kinds, areas };
 }
 
+const kaunoPersonalOf = (data: ScheduleData | null, address: KaunoAddress): Personal | undefined =>
+  personalsOf(data).find((personal) => personal.key === kaunoKey(address));
+
 /** Kinds that still need an answer from the user, in onboarding order. */
 export function pendingKinds(resolved: Resolved): WasteKind[] {
   return WASTE_KINDS.filter((kind) => ['choose', 'missing'].includes(resolved.kinds[kind].status));
@@ -129,15 +140,31 @@ export function isHousingChoice(candidates: Area[]): boolean {
 
 /**
  * The waste types to show for a place: its provider's, plus any other the place has a schedule
- * for (a few Kauno švara addresses have glass, some towns and districts have food or green waste;
- * own schedules can be set for any type).
+ * for (some towns and districts have food or green waste; own schedules can be set for any type).
+ * A Kauno r. address shows every type: Kauno švara empties mixed, food and green waste, UAB
+ * „Ekonovus“ glass and packaging. Where the data has no schedule of a type (Ekonovus' report has
+ * no match for about 6% of the addresses), it shows greyed out, and tapping it lets the user set
+ * their own schedule.
  */
 export function visibleKinds(place: Place | null, resolved: Resolved): WasteKind[] {
-  const usual = place?.kauno ? KAUNO_KINDS : BASE_KINDS;
+  const usual: readonly WasteKind[] = place?.kauno ? WASTE_KINDS : BASE_KINDS;
   const here = (kind: WasteKind) => Boolean(resolved.location?.schedule?.[kind]);
   return WASTE_KINDS.filter(
     (kind) => usual.includes(kind) || here(kind) || resolved.kinds[kind].status === 'ok',
   );
+}
+
+/**
+ * Kauno r.: the glass and packaging of an address that the data has no schedule for, unless the
+ * user said they don't have that container: UAB „Ekonovus“' report has no match for the address,
+ * or its schedules were saved before the data had Ekonovus'. The app links Ekonovus' schedules
+ * page for these (components/ekonovus-link.tsx), where the user can look the days up for their
+ * own schedule. Empty for every other place, and for an address with both.
+ */
+export function ekonovusLinkKinds(data: ScheduleData | null, place: Place | null): WasteKind[] {
+  if (!place?.kauno) return [];
+  const areas = kaunoPersonalOf(data, place.kauno)?.areas ?? [];
+  return EKONOVUS_KINDS.filter((kind) => place.choices[kind] !== null && !areas.some((area) => area.kind === kind));
 }
 
 /** Name and detail line of the place, for headings: "Ganyklų g. 2" / "Karkiškių k. · Ringaudų sen.". */
@@ -168,15 +195,80 @@ export const isWebPage = (url: string | undefined): url is string => /^https?:\/
  * of its data (Kauno r.; SĮ „Kaišiadorių paslaugos“ for one of Kaišiadorių r. saved from it before
  * it left that data), otherwise the `provider` of the location (or of a row picked by hand) as
  * listed in the data. Places without one are Nemenčinės komunalininkas', as in data published
- * before.
+ * before. A Kauno r. address can have two: see sourcePages.
  */
 export function sourcePageUrl(data: ScheduleData | null, place: Place | null, resolved: Resolved): string {
+  return sourcePages(data, place, resolved)[0].url;
+}
+
+/** A company's official schedule page, and the waste types of the place it has the schedules of. */
+export type SourcePage = { name: string; url: string; kinds: WasteKind[] };
+
+/**
+ * The official schedule pages behind the place's schedules (always at least one). A Kauno r.
+ * address has Kauno švara's (the address is from its file), then UAB „Ekonovus“' if the address
+ * has its glass or packaging schedules. Every other place has one company. `kinds` are the waste
+ * types whose schedules on the phone are that company's; the user's own schedules are nobody's.
+ */
+export function sourcePages(data: ScheduleData | null, place: Place | null, resolved: Resolved): SourcePage[] {
+  const official = resolved.areas.filter((area) => !isCustomArea(area));
   if (place?.kauno && isKaisiadorysAddress(place.kauno)) {
-    const { url } = kaisiadorysProvider(data);
-    return isWebPage(url) ? url : KAISIADORYS_SOURCE_PAGE_URL;
+    const { name, url } = kaisiadorysProvider(data);
+    return [{ name, url: isWebPage(url) ? url : KAISIADORYS_SOURCE_PAGE_URL, kinds: official.map((area) => area.kind) }];
   }
-  if (place?.kauno) return KAUNO_SOURCE_PAGE_URL;
-  const id = resolved.location?.provider ?? resolved.areas.find((area) => !isCustomArea(area))?.provider;
-  const url = data?.providers?.find((provider) => provider.id === id)?.url;
-  return isWebPage(url) ? url : SOURCE_PAGE_URL;
+  if (place?.kauno) {
+    const personal = kaunoPersonalOf(data, place.kauno);
+    return kaunoCompanyIds(resolved).flatMap((id) => {
+      const company = kaunoCompany(personal, id);
+      const kinds = official.filter((area) => kaunoCompanies(area).includes(id)).map((area) => area.kind);
+      return company ? [{ name: company.name, url: company.url, kinds }] : [];
+    });
+  }
+  const id = resolved.location?.provider ?? official[0]?.provider;
+  const provider = data?.providers?.find((p) => p.id === id);
+  const url = provider?.url;
+  return [
+    {
+      name: provider?.name ?? 'UAB „Nemenčinės komunalininkas“',
+      url: isWebPage(url) ? url : SOURCE_PAGE_URL,
+      kinds: official.map((area) => area.kind),
+    },
+  ];
+}
+
+/**
+ * The companies behind a Kauno r. address's schedules: Kauno švara, whose file the address is
+ * from, then the others whose containers the address's schedules join (UAB „Ekonovus“' glass and
+ * packaging), the user's own schedules left out.
+ */
+export function kaunoCompanyIds(resolved: Resolved): string[] {
+  const others = resolved.areas.filter((area) => !isCustomArea(area)).flatMap(kaunoCompanies);
+  return [...new Set([KAUNO_PROVIDER, ...others])];
+}
+
+/** The companies of the Kauno r. file as the app knew them before the file listed them. */
+const KAUNO_COMPANIES: Record<string, { name: string; url: string }> = {
+  [KAUNO_PROVIDER]: { name: 'UAB „Kauno švara“', url: KAUNO_SOURCE_PAGE_URL },
+  [EKONOVUS_PROVIDER]: { name: 'UAB „Ekonovus“', url: EKONOVUS_SCHEDULES_URL },
+};
+
+/**
+ * A company of a Kauno r. address: its name and official schedule page as the file listed them
+ * when the address's schedules were saved (or as the app knows them), and when its part of the
+ * file was built. Kauno švara's is the file's own build time; another company's part can be older
+ * (see KaunoIndex.providers). Undefined for a company neither names.
+ */
+export function kaunoCompany(
+  personal: Personal | undefined,
+  id: string,
+): { name: string; url: string; generatedAt?: string } | undefined {
+  const listed = personal?.providers?.find((provider) => provider.id === id);
+  const known = KAUNO_COMPANIES[id];
+  if (!listed && !known) return undefined;
+  const url = listed?.url;
+  return {
+    name: listed?.name ?? known.name,
+    url: isWebPage(url) ? url : (known?.url ?? KAUNO_SOURCE_PAGE_URL),
+    generatedAt: id === KAUNO_PROVIDER ? personal?.generatedAt : (listed?.generatedAt ?? personal?.generatedAt),
+  };
 }
