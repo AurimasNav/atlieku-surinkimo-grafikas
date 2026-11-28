@@ -85,6 +85,28 @@ it('asks to choose the place again, and opens the place search', async () => {
   expect(router.getPathname()).toBe('/setup/location');
 });
 
+it('asks for another saved place too, and switches to it before the place search', async () => {
+  const gudiena = {
+    eldership: 'kaisiadoriu-apylinkes',
+    eldershipName: 'Kaišiadorių apylinkės sen.',
+    town: 'Gudienos k.',
+    street: '',
+    house: '1',
+  };
+  useSettings.setState({
+    onboarded: true,
+    place: { locationId: 'g15546', choices: {} },
+    placeId: 'home',
+    otherPlaces: [{ id: 'p2', name: 'Parents', place: { kauno: kruonis, choices: {} } }, { id: 'p3', place: { kauno: gudiena, choices: {} } }],
+  });
+  const router = await renderRouter(routes, { initialUrl: '/' });
+  const text = i18n.t('home.placeNewCompany', { company, address: 'Parents (Vilniaus g. 3, Kruonio k. · Kruonio sen.)' });
+  expect(await screen.findByText(text)).toBeOnTheScreen();
+  await act(async () => fireEvent.press(screen.getByText(i18n.t('home.choosePlace'))));
+  expect(useSettings.getState().placeId).toBe('p2');
+  expect(router.getPathname()).toBe('/setup/location');
+});
+
 it.each([
   [
     'moves',

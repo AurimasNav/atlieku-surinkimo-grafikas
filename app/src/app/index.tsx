@@ -46,6 +46,8 @@ export default function Home() {
   const homeView = useSettings((s) => s.homeView);
   const placeId = useSettings((s) => s.placeId);
   const placeNickname = useSettings((s) => s.placeName);
+  const otherPlaces = useSettings((s) => s.otherPlaces);
+  const switchPlace = useSettings((s) => s.switchPlace);
   const doneKeys = useReminderActions((s) => s.done);
   const { data, refreshing, error, refresh, lastChecked, changes, dismissChanges } = useSchedule();
   const [filter, setFilter] = useState<Filter>('all');
@@ -87,8 +89,19 @@ export default function Home() {
   const overdue = checkOverdue(lastChecked, now);
   const shownChanges = activeChanges(changes, today);
   // An address of Kaišiadorių r. saved from the Kauno švara data that has no single place in the
-  // schedules of the company that publishes them now (lib/kaisiadorys.ts).
+  // schedules of the company that publishes them now (lib/kaisiadorys.ts): the place shown, else
+  // the first other saved place that is one (its reminders keep the old dates too).
   const chooseAgain = place?.kauno && kaisiadorysMove(data, place.kauno)?.status === 'choose';
+  const chooseAgainOther = chooseAgain
+    ? undefined
+    : otherPlaces.find((saved) => saved.place?.kauno && kaisiadorysMove(data, saved.place.kauno)?.status === 'choose');
+  const chooseAgainAddress = (() => {
+    if (chooseAgain) return [label.name, label.detail].filter(Boolean).join(', ');
+    if (!chooseAgainOther) return undefined;
+    const other = placeLabel(chooseAgainOther.place, resolvePlace(data, chooseAgainOther.place, today));
+    const address = [other.name, other.detail].filter(Boolean).join(', ');
+    return chooseAgainOther.name ? `${chooseAgainOther.name} (${address})` : address;
+  })();
   // The reminders of the next pickup: its waste types may have their own.
   const nextTimes = next
     ? sortTimes(
@@ -201,13 +214,20 @@ export default function Home() {
                 {t('home.notificationsOff')}
               </Notice>
             )}
-            {chooseAgain && (
+            {chooseAgainAddress !== undefined && (
               <Notice
-                action={<Button variant="secondary" title={t('home.choosePlace')} onPress={() => router.push('/setup/location')} />}>
-                {t('home.placeNewCompany', {
-                  company: kaisiadorysProvider(data).name,
-                  address: [label.name, label.detail].filter(Boolean).join(', '),
-                })}
+                action={
+                  <Button
+                    variant="secondary"
+                    title={t('home.choosePlace')}
+                    onPress={() => {
+                      // Another saved place: show it first, so the search sets that one.
+                      if (chooseAgainOther) switchPlace(chooseAgainOther.id);
+                      router.push('/setup/location');
+                    }}
+                  />
+                }>
+                {t('home.placeNewCompany', { company: kaisiadorysProvider(data).name, address: chooseAgainAddress })}
               </Notice>
             )}
             {pending.length > 0 && (
