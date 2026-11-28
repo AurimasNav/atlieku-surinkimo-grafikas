@@ -10,7 +10,7 @@ No separate agreement is needed.
 
 ```
 nemenkom.lt (xlsx + pdf), nkom.lt (pdf)   Vilniaus r.: one schedule.json
-grafikai.svara.lt (open-data xlsx)        Kauno r., Kaišiadorių r.: site/kauno-r/
+grafikai.svara.lt (open-data xlsx)        Kauno r.: site/kauno-r/
 tratc.lt (xlsx)                           Mažeikių r., Telšių r., Plungės r., Rietavo sav.:
                                           site/mazeikiu-r/
 gargzdusvara.eu (xlsx)                    Klaipėdos r.: site/klaipedos-r/
@@ -48,6 +48,9 @@ svencionys.lt (pdf)                       Švenčionių r.: site/svencioniu-r/ (
                                           pipeline/data when the site refuses the runners)
 zarasai.lt (pdf; mixed waste a scan,      Zarasų r.: site/zarasu-r/ (from a copy in
   transcribed in pipeline/data)           pipeline/data when the site refuses the runners)
+kaisiadoriupaslaugos.lt (json)            Kaišiadorių r.: site/kaisiadoriu-r/ (until
+                                          November 2026 from Kauno švara's file, with
+                                          Kauno r.)
    │  daily GitHub Action (.github/workflows/schedule-data.yml)
    ▼
 pipeline/   Python: scrape → parse → validate → schedule.json
@@ -72,7 +75,8 @@ a form or a field `id`, update `feedback.ts` too**, or the prefill silently stop
 - **Wrong or missing dates:** open an issue with your area (as shown in the app), the date you
   expected, and a link to the official schedule file.
 - **The schedule stopped updating:** check the latest run of the *Schedule data* workflow on the
-  Actions tab. The job summary lists parse warnings.
+  Actions tab. The job summary lists parse warnings, and
+  <https://aurimasnav.github.io/atlieku-surinkimo-grafikas/warnings.html> those of every source.
 - **Security issues:** please don't open a public issue. Use GitHub's
   *Report a vulnerability* (Security tab).
 
@@ -127,6 +131,39 @@ its row in every schedule. The job summary on the Actions tab shows how many pla
 to a single row, need a street, need the user to choose, or aren't in a schedule, and lists
 rows that matched nothing. Tests in `tests/test_locations.py` pin hand-checked cases; add one
 when you fix a mismatch.
+
+**Build warnings and `pipeline/known-warnings.json`.** Every build lists what it couldn't read
+cleanly (a place that isn't a settlement, a text kept without exact dates, a site copy used).
+The ones someone has checked are listed per source in `pipeline/known-warnings.json`, with
+row, page and date numbers left out (`#`), so a moved row is still known, and the name of the
+file a warning about its content starts with left out (`<file>`), so the next period's file of
+another name is too; a warning about a file itself (not read, no year) keeps its name, a
+place's own numbers stay, and a site copy used is never new. A warning that file doesn't list
+is new: the live-build check of a pipeline PR lists it in its job summary and fails (unless the
+published data already has it as new), and after a merge the `ScheduleDataNewWarnings` alert
+fires until it is fixed or acknowledged
+([docs/monitoring.md](docs/monitoring.md#build-warnings)). If it is harmless (and whenever you
+add a provider, or change what a build warns about), take the check's `schedule-data-<PR>`
+artifact and acknowledge the warnings in the same PR:
+
+```sh
+cd pipeline
+uv run python -m schedule_pipeline.status --site <the artifact, unzipped> --write-known
+```
+
+It rewrites the file from the site's warnings, dropping the ones the builds no longer give;
+review the diff, it is what you are acknowledging.
+
+**Adding or removing a provider: `pipeline/expected-sources.json`.** The file lists the sources
+the site should have, and `metrics.txt` publishes it, so the `ScheduleDataSourceMissing` alert
+fires for a listed source that goes missing until it is back
+([docs/monitoring.md](docs/monitoring.md#the-sources-the-site-should-have)). A PR that adds a
+provider adds its source ids there and to its build's `sources` in
+`pipeline/src/schedule_pipeline/live_builds.py`; a PR that removes a provider removes them from
+both. Then the source and its list line appear or go in the same publish, and nothing fires.
+A unit test checks the list against the builds, the providers each module defines and the
+sources table of docs/monitoring.md, and the live-build check fails while the sources it built
+and the list differ.
 
 **When the publisher changes the file format** (this will happen):
 
