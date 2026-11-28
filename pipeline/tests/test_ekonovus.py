@@ -159,15 +159,41 @@ def test_the_containers_and_their_kinds(answer, relaxed):
     assert by_number["52-SV-00401"] == "glass"
     assert by_number["52-PLV-00827"] == "packaging"
     assert by_number["52-PV-00958"] == "packaging"
-    # Others are left out: a company's contract, a schedule of another municipality.
+    # Others are left out: a company's contract, a house's container without a kind at the end
+    # of its number on another municipality's route (Prienų r.).
     assert "BETARIS KAUNAS AŽ" not in by_number
     assert "69-P-08447" not in by_number
+    assert "69-S-07874" not in by_number
     assert data.counts() == {"glass": 13, "packaging": 21}
     assert len(data.addresses()) == 14
     assert data.warnings == [
         "13 containers of other waste left out: no packaging or glass in their inventory number,"
         " and no shared glass, plastic or paper schedule"
     ]
+
+
+@pytest.mark.parametrize(
+    ("inventory", "schedule", "kind"),
+    [
+        ("55-P-55469", "Kauno raj. AŽ ind - C10 Radikiai", "packaging"),
+        ("52-S-1", "Kauno raj. AŽ IND - A19 Užliedžiai 3/4", "glass"),
+        # Another municipality's houses' route.
+        ("69-S-07874", "Prienų raj. AŽ IND. Stiklas- Išlaužo sen.", None),
+        ("69-P-08447", "Prienų raj. AŽ IND.POP/PET- Išlaužo sen.", None),
+        # Not a houses' route: a company's contract.
+        ("52-P-22574", "AŽ", None),
+        ("52-P-25518", "", None),
+        # Not P or S: the number says no kind the app has.
+        ("52-G-00001", "Kauno raj. AŽ ind - C10 Radikiai", None),
+        ("52-PPP-00001", "Kauno raj. AŽ ind - C10 Radikiai", None),
+        # The end of the number wins.
+        ("52-P-1 (Stiklas)", "Kauno raj. AŽ ind - C10 Radikiai", "glass"),
+    ],
+)
+def test_the_kind_at_the_start_of_the_number_only_on_kauno_r_houses_routes(
+    inventory, schedule, kind
+):
+    assert ekonovus.kind_of(inventory, schedule) == kind
 
 
 def test_rows_of_the_county_with_the_municipality_as_their_region(answer, relaxed):

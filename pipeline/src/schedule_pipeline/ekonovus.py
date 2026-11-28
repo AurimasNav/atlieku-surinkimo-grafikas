@@ -47,10 +47,16 @@ Kinds: a container's is the end of its inventory number, "(Pakuotė)" packaging 
 glass (the houses' containers, "Kauno raj. AŽ ind - …", and companies' packaging and glass,
 "… AŽ juridiniai - …"), or, for the shared containers of apartment blocks ("52-SV-…", no kind
 in the number), its schedule's name: "Kauno raj. AŽ bendri - stiklas I" glass, "… - plastikas
-…" and "… - popierius …" packaging (the app's packaging is paper, plastic and metal). Other
-containers are companies' contracts of other waste (mixed waste routes "Kauno raj. BA - …",
-"AŽ", "PP", "A1"…): left out, with a warning that counts them. In rows, November 2026: 74,404
-houses', 903 shared and 463 companies' packaging and glass containers, 459 others.
+…" and "… - popierius …" packaging (the app's packaging is paper, plastic and metal). A house's
+container on a Kauno r. houses' route ("Kauno raj. AŽ ind - …") whose number has no such end
+has its kind at the start of the number: "55-P-55469" packaging (one in November 2026, the only
+packaging container of its house). Not on other municipalities' routes: the two such containers
+in November 2026, at a Kauno r. house on Prienų r.'s routes, would give a house that already
+has glass and packaging on Kauno r.'s routes a second set of dates. Other containers are
+companies' contracts of other waste (mixed waste routes "Kauno raj. BA - …", "AŽ", "PP",
+"A1"…): left out, with a warning that counts them. In rows, November 2026: 74,404 houses', 903
+shared and 463 companies' packaging and glass containers, 459 others (458 with the house's
+container above).
 
 Dates: the schedule's dates from ScheduleDates, not its interval from NextRun. They are what the
 report shows, and they don't always keep the interval: in January 2026, when routes changed, 40
@@ -95,11 +101,16 @@ WINDOW = 30_000
 # More pages than this means the paging went wrong (three in November 2026).
 MAX_PAGES = 20
 INVENTORY_KINDS = {"pakuotė": "packaging", "stiklas": "glass"}
+# A house's container whose number has no kind at its end: the start of the number on a Kauno r.
+# houses' route.
+HOUSES_ROUTE = re.compile(r"^Kauno raj\.\s*AŽ\s*ind\b", re.IGNORECASE)
+NUMBER_KINDS = {"P": "packaging", "S": "glass"}
+NUMBER_KIND = re.compile(r"^\d+-([PS])-\d")
 # Ekonovus refreshes the report every night; older than this, its schedules may be stale.
 REFRESHED_DAYS = 3
 SHARED = re.compile(r"\bAŽ bendri\s*-\s*(stiklas|plastikas|popierius)", re.IGNORECASE)
 SHARED_KINDS = {"stiklas": "glass", "plastikas": "packaging", "popierius": "packaging"}
-# Fewer than this means the report or the query changed (28 November 2026: 38,158 packaging
+# Fewer than this means the report or the query changed (28 November 2026: 38,159 packaging
 # and 37,570 glass containers at 37,164 addresses).
 MIN_CONTAINERS = {"packaging": 25_000, "glass": 25_000}
 MIN_ADDRESSES = 25_000
@@ -450,7 +461,10 @@ def kind_of(inventory: str, schedule: str) -> str | None:
     if end and end.group(1).casefold() in INVENTORY_KINDS:
         return INVENTORY_KINDS[end.group(1).casefold()]
     shared = SHARED.search(schedule)
-    return SHARED_KINDS[shared.group(1).casefold()] if shared else None
+    if shared:
+        return SHARED_KINDS[shared.group(1).casefold()]
+    number = NUMBER_KIND.match(inventory)
+    return NUMBER_KINDS[number.group(1)] if number and HOUSES_ROUTE.search(schedule) else None
 
 
 def read(answer: Answer, today: date) -> Data:
