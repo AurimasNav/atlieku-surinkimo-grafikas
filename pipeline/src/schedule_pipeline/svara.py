@@ -34,10 +34,11 @@ working. The list of towns gives each town its name in the Address Register too
 Packaging and glass of Kauno r. are UAB „Ekonovus“'s (schedule_pipeline.ekonovus). Its
 containers are matched to the addresses of this file the way spellings are merged (match_ekonovus),
 and an address gets their schedules next to Kauno švara's: those rows carry `provider`
-"ekonovus", and `providers` lists both companies. Addresses only Ekonovus has aren't added. If
-Ekonovus can't be read, the addresses keep the glass and packaging of the published files
-(kept_ekonovus), and Kauno švara's part is built as usual; --strict (the live check of a pull
-request) fails instead.
+"ekonovus", and `providers` lists both companies. Addresses only Ekonovus has are added with
+its schedules only, if the Address Register has them (the user sets the other kinds). If
+Ekonovus can't be read, the addresses keep the glass and packaging of the published files, and
+those only Ekonovus had stay (kept_ekonovus); Kauno švara's part is built as usual; --strict
+(the live check of a pull request) fails instead.
 
 Writes <out>/schedule.json, <out>/addresses/<eldership>.json and <out>/points.json. Run:
     python -m schedule_pipeline.svara --out ../site/kauno-r
@@ -191,6 +192,8 @@ TOWN_TYPES = {
     "km": "k.",
     "kaimas": "k.",
     "mstl": "mstl.",
+    # Ekonovus writes "Akademijos mst." too.
+    "mst": "mstl.",
     "miestelis": "mstl.",
     "m": "m.",
     "miestas": "m.",
@@ -745,7 +748,8 @@ class Ekonovus:
 
     # Its schedules as schedule.json lists them (`provider` "ekonovus"), by id.
     areas: dict[str, dict]
-    # Addresses of this file (spellings merged) -> the ids of their Ekonovus schedules.
+    # Addresses of this file (spellings merged) -> the ids of their Ekonovus schedules; with
+    # the addresses only Ekonovus has (`added`).
     keys: dict[Address, set[str]]
     # Its entry in `providers`: when it was read, what was matched, its warnings.
     entry: dict
@@ -754,6 +758,18 @@ class Ekonovus:
     unmatched: dict[Address, str] = field(default_factory=dict)
     # Why today's read failed, if it did: the part is then the published one.
     error: str | None = None
+    # Addresses of `keys` this file hasn't: Ekonovus' addresses the Address Register has.
+    added: set[Address] = field(default_factory=set)
+    # Of `unmatched`, those that weren't added, and why (NOT_ADDED).
+    left_out: dict[Address, str] = field(default_factory=dict)
+
+
+# Why an Ekonovus address this file hasn't isn't added (match_ekonovus).
+NOT_ADDED = {
+    "number": "without a house number",
+    "register": "not in the Address Register",
+    "flat": "flats with other schedules than the rest of their building",
+}
 
 
 def _building(house: str) -> str:
@@ -765,6 +781,50 @@ def _building(house: str) -> str:
 def _exists(index: Index, address: Address) -> bool:
     eldership, town, street, house = address
     return house in index.get(eldership, {}).get(town, {}).get(street, {})
+
+
+def _in_order(words: list[str], full: list[str]) -> bool:
+    """Whether `words` are words of `full`, in its order, each written out or shortened to its
+    initial ("j" for "jono"); words of `full` may be left out."""
+    rest = iter(full)
+    return all(any(w == f or (len(w) == 1 and f.startswith(w)) for f in rest) for w in words)
+
+
+def _one_off(a: str, b: str) -> bool:
+    """Whether `a` and `b` differ by at most one letter added, left out or changed."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    i = 0
+    while i < len(a) and a[i] == b[i]:
+        i += 1
+    return a[i + (len(a) == len(b)) :] == b[i + 1 :]
+
+
+def find_street_loosely(settlement: Settlement, street: str) -> int | None:
+    """find_street, or else the only street of `settlement` with the last word and the type of
+    `street` whose other words `street` has in their order, written out, shortened to initials
+    or left out: Ekonovus writes "J. ir J. Vailokaičių g." for "Jono ir Juozo Vailokaičių g.",
+    "Knygnešio P. Varkalos g." for "Knygnešio Petro Varkalos g." and "Biliūno g." for "J.
+    Biliūno g.". Only for Ekonovus' streets: Kauno švara's spellings aren't merged this way."""
+    code = find_street(settlement, street)
+    if code is not None:
+        return code
+    base, kind = split_type(street, STREET_TYPES)
+    words = base.split()
+    codes = set()
+    for candidate in settlement.streets:
+        full = fold(candidate.name).split()
+        if (
+            words
+            and full
+            and words[-1] == full[-1]
+            and kind in (None, candidate.abbr)
+            and _in_order(words[:-1], full[:-1])
+        ):
+            codes.add(candidate.code)
+    return codes.pop() if len(codes) == 1 else None
 
 
 def _entry(stats: dict, warnings: list[str], refreshed: str, url: str) -> dict:
@@ -790,29 +850,58 @@ def _kinds_of(keys: dict[Address, set[str]], kind_of: dict[str, str]) -> dict[st
     return dict(sorted(counts.items()))
 
 
-def match_ekonovus(part: Part, data: ekonovus.Data, today: date) -> Ekonovus:
+def match_ekonovus(
+    part: Part, data: ekonovus.Data, today: date, points: Iterable[AddressPoint] = ()
+) -> Ekonovus:
     """Gives the addresses of this file the glass and packaging containers Ekonovus has at them,
     matched as merge_spellings merges spellings. The town: its settlement in the Address
     Register, in the town's eldership or the only one of its name in the district (Ekonovus
     writes "Garliava" or "Garliavos m.", the eldership sometimes not at all), else its name in
-    the same eldership. The street: its register code ("S. Lozoraičio g." is "Stasio Lozoraičio
-    g."), else its name ("Vynuogyno" is "Vynuogyno g."). The house number, kind by kind: as
-    written ("21 A" is "21A"), else its building's (Ekonovus' "8" for the flats "8-1" and "8-2"
-    of the file, and its "8-1" and "8-2" for the file's "8"), else the other flats of the
-    building Ekonovus has (its "56E-2" for the file's "56E-3", "98-2" for "98-12"), all of them
-    when they differ: as fill_buildings() gives a flat the kinds of its building's other flats
-    (in November 2026, 75 addresses got Ekonovus' schedules only from another flat, and 18
-    address and kind pairs the schedules of several flats). Ekonovus' addresses this file
-    hasn't get no address of their own: they are counted, by what the file lacks."""
+    the same eldership. Of two places of that name with the street, the one whose street in the
+    file has the house number, else whose street the register has, or else whose house number
+    it has (Ekonovus' Čebeliškės k. without an eldership). The street: its register code ("S.
+    Lozoraičio g." is "Stasio Lozoraičio g."),
+    else its name ("Vynuogyno" is "Vynuogyno g."), else the register street it shortens
+    (find_street_loosely). The house number, kind by kind: as written ("21 A" is "21A"), else
+    its building's (Ekonovus' "8" for the flats "8-1" and "8-2" of the file, and its "8-1" and
+    "8-2" for the file's "8"), else the other flats of the building Ekonovus has (its "56E-2"
+    for the file's "56E-3", "98-2" for "98-12"), all of them when they differ: as
+    fill_buildings() gives a flat the kinds of its building's other flats (in November 2026, 75
+    addresses got Ekonovus' schedules only from another flat, and 18 address and kind pairs the
+    schedules of several flats). A number of Ekonovus' whose building the file lists under other
+    numbers (its flats 23-3 and 23-4, the file's 23-1 and 23-2) is matched when those addresses
+    have its schedules already.
+
+    Ekonovus' addresses this file hasn't are added with Ekonovus' schedules only, when the
+    Address Register (`points`, its snapshot's house numbers) has the house number or its
+    building on that street of that settlement: under the file's spelling of the town and
+    street if it has them, else the register's town ("Bliovų k.") and Ekonovus' street. Kauno
+    švara doesn't empty containers there, or not under that number; the app lets the user set
+    those schedules. A house the file lists in a town of the same name in another eldership,
+    whose settlement the register hasn't the number in, isn't added: it is the file's address
+    (Alšėnų sen.'s Armaniškių k. Tiesioji g. 16 is Ringaudų sen.'s). The others get no schedule,
+    and are counted by what the file lacks and why they weren't added (NOT_ADDED)."""
     index = part.merged.index
     settlements = part.registry.settlements if part.registry else []
     in_district = _by_district(settlements)
+    # The house numbers of the register, by settlement and street code.
+    house_numbers: dict[tuple[int, int | None], set[str]] = defaultdict(set)
+    for point in points:
+        house_numbers[(point.settlement, point.street)].add(_house(point.number))
 
     def settlement(eldership: str, town: str) -> Settlement | None:
         found = find_settlements(in_district.get(_district(eldership), []), town)
         if len(found) != 1:
             found = find_settlements(settlements, town)
         return found[0] if len(found) == 1 else None
+
+    def registered(place: Settlement | None, street: str, house: str) -> bool:
+        """Whether the register has the house number (or its building) on the street."""
+        code = find_street_loosely(place, street) if place and street else None
+        if not place or not house or (street and code is None):
+            return False
+        known = house_numbers.get((place.code, code), set())
+        return _house(house) in known or _building(house) in known
 
     # The towns of the file, by their settlement's register code and by their name.
     place_of: dict[tuple[str, str], Settlement | None] = {}
@@ -843,32 +932,92 @@ def match_ekonovus(part: Part, data: ekonovus.Data, today: date) -> Ekonovus:
         return list(places.values())
 
     codes: dict[tuple[str, str], dict[str, int | None]] = {}
+    loose: dict[tuple[str, str], dict[str, int | None]] = {}
+
+    def code_of(town: tuple[str, str], street: str) -> int | None:
+        """The register code of a street of the file."""
+        if town not in codes:
+            place = place_of[town]
+            codes[town] = {
+                s: find_street(place, s) if place and s else None for s in index[town[0]][town[1]]
+            }
+        return codes[town].get(street)
+
+    def loose_code_of(town: tuple[str, str], street: str) -> int | None:
+        """The register code of a street of the file, read as Ekonovus' streets are."""
+        if town not in loose:
+            place = place_of[town]
+            loose[town] = {
+                s: find_street_loosely(place, s) if place and s else None
+                for s in index[town[0]][town[1]]
+            }
+        return loose[town].get(street)
 
     def streets_of(town: tuple[str, str], street: str) -> list[str]:
         streets, place = index[town[0]][town[1]], place_of[town]
-        if place and street:
-            if town not in codes:
-                codes[town] = {s: find_street(place, s) if s else None for s in streets}
-            code = find_street(place, street)
-            same = [s for s, c in codes[town].items() if code is not None and c == code]
-            if same:
-                return same
         if not street:
             return [s for s in streets if not s]
-        base, kind = split_type(street, STREET_TYPES)
         same = []
+        if place:
+            code = find_street(place, street)
+            same = [s for s in streets if code is not None and code_of(town, s) == code]
+        if not same:
+            base, kind = split_type(street, STREET_TYPES)
+            for other in streets:
+                other_base, other_kind = split_type(other, STREET_TYPES)
+                if (
+                    other
+                    and other_base == base
+                    and (kind == other_kind or None in (kind, other_kind))
+                ):
+                    same.append(other)
+        if not place:
+            return same
+        # And the spellings of the same register street the file has apart (its 35 addresses
+        # on "Knygnešio P. Varkalos g." and 2 on "Knygnešio Petro Varkalos g."), or a shortened
+        # name of a street the file writes in full ("Gustaičio g." for its "Andriaus Gustaičio
+        # g.").
+        code = find_street_loosely(place, street)
+        same += [
+            s
+            for s in streets
+            if s not in same and code is not None and loose_code_of(town, s) == code
+        ]
+        if code is None:
+            return same
+        # And the only spelling of the file the register can't read that is one letter off
+        # Ekonovus' street or the register's name of it ("Viesulio g." for "Viesulo g.",
+        # "Andriaus Gustaičo g." for "Andriaus Gustaičio g.") or the same name and type
+        # ("Kranto.g" for "Kranto g."): the same street, so its houses get the containers
+        # instead of a second address of the house. Never a bare name that may be either of two
+        # types ("J. Biliūno").
+        base, kind = split_type(fold(street), STREET_TYPES)
+        names = {base} | {fold(r.name) for r in place.streets if r.code == code}
+        near = []
         for other in streets:
-            other_base, other_kind = split_type(other, STREET_TYPES)
-            if other and other_base == base and (kind == other_kind or None in (kind, other_kind)):
-                same.append(other)
-        return same
+            if not other or other in same or loose_code_of(town, other) is not None:
+                continue
+            other_base, other_kind = split_type(fold(other), STREET_TYPES)
+            if (
+                other_base not in names
+                and any(_one_off(name, other_base) for name in names)
+                and other_kind in (None, kind)
+            ) or (other_base in names and other_kind == kind is not None):
+                near.append(other)
+        return same + (near if len(near) == 1 else [])
 
     by_address: dict[Address, list[ekonovus.Container]] = defaultdict(list)
     for container in data.containers:
         address = (container.eldership, container.town, container.street, container.house)
         by_address[address].append(container)
-    # The streets of the file Ekonovus' streets are, or why there are none.
-    streets_at: dict[tuple[str, str, str], list[tuple[str, str, str]] | str] = {}
+    # The streets of the file Ekonovus' streets may be, by place, or why there are none: all of
+    # them, and those of places whose register settlement has the street.
+    streets_at: dict[
+        tuple[str, str, str],
+        tuple[list[list[tuple[str, str, str]]], list[list[tuple[str, str, str]]]] | str,
+    ] = {}
+    # The streets of the file each of Ekonovus' addresses is on.
+    street_of: dict[Address, list[tuple[str, str, str]]] = {}
     # A street of the file -> kind -> Ekonovus' house numbers on it -> their schedules.
     found_at: dict[tuple[str, str, str], dict[str, dict[str, set[str]]]] = defaultdict(
         lambda: defaultdict(lambda: defaultdict(set))
@@ -880,14 +1029,51 @@ def match_ekonovus(part: Part, data: ekonovus.Data, today: date) -> Ekonovus:
             places = towns_of(eldership, town)
             found = [[(*t, s) for t in towns for s in streets_of(t, street)] for towns in places]
             found = [streets for streets in found if streets]
+            listed = found
+            if len(found) > 1 and street:
+                # Places of one name that both have the street: the one the register has it in.
+                listed = [
+                    streets
+                    for streets in found
+                    if any(
+                        (found_place := place_of[key[:2]]) is not None
+                        and find_street_loosely(found_place, street) is not None
+                        for key in streets
+                    )
+                ] or found
             # Places of one name that both have the street: which one is unknown.
             reason = "street" if len(places) == 1 else "town"
-            streets_at[(eldership, town, street)] = found[0] if len(found) == 1 else reason
+            streets_at[(eldership, town, street)] = (found, listed) if found else reason
         target = streets_at[(eldership, town, street)]
         if isinstance(target, str):
             why[address] = target
             continue
-        for key in target:
+        found, target = target
+        if len(found) > 1:
+            # Places of one name that both have the street: the one whose street in the file
+            # has the house number first. The file puts some houses in the other place's
+            # eldership (Alšėnų sen.'s Armaniškių k. Tiesioji g. 16, which the register has in
+            # Ringaudų sen.'s Armaniškiai), and a second address of the house would split its
+            # schedules.
+            have = [
+                streets
+                for streets in found
+                if any(
+                    _house(house) in {_house(h) for h in index[k[0]][k[1]][k[2]]} for k in streets
+                )
+            ]
+            if len(have) == 1:
+                target = have
+        if len(target) > 1:
+            # Still both: the one the register has the house number in.
+            target = [
+                s for s in target if any(registered(place_of[k[:2]], street, house) for k in s)
+            ]
+            if len(target) != 1:
+                why[address] = "town"
+                continue
+        street_of[address] = target[0]
+        for key in target[0]:
             for container in containers:
                 found_at[key][data.kind(container)][_house(house)].add(container.schedule)
 
@@ -901,23 +1087,54 @@ def match_ekonovus(part: Part, data: ekonovus.Data, today: date) -> Ekonovus:
                     numbers = [_house(house)]
                 elif _building(house) in houses:
                     numbers = [_building(house)]
+                elif "," in house:
+                    # One key for several houses ("11,13,15"): each of them Ekonovus has.
+                    numbers = [n for n in map(_house, house.split(",")) if n in houses]
                 else:
                     numbers = [n for n in houses if _building(n) == _building(house)]
                 for number in numbers:
                     keys[(eldership, town, street, house)] |= houses[number]
                     taken.add((key, number))
-    for address in by_address:
-        target = streets_at[address[:3]]
-        if not isinstance(target, str) and not any(
-            (k, _house(address[3])) in taken for k in target
-        ):
+    # Ekonovus' numbers of a building the file lists under other numbers: matched when its
+    # addresses have their schedules already (an address takes the schedules of its own
+    # number, see above, so another flat's are often the same ones).
+    for key, kinds in found_at.items():
+        of_building: dict[str, set[str]] = defaultdict(set)
+        for house in index[key[0]][key[1]][key[2]]:
+            of_building[_building(house)] |= keys.get((*key, house), set())
+        for number in {n for houses in kinds.values() for n in houses}:
+            ids = set().union(*(houses.get(number, set()) for houses in kinds.values()))
+            if (key, number) not in taken and ids <= of_building.get(_building(number), set()):
+                taken.add((key, number))
+    for address, streets in street_of.items():
+        if not any((k, _house(address[3])) in taken for k in streets):
             why[address] = "house"
+
+    added, left_out, moved = _add_ekonovus_only(
+        part,
+        by_address,
+        why,
+        street_of,
+        towns_of,
+        place_of,
+        towns_at,
+        loose_code_of,
+        registered,
+        streets_of,
+    )
+    for address, key in moved.items():
+        # The house the file lists under another eldership: matched there.
+        keys[key] |= {c.schedule for c in by_address[address]}
+        del why[address]
+    for address, ids in added.items():
+        keys[address] |= ids
 
     start, end = today - timedelta(days=KEEP_DAYS), today + timedelta(days=HORIZON_DAYS)
     used = {i for ids in keys.values() for i in ids}
     areas = {i: data.schedules[i].to_json(start, end) for i in sorted(used)}
     kind_of = {i: s.kind for i, s in data.schedules.items()}
     missing = Counter(why.values())
+    not_added = Counter(left_out.values())
     stats = {
         "containers": data.counts(),
         "ekonovusAddresses": len(by_address),
@@ -925,20 +1142,174 @@ def match_ekonovus(part: Part, data: ekonovus.Data, today: date) -> Ekonovus:
         # Ekonovus' addresses this file hasn't, by what it lacks: their town, their street (in
         # a town it has) or their house number (on a street it has).
         "notMatched": {reason: missing[reason] for reason in ("town", "street", "house")},
-        # This file's addresses that got Ekonovus' schedules, and of which kind.
+        # Of those, the addresses added from the Address Register (new addresses of the files,
+        # with Ekonovus' schedules only), and why the others weren't.
+        "added": len(added),
+        "notAdded": {reason: not_added[reason] for reason in NOT_ADDED},
+        # The addresses that got Ekonovus' schedules (with the added ones), and of which kind.
         "addresses": len(keys),
         "addressesWith": _kinds_of(keys, kind_of),
         "areas": dict(sorted(Counter(a["kind"] for a in areas.values()).items())),
     }
     warnings = list(data.warnings)
-    if why:
+    if left_out:
         warnings.append(
-            f"{len(why)} of {len(by_address)} Ekonovus addresses aren't in Kauno švara's file, so"
-            f" they get no schedule: {missing['town']} in towns, {missing['street']} on streets"
-            f" and {missing['house']} at house numbers it doesn't have"
+            f"{len(left_out)} of {len(by_address)} Ekonovus addresses are neither in Kauno švara's"
+            " file nor added from the Address Register, so they get no schedule: "
+            + ", ".join(f"{not_added[reason]} {text}" for reason, text in NOT_ADDED.items())
         )
     entry = _entry(stats, warnings, data.model.refreshed, data.model.url)
-    return Ekonovus(areas, dict(keys), entry, why)
+    return Ekonovus(areas, dict(keys), entry, why, added=set(added), left_out=left_out)
+
+
+def _add_ekonovus_only(
+    part: Part,
+    by_address: dict[Address, list[ekonovus.Container]],
+    why: dict[Address, str],
+    street_of: dict[Address, list[tuple[str, str, str]]],
+    towns_of: Callable[[str, str], list[list[tuple[str, str]]]],
+    place_of: dict[tuple[str, str], Settlement | None],
+    towns_at: dict[int, list[tuple[str, str]]],
+    code_of: Callable[[tuple[str, str], str], int | None],
+    registered: Callable[[Settlement | None, str, str], bool],
+    streets_of: Callable[[tuple[str, str], str], list[str]],
+) -> tuple[dict[Address, set[str]], dict[Address, str], dict[Address, Address]]:
+    """The addresses Ekonovus' addresses this file hasn't (`why`) are added as, with their
+    schedules, why the others aren't, and those that are the file's addresses in another
+    eldership (see match_ekonovus)."""
+    index = part.merged.index
+    settlements = part.registry.settlements if part.registry else []
+    elderships = {_district(name): name for name in index}
+
+    def in_register(eldership: str, town: str, street: str, house: str) -> Settlement | None:
+        """The settlement of a town the file hasn't: of its name (and type, if one fits), in
+        its eldership if it has one of that name there, with the street and the house number."""
+        base, kind = split_type(town, TOWN_TYPES)
+        named = [s for s in settlements if base in (fold(s.name), fold(s.genitive))]
+        typed = [s for s in named if kind in (None, s.abbr) or (kind, s.abbr) in FORMER_TYPES]
+        mine = [s for s in typed or named if _district(eldership) == fold(s.district)]
+        found = [s for s in mine or typed or named if registered(s, street, house)]
+        return found[0] if len(found) == 1 else None
+
+    def own(towns: list[tuple[str, str]], place: Settlement | None) -> tuple[str, str]:
+        """Of the file's towns of one place, the one in the place's eldership."""
+        return min(
+            towns, key=lambda t: (bool(place) and _district(t[0]) != fold(place.district), t)
+        )
+
+    def lacks(other: str, town: str, street: str, house: str, place: Settlement) -> bool:
+        """Whether the register hasn't the house number in the file's town of another
+        eldership: in its settlement, or, for a town the register can't place, in any
+        settlement of that name but Ekonovus' (`place`)."""
+        found = place_of.get((other, town))
+        if found is not None:
+            return not registered(found, street, house)
+        base = split_type(town, TOWN_TYPES)[0]
+        return not any(
+            s.code != place.code
+            and base in (fold(s.name), fold(s.genitive))
+            and registered(s, street, house)
+            for s in settlements
+        )
+
+    def listed_elsewhere(
+        home: tuple[str, str], street: str, house: str, place: Settlement
+    ) -> Address | None:
+        """The file's address of the house in a town of the same name in another eldership,
+        whose register settlement hasn't the house number: the house the file lists under
+        another eldership (Alšėnų sen.'s Armaniškių k. Tiesioji g. 16, which the register has in
+        Ringaudų sen.'s Armaniškiai only). Two villages that both have it are two houses."""
+        hits = [
+            (other, home[1], s, h)
+            for other, towns in index.items()
+            if other != home[0] and home[1] in towns
+            if lacks(other, home[1], street, house, place)
+            for s in streets_of((other, home[1]), street)
+            for h in towns[home[1]][s]
+            if _house(h) == _house(house)
+        ]
+        return hits[0] if len(hits) == 1 else None
+
+    # Ekonovus' address -> where it goes: (eldership, town, the file's spellings of its street,
+    # none for a street the file hasn't, the register code of the street, the settlement).
+    found: dict[Address, tuple[str, str, list[str], int | None, Settlement]] = {}
+    left_out: dict[Address, str] = {}
+    # Ekonovus' address -> the file's address of the house in another eldership.
+    moved: dict[Address, Address] = {}
+    for address in sorted(why):
+        eldership, town, street, house = address
+        if not house:
+            left_out[address] = "number"
+            continue
+        on_street, places = street_of.get(address), towns_of(eldership, town)
+        if on_street:
+            # On a street of the file, at a house number it hasn't.
+            place = place_of[on_street[0][:2]]
+            home = own([key[:2] for key in on_street], place)
+            file_streets = [key[2] for key in on_street if key[:2] == home]
+        elif len(places) == 1 and place_of[places[0][0]]:
+            # In a town of the file, on a street it hasn't.
+            place = place_of[places[0][0]]
+            home, file_streets = own(places[0], place), []
+        else:
+            # In a town the file hasn't, or in one of several of that name.
+            place = in_register(eldership, town, street, house)
+            known = towns_at.get(place.code) if place else None
+            home, file_streets = (own(known, place) if known else None), []
+        if not place or not registered(place, street, house):
+            left_out[address] = "register"
+            continue
+        if home is None:
+            # The register's town, written as the file writes towns.
+            name = elderships.get(fold(place.district))
+            if not name:
+                left_out[address] = "register"
+                continue
+            home = (name, f"{place.genitive} {place.abbr}")
+        if street and (key := listed_elsewhere(home, street, house, place)):
+            moved[address] = key
+            continue
+        code = find_street_loosely(place, street) if street else None
+        found[address] = (*home, file_streets, code, place)
+
+    # A street the file hasn't: Ekonovus' spelling of it that most of its addresses there use,
+    # if the register reads it as that street, or else the register's.
+    spellings: dict[tuple[str, str, int | None], Counter[str]] = defaultdict(Counter)
+    for address, (eldership, town, file_streets, code, _) in found.items():
+        if not file_streets:
+            spellings[(eldership, town, code)][address[2]] += 1
+
+    def streets_named(eldership: str, town: str, code: int | None, place: Settlement) -> list[str]:
+        if code is None:
+            return [""]
+        if (eldership, town) in place_of:
+            on_file = [s for s in index[eldership][town] if code_of((eldership, town), s) == code]
+            if on_file:
+                return sorted(on_file, key=lambda s: (-len(index[eldership][town][s]), s))
+        counts = spellings[(eldership, town, code)]
+        best = min(counts, key=lambda s: (-counts[s], s))
+        if find_street(place, best) == code:
+            return [best]
+        return [next(f"{s.name} {s.abbr}" for s in place.streets if s.code == code)]
+
+    # The street of each, and the spellings of one house number ("21 A" and "21A").
+    target: dict[Address, tuple[str, str, str]] = {}
+    spelled: dict[tuple[str, str, str, str], set[str]] = defaultdict(set)
+    for address, (eldership, town, file_streets, code, place) in found.items():
+        streets = file_streets or streets_named(eldership, town, code, place)
+        on_file = index.get(eldership, {}).get(town, {})
+        if any(_building(h) == _building(address[3]) for s in streets for h in on_file.get(s, {})):
+            # A flat of a building the file has, with other schedules than its other numbers.
+            left_out[address] = "flat"
+            continue
+        target[address] = (eldership, town, streets[0])
+        spelled[(eldership, town, streets[0], _house(address[3]))].add(address[3])
+    added: dict[Address, set[str]] = defaultdict(set)
+    for address, (eldership, town, street) in target.items():
+        forms = spelled[(eldership, town, street, _house(address[3]))]
+        house = min(forms, key=lambda h: (" " in h, h != h.upper(), h))
+        added[(eldership, town, street, house)] |= {c.schedule for c in by_address[address]}
+    return dict(added), left_out, moved
 
 
 def kept_ekonovus(
@@ -946,8 +1317,9 @@ def kept_ekonovus(
 ) -> Ekonovus | None:
     """Ekonovus' part of the files published before (`published`, schedule.json, and `files`,
     its address files by name), at the addresses this file still has (or has merged into
-    another spelling): when Ekonovus can't be read today, the glass and packaging stay as they
-    were, as every provider's part does. None if they had none."""
+    another spelling), and at those it had added that only Ekonovus has (match_ekonovus): when
+    Ekonovus can't be read today, the glass and packaging stay as they were, as every
+    provider's part does. None if they had none."""
     mine = ekonovus.PROVIDER["id"]
     entry = next((p for p in (published or {}).get("providers", []) if p.get("id") == mine), None)
     if not published or not entry:
@@ -955,16 +1327,23 @@ def kept_ekonovus(
     areas = published["areas"]
     index, aliases = part.merged.index, part.merged.aliases
     keys: dict[Address, set[str]] = defaultdict(set)
+    added: set[Address] = set()
     for data in files.values():
         for town, streets in data["towns"].items():
             for street, houses in streets.items():
                 for house, positions in houses.items():
                     ids = {areas[p]["id"] for p in positions if areas[p].get("provider") == mine}
                     address: Address | None = (data["eldership"], town, street, house)
-                    if ids and address and not _exists(index, address):
-                        address = aliases.get(address)
-                    if ids and address and _exists(index, address):
+                    if not ids or not address:
+                        continue
+                    if not _exists(index, address) and address in aliases:
+                        address = aliases[address]
+                    if _exists(index, address):
                         keys[address] |= ids
+                    elif len(ids) == len(positions):
+                        # Only Ekonovus had it.
+                        keys[address] |= ids
+                        added.add(address)
     if not keys:
         return None
     start = (today - timedelta(days=KEEP_DAYS)).isoformat()
@@ -976,13 +1355,17 @@ def kept_ekonovus(
     }
     kind_of = {i: area["kind"] for i, area in kept.items()}
     stats = {**entry["stats"], "addresses": len(keys), "addressesWith": _kinds_of(keys, kind_of)}
-    return Ekonovus(kept, dict(keys), {**entry, "stats": stats}, error=error)
+    if "added" in stats:
+        stats["added"] = len(added)
+    return Ekonovus(kept, dict(keys), {**entry, "stats": stats}, error=error, added=added)
 
 
 def add_ekonovus(part: Part, found: Ekonovus) -> None:
-    """Adds Ekonovus' schedules to the addresses of the part."""
+    """Adds Ekonovus' schedules to the addresses of the part, and the addresses only Ekonovus
+    has (`found.added`) to it."""
     for (eldership, town, street, house), ids in found.keys.items():
-        part.merged.index[eldership][town][street][house] |= ids
+        streets = part.merged.index.setdefault(eldership, {}).setdefault(town, {})
+        streets.setdefault(street, {}).setdefault(house, set()).update(ids)
 
 
 def load_published(base: str) -> tuple[dict | None, dict[str, dict]]:
@@ -1008,7 +1391,17 @@ def _stats(part: Part) -> dict:
     return {
         "rows": part.rows,
         "addresses": part.addresses,
-        "towns": sum(len(t) for t in merged.index.values()),
+        # Towns with Kauno švara's containers: not those of addresses only Ekonovus has.
+        "towns": sum(
+            any(
+                i in part.schedules
+                for houses in streets.values()
+                for ids in houses.values()
+                for i in ids
+            )
+            for towns in merged.index.values()
+            for streets in towns.values()
+        ),
         "areas": dict(sorted(counts.items())),
         # Spellings of one place merged into one, and house numbers that got waste types from
         # the rest of their building (see merge_spellings and fill_buildings).
@@ -1140,14 +1533,17 @@ def build(
     today: date,
     registries: dict[str, Registry] | None = None,
     glass_and_packaging: ekonovus.Data | None = None,
+    points: Iterable[AddressPoint] = (),
 ) -> tuple[dict, dict[str, dict], list[str]]:
     """Returns (schedule.json, {eldership file: addresses file}, warnings); warnings of the
     municipalities after Kauno r. start with their name. `registries`: see read().
-    `glass_and_packaging`: Ekonovus' containers, matched to the addresses of Kauno r."""
+    `glass_and_packaging`: Ekonovus' containers, matched to the addresses of Kauno r. (and
+    `points`, Kauno r.'s house numbers in the Address Register, tell which of those only
+    Ekonovus has are added)."""
     parts, _ = read(content, today, registries)
     found = None
     if glass_and_packaging:
-        found = match_ekonovus(parts[0], glass_and_packaging, today)
+        found = match_ekonovus(parts[0], glass_and_packaging, today, points)
         add_ekonovus(parts[0], found)
     dataset, files_of = assemble(parts, today, found)
     files = {name: data for files in files_of for name, data in files.items()}
@@ -1299,6 +1695,8 @@ def _ekonovus_summary(found: Ekonovus | None, error: str | None, addresses: int)
     def listed(counts: dict[str, int]) -> str:
         return ", ".join(f"{n} {kind}" for kind, n in counts.items())
 
+    # Of the file's addresses and those added.
+    addresses += stats.get("added", 0)
     share = f"{stats['addresses'] / addresses:.1%}" if addresses else "-"
     missing = stats["notMatched"]
     lines += [
@@ -1308,22 +1706,34 @@ def _ekonovus_summary(found: Ekonovus | None, error: str | None, addresses: int)
         f" {stats['ekonovusAddresses']} addresses, {stats['matched']} of them in Kauno švara's"
         f" file; not in it: {missing['town']} in towns, {missing['street']} on streets,"
         f" {missing['house']} at house numbers it doesn't have",
-        f"- the report's data was refreshed {found.entry['refreshedAt']}",
+    ]
+    if "added" in stats:
+        lines.append(
+            f"- {stats['added']} addresses only Ekonovus"
+            " has added from the Address Register (glass and packaging only); not added: "
+            + ", ".join(f"{stats['notAdded'].get(r, 0)} {text}" for r, text in NOT_ADDED.items())
+        )
+    lines.append(f"- the report's data was refreshed {found.entry['refreshedAt']}")
+    lines += [
+        f"- added: {', '.join(part for part in address if part)}"
+        for address in sorted(found.added)[:5]
     ]
     lines += [
-        f"- not in the file ({reason}): " + ", ".join(part for part in address if part)
-        for reason in ("town", "street", "house")
-        for address in sorted(a for a, r in found.unmatched.items() if r == reason)[:5]
+        f"- not added ({NOT_ADDED[reason]}): " + ", ".join(part for part in address if part)
+        for reason in NOT_ADDED
+        for address in sorted(a for a, r in found.left_out.items() if r == reason)[:5]
     ]
     lines += [f"- warning: {w}" for w in found.entry["warningTexts"]]
     return [*lines, ""]
 
 
-def read_ekonovus(part: Part, saved: Path | None, today: date) -> Ekonovus:
+def read_ekonovus(
+    part: Part, saved: Path | None, today: date, points: Iterable[AddressPoint] = ()
+) -> Ekonovus:
     """Ekonovus' glass and packaging at the addresses of the part, from its report (or from an
-    answer kept with python -m schedule_pipeline.ekonovus --save)."""
+    answer kept with python -m schedule_pipeline.ekonovus --save); `points`: see match_ekonovus."""
     answer = ekonovus.Answer.load(saved) if saved else ekonovus.fetch()
-    return match_ekonovus(part, ekonovus.read(answer, today), today)
+    return match_ekonovus(part, ekonovus.read(answer, today), today, points)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1362,11 +1772,19 @@ def main(argv: list[str] | None = None) -> int:
     except ValidationError as error:
         print(f"Validation failed: {error}", file=sys.stderr)
         return 1
+    # The house numbers of the Address Register: coordinates for "use my location", and which of
+    # the addresses only Ekonovus has are real ones.
+    points_of = {
+        part.municipality.id: snapshot.load_points(part.municipality.addresses_file)
+        for part in parts
+        if part.registry and part.municipality.addresses_file.exists()
+    }
     # Ekonovus' glass and packaging. Its failure must not hold back Kauno švara's data: its
     # published part is kept instead, as the daily job keeps every provider's.
     error = None
     try:
-        found = read_ekonovus(parts[0], args.ekonovus, today)
+        kauno = points_of.get(parts[0].municipality.id)
+        found = read_ekonovus(parts[0], args.ekonovus, today, kauno[0] if kauno else ())
     except Exception as failure:
         if args.strict:
             print(f"Validation failed: Ekonovus: {failure}", file=sys.stderr)
@@ -1399,8 +1817,8 @@ def main(argv: list[str] | None = None) -> int:
     tables = []
     for part, files in zip(parts, files_of, strict=True):
         located = ""
-        if part.registry and part.municipality.addresses_file.exists():
-            points, taken_at = snapshot.load_points(part.municipality.addresses_file)
+        if part.registry and part.municipality.id in points_of:
+            points, taken_at = points_of[part.municipality.id]
             table, missing = locate_table(files, part.registry, points, dataset["generatedAt"])
             tables.append(table)
             located = (

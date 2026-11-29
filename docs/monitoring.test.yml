@@ -927,6 +927,34 @@ tests:
               summary: "Schedule data of zarasai is 1d 7h 10m 0s old"
               description: *stale
 
+  - name: Kaišiadorių r. food waste a week before its end
+    interval: 15m
+    input_series:
+      # Food waste comes from the operator's PDF, a few months at a time, and is collected all
+      # year: 6 days before its last date it is watched, as mixed waste is. Green waste, glass and
+      # packaging have a normal gap over winter and are not watched.
+      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind="food"}'
+        values: "518400x20"
+      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind="green"}'
+        values: "518400x20"
+      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind="glass"}'
+        values: "518400x20"
+      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind="household"}'
+        values: "2592000x20"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: ScheduleDataRunsOut
+      - eval_time: 2h10m
+        alertname: ScheduleDataRunsOut
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              source: kaisiadorys
+              kind: food
+              severity: warning
+            exp_annotations:
+              summary: "kaisiadorys: the food schedule ends within a week"
+
   - name: Kupiškio r. packaging 3 days before its end
     interval: 15m
     input_series:

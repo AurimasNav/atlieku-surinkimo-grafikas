@@ -74,10 +74,13 @@ many not understood), the step fails and yesterday's `kauno-r/` is kept for all 
 `kauno-ekonovus` is the glass and packaging of the same addresses, which UAB „Ekonovus“ empties:
 the same step reads them from Ekonovus' Power BI report (`schedule_pipeline.ekonovus`) and adds
 them to the addresses of Kauno švara's file (its own rows, `provider: "ekonovus"`, after Kauno
-švara's). Its `places` are the addresses that got one of its schedules, its `areas` its
+švara's). Its addresses that file hasn't are added with its schedules only, if the Address
+Register snapshot has the house number (or its building) on that street. Its `places` are the
+addresses that got one of its schedules (those added too), its `areas` its
 schedules, and its last date is Ekonovus' own dates cut at 180 days ahead, as Kauno švara's are
 calculated (so always about six months away). If the report can't be read, the step keeps
-Ekonovus' part of yesterday's `kauno-r/` (its `providers[].generatedAt` stays old, so
+Ekonovus' part of yesterday's `kauno-r/` (with the addresses only it had; its
+`providers[].generatedAt` stays old, so
 `ScheduleDataStale` fires for `kauno-ekonovus` only) and still publishes Kauno švara's new data;
 with no published part to keep, the folder is published without it
 (`ScheduleDataSourceMissing`); if yesterday's files can't be downloaded either, the step fails
@@ -386,7 +389,9 @@ The schedules are a year at a time: in November 2026 they ended on 31 December (
 packaging 23 December, glass 17 December, green waste 24 December; the food waste PDF runs to 18
 February 2027), and their last dates are in `metrics.txt`
 (`siuksliaveze_data_last_date_timestamp_seconds`), and `ScheduleDataRunsOut` fires for
-`kaisiadorys` mixed waste from 24 December if 2027's isn't read by then. Installed apps find
+`kaisiadorys` mixed waste from 24 December if 2027's isn't read by then, and for its food waste
+(collected all year) from 11 February 2027 if the operator's next food waste PDF isn't read by
+then. Installed apps find
 `kaisiadoriu-r/` through `regions.json` (below); app versions that knew only `kauno-r/` lost
 Kaišiadorių r. on 24 November 2026 with Kauno švara's file.
 
@@ -768,8 +773,11 @@ groups:
       # ScheduleDataStale fires.
       # Kaišiadorių r.: SĮ Kaišiadorių paslaugos publishes a year at a time. Mixed waste runs
       # all year (the 2026 data has dates in every month) and ends on 31 December 2026, so this
-      # fires from 24 December until next year's mixed waste is read. Not packaging and glass
-      # (2026: April to December) nor green waste (December only): their gap over winter is normal.
+      # fires from 24 December until next year's mixed waste is read. Food waste is collected all
+      # year too, from the operator's PDF a few months at a time (to 18 February 2027), so it is
+      # watched the same way: this fires from 11 February 2027 until the next PDF is read. Not
+      # packaging and glass (2026: April to December) nor green waste (December only): their gap
+      # over winter is normal.
       # [45m] keeps it firing through two failed fetches in a row.
       - alert: ScheduleDataRunsOut
         expr: |-
@@ -825,7 +833,7 @@ groups:
             or
           last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind=~"packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind="household"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind=~"household|food"}[45m]) - time() < 7 * 86400
         for: 1h
         labels: { severity: warning }
         annotations:
