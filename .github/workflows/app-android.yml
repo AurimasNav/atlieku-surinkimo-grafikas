@@ -68,8 +68,9 @@ jobs:
           retention-days: 14
 
   # Installs the APK on an Android emulator and goes through the main screens in every language
-  # (fastlane/tools/smoke.mjs). Fails on a crash, a JavaScript error or a screen that doesn't
-  # show up, e.g. a release build that builds fine and then crashes on start.
+  # (fastlane/tools/smoke.mjs). Fails on a crash of the app, a JavaScript error or a screen that
+  # doesn't show up, e.g. a release build that builds fine and then crashes on start. Another
+  # process's crash (Google Play services on the emulator) is only reported.
   smoke:
     needs: android
     runs-on: ubuntu-latest

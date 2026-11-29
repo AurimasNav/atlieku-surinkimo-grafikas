@@ -1,8 +1,8 @@
 name: Store tools
 
 # Pull requests that change fastlane/tools (code or dependencies, e.g. a Renovate update of
-# resvg) render the store icon and feature graphics again. Fails if rendering breaks; a
-# rendering change is only reported, since it may be harmless.
+# resvg) run its tests (*.test.mjs) and render the store icon and feature graphics again. Fails
+# if a test or rendering breaks; a rendering change is only reported, since it may be harmless.
 on:
   pull_request:
     paths: ["fastlane/tools/**", ".github/workflows/store-tools.yml"]
@@ -27,6 +27,9 @@ jobs:
         working-directory: app
         run: npm ci --ignore-scripts
       - run: npm ci
+        working-directory: fastlane/tools
+      - name: Test the tools
+        run: node --test
         working-directory: fastlane/tools
       - run: npm run graphics
         working-directory: fastlane/tools

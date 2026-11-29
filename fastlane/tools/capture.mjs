@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { back, clearField, elements, is, screenshot, shell, sleep, tap, tapAt, type, waitFor } from './adb.mjs';
 import { languages, rawShots, strings } from './shared.mjs';
 
-const app = 'io.github.aurimasnav.siuksliaveze';
+export const app = 'io.github.aurimasnav.siuksliaveze';
 // A place with all three waste types and a pickup soon. Pick another one if it stops working.
 const place = { search: 'Suderv', name: 'Sudervė' };
 const languageNames = { lt: 'Lietuvių', en: 'English', ru: 'Русский', pl: 'Polski' };

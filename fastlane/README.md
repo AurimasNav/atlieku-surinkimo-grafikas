@@ -58,5 +58,7 @@ emulator, download the APK from the pull request's **App Android build** run (*A
 `adb install` it. That run also has the raw screens of its smoke test.
 
 `npm run smoke` goes through the same screens as `capture` and then fails if the app crashed
-or logged a JavaScript error. Pull requests run it on an emulator in CI
-(`.github/workflows/app-android.yml`).
+or logged a JavaScript error. Another process's crash in the crash log (Google Play services on
+the emulator) is only reported (`crashes.mjs`). Pull requests run it on an emulator in CI
+(`.github/workflows/app-android.yml`). `node --test` in `fastlane/tools` runs the tools' tests
+(the **Store tools** check).
