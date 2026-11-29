@@ -23,6 +23,13 @@ export type Area = {
   current?: boolean;
   /** Id of the company whose schedule this row is from; absent for Nemenčinės komunalininkas. */
   provider?: string;
+  /**
+   * Not in the download: set by the app on the one area per waste type of a Kauno r. address
+   * (lib/kauno.ts), which joins every container of that type at the address. The companies of
+   * those containers when they aren't only Kauno švara's: `['ekonovus']` for UAB „Ekonovus“' glass
+   * and packaging, both ids at an address with containers of both. Absent: Kauno švara's only.
+   */
+  companies?: string[];
 };
 
 /** How one schedule covers a location. See pipeline/src/schedule_pipeline/locations.py. */
@@ -81,7 +88,17 @@ export type ScheduleData = {
 };
 
 /** The schedules of one Kauno r. address, and when Kauno švara's data they come from was built. */
-export type Personal = { key: string; areas: Area[]; generatedAt?: string };
+export type Personal = {
+  key: string;
+  areas: Area[];
+  generatedAt?: string;
+  /**
+   * The companies of that file, with when each one's part was built (UAB „Ekonovus“' can be
+   * older than Kauno švara's while its report can't be read). Absent in schedules saved before
+   * the file listed them.
+   */
+  providers?: Provider[];
+};
 
 /** The saved schedules of Kauno r. addresses, also those saved by older app versions. */
 export const personalsOf = (data: ScheduleData | null | undefined): Personal[] =>

@@ -15,7 +15,7 @@ import { COMPANIES, PRIVACY_URL, REPOSITORY_URL } from '@/lib/config';
 import { canExportCalendar, exportCalendar } from '@/lib/export-calendar';
 import { toIsoDate } from '@/lib/dates';
 import { openIssue } from '@/lib/feedback';
-import { placeLabel, resolvePlace, sourcePageUrl, visibleKinds } from '@/lib/resolve';
+import { ekonovusLinkKinds, placeLabel, resolvePlace, sourcePages, visibleKinds } from '@/lib/resolve';
 import { useSchedule } from '@/store/schedule';
 import { useSettings } from '@/store/settings';
 import { radius, spacing, useTheme } from '@/theme';
@@ -27,6 +27,8 @@ export default function Settings() {
   const { place, placeName, otherPlaces, language, setLanguage } = useSettings();
   const data = useSchedule((s) => s.data);
   const resolved = resolvePlace(data, place, toIsoDate(new Date()));
+  const linkKinds = ekonovusLinkKinds(data, place);
+  const sources = sourcePages(data, place, resolved);
   const label = placeLabel(place, resolved);
   const detail = [place?.street === '' && t('settings.streetNotListed'), label.detail].filter(Boolean).join(' · ');
 
@@ -77,7 +79,7 @@ export default function Settings() {
                   </PressableScale>
                 );
               })}
-              {place?.kauno && <EkonovusLink size={28} variant="compact" />}
+              {linkKinds.length > 0 && <EkonovusLink size={28} variant="compact" kinds={linkKinds} />}
             </View>
             <Button
               variant="secondary"
@@ -172,11 +174,24 @@ export default function Settings() {
               title={t('settings.privacy')}
               onPress={() => WebBrowser.openBrowserAsync(PRIVACY_URL)}
             />
-            <ListRow
-              icon={<Ionicons name="calendar" size={22} color={theme.primary} />}
-              title={t('settings.source')}
-              onPress={() => WebBrowser.openBrowserAsync(sourcePageUrl(data, place, resolved))}
-            />
+            {/* Kauno r.: Kauno švara's page, and UAB „Ekonovus“' for its glass and packaging */}
+            {sources.length === 1 ? (
+              <ListRow
+                icon={<Ionicons name="calendar" size={22} color={theme.primary} />}
+                title={t('settings.source')}
+                onPress={() => WebBrowser.openBrowserAsync(sources[0].url)}
+              />
+            ) : (
+              sources.map((source) => (
+                <ListRow
+                  key={source.url}
+                  icon={<Ionicons name="calendar" size={22} color={theme.primary} />}
+                  title={t('settings.sourceOf', { company: source.name })}
+                  subtitle={source.kinds.map((kind) => t(`kinds.${kind}`)).join(', ')}
+                  onPress={() => WebBrowser.openBrowserAsync(source.url)}
+                />
+              ))
+            )}
             <ListRow
               icon={<Ionicons name="logo-github" size={22} color={theme.primary} />}
               title={t('settings.sourceCode')}

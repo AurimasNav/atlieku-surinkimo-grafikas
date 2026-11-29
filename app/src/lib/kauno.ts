@@ -2,6 +2,8 @@ import { KAUNO_URL, SUPPORTED_SCHEMA_VERSION } from './config';
 import {
   type Area,
   normalizeForSearch,
+  type Personal,
+  type Provider,
   queryWords,
   searchable,
   UnsupportedScheduleError,
@@ -14,17 +16,41 @@ import {
  * address file of the user's eldership, and keeps the schedules of the user's own address. An
  * eldership of another municipality of that file says which (`municipality`): Kaišiadorių r. until
  * November 2026, none since (its saved addresses move to its own region, lib/kaisiadorys.ts).
+ * Since November 2026 the file also has UAB „Ekonovus“' glass and packaging schedules of these
+ * addresses, read from its Power BI report (`provider: 'ekonovus'`): Ekonovus empties those
+ * containers in Kauno r., not Kauno švara.
  */
+
+/** The ids of the file's companies in its `providers`; Kauno švara's rows have no `provider`. */
+export const KAUNO_PROVIDER = 'kauno-svara';
+export const EKONOVUS_PROVIDER = 'ekonovus';
+/** The waste types UAB „Ekonovus“ empties in Kauno r. */
+export const EKONOVUS_KINDS: WasteKind[] = ['packaging', 'glass'];
 
 /** The municipality of an eldership that doesn't name one. */
 export const KAUNO_MUNICIPALITY = 'Kauno r.';
 
 /** Containers emptied on the same days. */
-export type KaunoSchedule = { id: string; kind: WasteKind; rule: string; dates: string[] };
+export type KaunoSchedule = {
+  id: string;
+  kind: WasteKind;
+  rule: string;
+  dates: string[];
+  /** The company, if not Kauno švara: 'ekonovus' for UAB „Ekonovus“' (ids `ep-…`, `eg-…`). */
+  provider?: string;
+};
 
 export type KaunoIndex = {
   schemaVersion: number;
+  /** When Kauno švara's part was built. */
   generatedAt: string;
+  /**
+   * The file's companies, with their official schedule pages: Kauno švara, and UAB „Ekonovus“
+   * with when its part was built (older than `generatedAt` while its report can't be read: the
+   * build then keeps the Ekonovus schedules it published last). Added later, so older data
+   * doesn't have it.
+   */
+  providers?: Provider[];
   areas: KaunoSchedule[];
   elderships: {
     id: string;
@@ -172,6 +198,7 @@ export const isKaunasCitySearch = (query: string) => uncoveredCitySearch(query) 
 /**
  * The schedules of one address as one area per waste type: an address can have several
  * containers of a type that are emptied on different days, and every one of them is a pickup.
+ * An area of containers that aren't only Kauno švara's names their companies (`companies`).
  * Undefined if the address is no longer in the file.
  */
 export function kaunoAreas(index: KaunoIndex, addresses: KaunoAddresses, address: KaunoAddress): Area[] | undefined {
@@ -182,13 +209,35 @@ export function kaunoAreas(index: KaunoIndex, addresses: KaunoAddresses, address
     const schedule = index.areas[position];
     if (schedule) byKind.set(schedule.kind, [...(byKind.get(schedule.kind) ?? []), schedule]);
   }
-  return [...byKind].map(([kind, schedules]) => ({
-    id: `kauno-${kind}`,
-    kind,
-    name: [...new Set(schedules.map((s) => s.rule))].join('; '),
-    dates: [...new Set(schedules.flatMap((s) => s.dates))].sort(),
-    current: true,
-  }));
+  return [...byKind].map(([kind, schedules]) => {
+    // Kauno švara first: the address is from its file.
+    const companies = [...new Set(schedules.map((s) => s.provider ?? KAUNO_PROVIDER))].sort(
+      (a, b) => Number(a !== KAUNO_PROVIDER) - Number(b !== KAUNO_PROVIDER),
+    );
+    return {
+      id: `kauno-${kind}`,
+      kind,
+      name: [...new Set(schedules.map((s) => s.rule))].join('; '),
+      dates: [...new Set(schedules.flatMap((s) => s.dates))].sort(),
+      current: true,
+      ...(companies.some((id) => id !== KAUNO_PROVIDER) ? { companies } : {}),
+    };
+  });
+}
+
+/** The companies of an area of a Kauno r. address (see kaunoAreas). */
+export const kaunoCompanies = (area: Area): string[] => area.companies ?? [KAUNO_PROVIDER];
+
+/**
+ * The schedules of one address as the app keeps them next to the data, with the file's build
+ * time and companies. Undefined if the address is no longer in the file.
+ */
+export function kaunoPersonal(index: KaunoIndex, addresses: KaunoAddresses, address: KaunoAddress): Personal | undefined {
+  const areas = kaunoAreas(index, addresses, address);
+  if (!areas) return undefined;
+  // Only what the app reads: Ekonovus' entry also has its counts and warnings.
+  const providers = index.providers?.map(({ id, name, url, generatedAt }) => ({ id, name, url, ...(generatedAt ? { generatedAt } : {}) }));
+  return { key: kaunoKey(address), areas, generatedAt: index.generatedAt, ...(providers ? { providers } : {}) };
 }
 
 /** Where an address saved with a spelling that was merged into another one is now. */
@@ -204,16 +253,14 @@ export function kaunoAlias(index: KaunoIndex, addresses: KaunoAddresses, address
  * Downloads what is needed for one address and returns its schedules, with the address as the
  * data now writes it (`address`), which differs from the given one if its spelling was merged.
  */
-export async function loadKaunoAddress(
-  address: KaunoAddress,
-): Promise<{ key: string; areas: Area[]; address: KaunoAddress; generatedAt: string } | undefined> {
+export async function loadKaunoAddress(address: KaunoAddress): Promise<(Personal & { address: KaunoAddress }) | undefined> {
   const [index, addresses] = await Promise.all([fetchKaunoIndex(), fetchKaunoAddresses(address.eldership)]);
   const alias = addresses.towns[address.town]?.[address.street]?.[address.house] ? undefined : kaunoAlias(index, addresses, address);
   if (!alias) {
-    const areas = kaunoAreas(index, addresses, address);
-    return areas && { key: kaunoKey(address), areas, address, generatedAt: index.generatedAt };
+    const personal = kaunoPersonal(index, addresses, address);
+    return personal && { ...personal, address };
   }
   const file = alias.eldership === address.eldership ? addresses : await fetchKaunoAddresses(alias.eldership);
-  const areas = kaunoAreas(index, file, alias);
-  return areas && { key: kaunoKey(alias), areas, address: alias, generatedAt: index.generatedAt };
+  const personal = kaunoPersonal(index, file, alias);
+  return personal && { ...personal, address: alias };
 }

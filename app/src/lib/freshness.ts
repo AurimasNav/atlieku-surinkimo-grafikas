@@ -1,6 +1,6 @@
-import { KAISIADORYS_SOURCE_PAGE_URL, KAUNO_SOURCE_PAGE_URL, SOURCE_PAGE_URL } from './config';
+import { KAISIADORYS_SOURCE_PAGE_URL, SOURCE_PAGE_URL } from './config';
 import { isKaisiadorysAddress, kaisiadorysProvider } from './kaisiadorys';
-import { isCustomArea, isWebPage, type Place, type Resolved } from './resolve';
+import { isCustomArea, isWebPage, kaunoCompany, kaunoCompanyIds, type Place, type Resolved } from './resolve';
 import { kaunoKey } from './kauno';
 import { personalsOf, type ScheduleData } from './schedule';
 
@@ -20,19 +20,29 @@ const older = (iso: string | undefined, days: number, now: Date) =>
 /**
  * The companies behind the user's schedules whose data hasn't been rebuilt for a week. Each
  * region file lists its companies with their names and official pages (`providers`), so a new
- * one needs nothing here.
+ * one needs nothing here. A Kauno r. address can have two: Kauno švara and UAB „Ekonovus“.
  */
 export function staleSources(data: ScheduleData | null, place: Place | null, resolved: Resolved, now: Date): StaleSource[] {
   if (!data) return [];
   if (place?.kauno) {
-    // Kauno r.: one file, built from one source. An address of Kaišiadorių r. saved from that
-    // file names the company that publishes its schedules now (lib/kaisiadorys.ts).
     const key = kaunoKey(place.kauno);
-    const since = personalsOf(data).find((p) => p.key === key)?.generatedAt;
-    if (!older(since, STALE_DATA_DAYS, now)) return [];
-    if (!isKaisiadorysAddress(place.kauno)) return [{ name: 'UAB „Kauno švara“', url: KAUNO_SOURCE_PAGE_URL, since: since! }];
-    const { name, url } = kaisiadorysProvider(data);
-    return [{ name, url: isWebPage(url) ? url : KAISIADORYS_SOURCE_PAGE_URL, since: since! }];
+    const personal = personalsOf(data).find((p) => p.key === key);
+    if (isKaisiadorysAddress(place.kauno)) {
+      // An address of Kaišiadorių r. saved from the Kauno r. file names the company that
+      // publishes its schedules now (lib/kaisiadorys.ts).
+      const since = personal?.generatedAt;
+      if (!older(since, STALE_DATA_DAYS, now)) return [];
+      const { name, url } = kaisiadorysProvider(data);
+      return [{ name, url: isWebPage(url) ? url : KAISIADORYS_SOURCE_PAGE_URL, since: since! }];
+    }
+    // Kauno r.: one file with two companies' schedules, each read from its own source. When UAB
+    // „Ekonovus“' report can't be read, the build keeps the glass and packaging schedules it
+    // published last, with their old build time, so each company is checked on its own.
+    return kaunoCompanyIds(resolved).flatMap((id): StaleSource[] => {
+      const company = kaunoCompany(personal, id);
+      if (!company || !older(company.generatedAt, STALE_DATA_DAYS, now)) return [];
+      return [{ name: company.name, url: company.url, since: company.generatedAt! }];
+    });
   }
   // Rows without a provider are Nemenčinės komunalininkas', as in data published before.
   const ids = new Set(resolved.areas.filter((area) => !isCustomArea(area)).map((area) => area.provider ?? 'nemencine'));

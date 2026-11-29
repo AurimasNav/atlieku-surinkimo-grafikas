@@ -84,7 +84,8 @@ export const useSchedule = create<ScheduleState>()(
             if (!result) return saved.filter((p) => p.key === kaunoKey(address));
             // The saved spelling of the address was merged into another one: save that instead.
             if (result.key !== kaunoKey(address)) useSettings.getState().moveKaunoAddress(kaunoKey(address), result.address);
-            return [{ key: result.key, areas: result.areas, generatedAt: result.generatedAt }];
+            const { address: _now, ...personal } = result;
+            return [personal];
           });
           const loaded = found.some(Boolean);
           const keep = (data: ScheduleData): ScheduleData => withPersonals(data, personals);

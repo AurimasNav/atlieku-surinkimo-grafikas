@@ -2,16 +2,18 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 
+import { NEXT_PICKUP_DAYS } from '@/lib/custom-schedule';
 import { toIsoDate } from '@/lib/dates';
 import { fonts, radius, spacing, useTheme } from '@/theme';
 
 import { PressableScale } from './ui';
 
-const DAYS = 42;
+/** The next date of the longest rhythm (REPEAT_OPTIONS) can be picked: every 3 months, 99 days. */
+const DAYS = NEXT_PICKUP_DAYS;
 const ITEM_WIDTH = 64;
 const GAP = spacing.sm;
 
-/** Horizontal day picker for the next six weeks, scrolled to the selected day. */
+/** Horizontal day picker for the next DAYS days, scrolled to the selected day. */
 export function DateStrip({ value, onChange }: { value?: string; onChange: (iso: string) => void }) {
   const theme = useTheme();
   const { i18n } = useTranslation();
