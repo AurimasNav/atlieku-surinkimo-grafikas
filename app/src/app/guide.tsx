@@ -23,6 +23,7 @@ import {
   isKind,
   locationsUrl,
   type OffCurb,
+  otherBins,
   POPULAR,
   type Region,
   regionOf,
@@ -68,8 +69,10 @@ export default function Guide() {
   const region = regionOf(place, resolved);
   // Without the data every official container would look missing.
   const available = data ? availableKinds(place, resolved) : undefined;
-  // Containers its company may have given it without publishing their dates (Kaišiadorių r. food waste).
+  // Containers its company may have given it without publishing their dates (UNPUBLISHED_KINDS).
   const unknown = data ? unknownKinds(place, resolved) : [];
+  // Containers whose tips of the region are another company's (Kaišiadorių r. food waste).
+  const other = data ? otherBins(place, resolved) : [];
   const placeName = placeLabel(place, resolved).name;
   const browsing = !deferred.trim() && !category;
   const results = useMemo(
@@ -131,7 +134,7 @@ export default function Guide() {
       renderItem={({ item }) => (
         <GuideRow
           item={item}
-          advice={advise(item, region, available, unknown)}
+          advice={advise(item, region, available, unknown, other)}
           language={language}
           region={region}
           open={open === item.id}

@@ -52,19 +52,28 @@ const SAME_RULES = new Map<string, Region>([
   ['rietavas', 'mazeikiai'],
   // Kaišiadorių r. (SĮ „Kaišiadorių paslaugos“) is in the Kaunas regional centre's area, with a
   // site in Kaišiadorys (kaunoratc.lt/dgasa), and its glass and packaging are Ekonovus' (the
-  // company's schedules page lists them as Ekonovus' schedules), as in Kauno r. Kauno švara's tip
-  // about food waste bags is for places with a food waste bin in the data, which it has none of.
+  // company's schedules page lists them as Ekonovus' schedules), as in Kauno r. Its food waste bin
+  // isn't Kauno švara's, so not Kauno r.'s tip about food waste bags (OTHER_BINS).
   ['kaisiadorys', 'kauno'],
 ]);
 
 /**
  * Waste types a company collects in some of its places without publishing their dates, so the
- * data can't tell whether a place has that container: SĮ „Kaišiadorių paslaugos“ collects food
- * waste separately in Kaišiadorys, Žiežmariai, Rumšiškės, Gudiena, Pravieniškės, Aviliai and
- * Stasiūnai (https://www.kaisiadoriupaslaugos.lt/informacija-gyventojams-7/), and its schedules
- * have no food waste.
+ * data can't tell whether a place has that container. None now: SĮ „Kaišiadorių paslaugos“' food
+ * waste dates were in a PDF the data didn't read, and since it does, a Kaišiadorių r. place has
+ * a food waste row where the company collects it (Kaišiadorys, Žiežmariai, Rumšiškės, Gudiena,
+ * Pravieniškės, Aviliai and Stasiūnai, https://www.kaisiadoriupaslaugos.lt/informacija-gyventojams-7/).
  */
-const UNPUBLISHED_KINDS = new Map<string, WasteKind[]>([['kaisiadorys', ['food']]]);
+const UNPUBLISHED_KINDS = new Map<string, WasteKind[]>();
+
+/**
+ * Containers of a company that follows another company's rules (SAME_RULES) whose tips about
+ * that container (`tipFor`) aren't its own: SĮ „Kaišiadorių paslaugos“ hands out compostable bags
+ * for its food waste bins
+ * (https://www.kaisiadoriupaslaugos.lt/maisto-atlieku-rusiavimo-priemoniu-dalijimas-gyventojams/),
+ * and Kauno r.'s tip is about a paper or plastic bag.
+ */
+const OTHER_BINS = new Map<string, WasteKind[]>([['kaisiadorys', ['food']]]);
 
 export type GuideRule = {
   /** Where it goes, best first; more than one reads "A, or B". */
@@ -74,7 +83,7 @@ export type GuideRule = {
   tip?: Localized;
   /**
    * The tip is about this container (Kauno švara's bags for food waste): where the place doesn't
-   * have it, the item's general tip is shown instead.
+   * have it, or has another company's (otherBins), the item's general tip is shown instead.
    */
   tipFor?: WasteKind;
 };
@@ -224,6 +233,12 @@ export function unknownKinds(place: Place | null, resolved: Resolved): WasteKind
   return kinds.filter((kind) => place.choices[kind] === undefined && resolved.kinds[kind].status === 'none');
 }
 
+/** Containers the place has from a company whose region's tips about them aren't its own (OTHER_BINS). */
+export function otherBins(place: Place | null, resolved: Resolved): WasteKind[] {
+  if (!place || place.kauno) return [];
+  return OTHER_BINS.get(resolved.location?.provider ?? '') ?? [];
+}
+
 /** Where things go when the place has no container of `kind`. */
 function defaultFallback(kind: WasteKind, item: GuideItem, region: Region | undefined): Destination[] {
   switch (kind) {
@@ -247,15 +262,18 @@ const unique = <T>(list: T[]) => [...new Set(list)];
  * Where the item goes for this place. `available` comes from availableKinds(): a container the
  * place doesn't have is replaced by the fallback, and when we don't know (no place, or one of
  * `unknown`, from unknownKinds()), the fallback for the first container is given as `otherwise`.
+ * `other`, from otherBins(): containers whose tips of the region aren't the place's.
  */
 export function advise(
   item: GuideItem,
   region: Region | undefined,
   available: Set<WasteKind> | undefined,
   unknown: WasteKind[] = [],
+  other: WasteKind[] = [],
 ): Advice {
   const rule: GuideRule = { to: item.to, fallback: item.fallback, tip: item.tip, ...(region && item.regions?.[region]) };
-  const tip = rule.tipFor && available && !available.has(rule.tipFor) ? item.tip : rule.tip;
+  const own = (kind: WasteKind) => available?.has(kind) && !other.includes(kind);
+  const tip = rule.tipFor && available && !own(rule.tipFor) ? item.tip : rule.tip;
   const fallbackFor = (kind: WasteKind) => {
     const list = (rule.fallback ?? defaultFallback(kind, item, region)).filter(
       (destination) => !isKind(destination) || !available || available.has(destination),

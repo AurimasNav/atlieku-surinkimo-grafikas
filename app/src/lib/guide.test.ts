@@ -9,6 +9,7 @@ import {
   locationsUrl,
   normalizeGuide,
   OFF_CURB,
+  otherBins,
   POPULAR,
   REGIONS,
   regionOf,
@@ -219,7 +220,21 @@ const locations: Location[] = [
     type: 'm.',
     district: 'Kaišiadorių miesto',
     provider: 'kaisiadorys',
-    schedule: { household: { area: 'kh' }, packaging: { area: 'kp' }, glass: { area: 'kg' }, green: { area: 'kz' } },
+    schedule: {
+      household: { area: 'kh' },
+      packaging: { area: 'kp' },
+      glass: { area: 'kg' },
+      green: { area: 'kz' },
+      food: { area: 'kf' },
+    },
+  },
+  {
+    id: 'paparciai',
+    name: 'Paparčiai',
+    type: 'k.',
+    district: 'Paparčių',
+    provider: 'kaisiadorys',
+    schedule: { household: { area: 'kh' }, packaging: { area: 'kp' }, glass: { area: 'kg' } },
   },
 ];
 const data: ScheduleData = {
@@ -242,6 +257,7 @@ const data: ScheduleData = {
     area('kp', 'packaging', { provider: 'kaisiadorys' }),
     area('kg', 'glass', { provider: 'kaisiadorys' }),
     area('kz', 'green', { provider: 'kaisiadorys' }),
+    area('kf', 'food', { provider: 'kaisiadorys' }),
   ],
   locations,
   personal: { key: '', areas: [] },
@@ -338,26 +354,37 @@ describe('availableKinds', () => {
     expect(advise(item('peels'), regionOf(place, resolved), available)).toMatchObject({ missing: 'food', tip: undefined });
   });
 
-  it("doesn't say a Kaišiadorių r. place has no food waste bin: some towns have one, without dates in the data", () => {
+  it("gives a Kaišiadorių r. place the food waste bin of the data, without Kauno r.'s bag tip", () => {
     const place = at({ locationId: 'kaisiadorys', choices: {} });
     const available = availableKinds(...place);
-    expect(available).toEqual(kinds('household', 'packaging', 'glass', 'green'));
-    expect(unknownKinds(...place)).toEqual(['food']);
-    // Food waste bin, or without one compost or mixed waste; Kauno švara's bag tip isn't given.
-    expect(advise(item('peels'), regionOf(...place), available, unknownKinds(...place))).toEqual({
-      to: ['food'],
-      otherwise: { kind: 'food', to: ['compost', 'household'] },
-      missing: undefined,
-      tip: item('peels').tip,
-    });
-    // The user said they don't have one.
-    const without = at({ locationId: 'kaisiadorys', choices: { food: null } });
-    expect(unknownKinds(...without)).toEqual([]);
-    expect(advise(item('peels'), regionOf(...without), availableKinds(...without), unknownKinds(...without))).toMatchObject({
+    expect(available).toEqual(kinds('household', 'food', 'packaging', 'glass', 'green'));
+    expect(unknownKinds(...place)).toEqual([]);
+    expect(otherBins(...place)).toEqual(['food']);
+    // SĮ Kaišiadorių paslaugos hands out compostable bags: Kauno r.'s paper or plastic bag isn't its tip.
+    const advice = (id: string) => advise(item(id), regionOf(...place), available, unknownKinds(...place), otherBins(...place));
+    expect(advice('peels')).toEqual({ to: ['food'], missing: undefined, tip: item('peels').tip });
+    expect(advice('meat-fish').tip).toBe(item('meat-fish').tip);
+    expect(advice('leftovers').tip).toBe(item('leftovers').tip);
+    // Its other Kauno r. rules stay.
+    expect(advice('tyres').tip).toBe(item('tyres').regions?.kauno?.tip);
+    // A Kauno švara address with a food waste bin keeps the tip.
+    const personal = { key: kaunoKey(kaunoPlace.kauno!), areas: [area('kh', 'household'), area('kf', 'food')] };
+    const kauno = resolvePlace({ ...data, personal }, kaunoPlace, today);
+    expect(otherBins(kaunoPlace, kauno)).toEqual([]);
+    expect(advise(item('peels'), 'kauno', availableKinds(kaunoPlace, kauno), [], otherBins(kaunoPlace, kauno)).tip).toBe(
+      item('peels').regions?.kauno?.tip,
+    );
+  });
+
+  it('says a Kaišiadorių r. place without food waste in the data has no food waste bin', () => {
+    // The company collects it only in the places it names, which have a food waste row.
+    const place = at({ locationId: 'paparciai', choices: {} });
+    expect(unknownKinds(...place)).toEqual([]);
+    expect(advise(item('peels'), regionOf(...place), availableKinds(...place), unknownKinds(...place), otherBins(...place))).toEqual({
       to: ['compost', 'household'],
       missing: 'food',
+      tip: item('peels').tip,
     });
-    // Elsewhere a place without food waste in the data has no food waste bin.
     expect(unknownKinds(...at({ locationId: 'riese', choices: {} }))).toEqual([]);
     expect(unknownKinds(...at(kaunoPlace))).toEqual([]);
   });
