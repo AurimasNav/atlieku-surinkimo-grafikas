@@ -901,6 +901,8 @@ ONLY_EKONOVUS_FILE = [
     # The file lists Vaitiškių g. under both Čebeliškės; the register has it in Ringaudų sen.
     ("Alšėnų sen.", "Čebeliškės k.", "Vaitiškių g.", "7"),
     ("Ringaudų sen.", "Čebeliškės k.", "Vaitiškių g.", "2"),
+    # The register has Gimtinės g. 4 in both.
+    ("Alšėnų sen.", "Čebeliškės k.", "Gimtinės g.", "4"),
     # One street written two ways, which the file doesn't merge.
     ("Rokų sen.", "Girininkų k.", "Knygnešio P. Varkalos g.", "10"),
     ("Rokų sen.", "Girininkų k.", "Knygnešio Petro Varkalos g.", "16"),
@@ -911,7 +913,7 @@ ONLY_EKONOVUS_REGISTRY = [
     (1, "Tolivardžiai", "Tolivardžių", "k.", "Batniavos", [(11, "Jono ir Juozo Vailokaičių", "g.")]),
     (2, "Mastaičiai", "Mastaičių", "k.", "Alšėnų", [(21, "Samanų", "g.")]),
     (3, "Čebeliškė", "Čebeliškės", "k.", "Alšėnų", [(31, "Gimtinės", "g.")]),
-    (4, "Čebeliškė", "Čebeliškės", "k.", "Ringaudų", [(41, "Vaitiškių", "g.")]),
+    (4, "Čebeliškė", "Čebeliškės", "k.", "Ringaudų", [(41, "Vaitiškių", "g."), (42, "Gimtinės", "g.")]),
     (5, "Girininkai", "Girininkų", "k.", "Rokų", [(51, "Knygnešio Petro Varkalos", "g.")]),
     (6, "Akademija", "Akademijos", "mstl.", "Akademijos", [(61, "Pilėnų", "g.")]),
     (7, "Narsiečiai", "Narsiečių", "k.", "Alšėnų", [(71, "Uogų", "g."), (72, "Artūro Sakalausko", "g.")]),
@@ -919,8 +921,9 @@ ONLY_EKONOVUS_REGISTRY = [
 ]  # fmt: skip
 # House numbers of the register: settlement, street, number.
 ONLY_EKONOVUS_POINTS = [
-    (2, 21, "25"), (4, 41, "2"), (4, 41, "8"), (5, 51, "16"), (5, 51, "17"), (6, 61, "5"),
-    (7, 71, "8"), (7, 71, "9"), (7, 72, "56"), (8, 81, "8"),
+    (2, 21, "25"), (3, 31, "4"), (4, 41, "2"), (4, 41, "7"), (4, 41, "8"), (4, 42, "4"),
+    (5, 51, "16"), (5, 51, "17"), (6, 61, "5"), (7, 71, "8"), (7, 71, "9"), (7, 72, "56"),
+    (8, 81, "8"),
 ]  # fmt: skip
 ONLY_EKONOVUS = [
     # Matched: a street with its first names shortened.
@@ -933,9 +936,16 @@ ONLY_EKONOVUS = [
     # Not added: a flat of house 25 on another glass schedule than house 25's.
     ("Alšėnų sen.", "Mastaičių k.", "Samanų g.", "25", "eg-2"),
     ("Alšėnų sen.", "Mastaičių k.", "Samanų g.", "25-4", "eg-3"),
-    # No eldership: the Čebeliškės whose street the register has; 8 is added there.
+    # No eldership: the Čebeliškės whose street the register has; 8 is added there. 7 is the
+    # file's address in Alšėnų sen. (the register has it in Ringaudų sen.'s): it goes there,
+    # not to a second address of the house.
     ("", "Čebeliškės k.", "Vaitiškių g.", "2", "ep-1"),
+    ("", "Čebeliškės k.", "Vaitiškių g.", "7", "eg-2"),
     ("", "Čebeliškės k.", "Vaitiškių g.", "8", "ep-1"),
+    # Ringaudų sen.'s 7 is the same house: no address of its own in Ringaudų sen. Its Gimtinės
+    # g. 4 is another house than Alšėnų sen.'s, and is added.
+    ("Ringaudų sen.", "Čebeliškės k.", "Vaitiškių g.", "7", "ep-1"),
+    ("Ringaudų sen.", "Čebeliškės k.", "Gimtinės g.", "4", "ep-1"),
     # 16 is the file's other spelling's; 17 is added to Ekonovus' spelling of the street.
     ("Rokų sen.", "Girininkų k.", "Knygnešio P. Varkalos g.", "16", "ep-1"),
     ("Rokų sen.", "Girininkų k.", "Knygnešio P. Varkalos g.", "17", "ep-1"),
@@ -996,7 +1006,14 @@ def test_more_of_ekonovus_addresses_are_matched(monkeypatch):
     vailokaiciu = at("batniavos", "Tolivardžių k.", "Jono ir Juozo Vailokaičių g.", "3")
     assert vailokaiciu == [("ekonovus", "packaging"), ("kauno-svara", "household")]
     assert ("ekonovus", "packaging") in at("ringaudu", "Čebeliškės k.", "Vaitiškių g.", "2")
-    assert ("ekonovus", "packaging") not in at("alsenu", "Čebeliškės k.", "Vaitiškių g.", "7")
+    assert at("alsenu", "Čebeliškės k.", "Vaitiškių g.", "7") == [
+        ("ekonovus", "glass"),
+        ("ekonovus", "packaging"),
+        ("kauno-svara", "household"),
+    ]
+    assert "7" not in files["ringaudu"]["towns"]["Čebeliškės k."]["Vaitiškių g."]
+    assert at("ringaudu", "Čebeliškės k.", "Gimtinės g.", "4") == [("ekonovus", "packaging")]
+    assert at("alsenu", "Čebeliškės k.", "Gimtinės g.", "4") == [("kauno-svara", "household")]
     varkalos = at("roku", "Girininkų k.", "Knygnešio Petro Varkalos g.", "16")
     assert ("ekonovus", "packaging") in varkalos
     # Ekonovus' flats 23-3 and 23-4 are on the schedule the file's 23-1 and 23-2 got: no
@@ -1006,9 +1023,10 @@ def test_more_of_ekonovus_addresses_are_matched(monkeypatch):
     for house in ("23-1", "23-2"):
         assert ("ekonovus", "packaging") in at("alsenu", "Mastaičių k.", "Samanų g.", house)
     stats = next(p for p in dataset["providers"] if p["id"] == "ekonovus")["stats"]
-    # Of 19 addresses: the five above, and 23-1 and 25 as they are written.
-    assert stats["matched"] == 7
-    assert stats["notMatched"] == {"town": 2, "street": 2, "house": 8}
+    # Of 22 addresses: the seven above (Ringaudų sen.'s 7 too), and 23-1 and 25 as they are
+    # written.
+    assert stats["matched"] == 9
+    assert stats["notMatched"] == {"town": 2, "street": 3, "house": 8}
 
 
 def test_ekonovus_addresses_the_register_has_are_added(monkeypatch):
@@ -1043,12 +1061,12 @@ def test_ekonovus_addresses_the_register_has_are_added(monkeypatch):
     assert dataset["stats"] == alone["stats"]
     assert dataset["warningTexts"] == alone["warningTexts"] == warnings
     entry = next(p for p in dataset["providers"] if p["id"] == "ekonovus")
-    assert entry["stats"]["added"] == 7
+    assert entry["stats"]["added"] == 8
     assert entry["stats"]["notAdded"] == {"number": 1, "register": 2, "flat": 1}
     # The addresses that got Ekonovus' schedules, those added too.
-    assert entry["stats"]["addresses"] == 6 + 7
+    assert entry["stats"]["addresses"] == 7 + 8
     assert entry["warningTexts"][-1] == (
-        "4 of 19 Ekonovus addresses are neither in Kauno švara's file nor added from the Address"
+        "4 of 22 Ekonovus addresses are neither in Kauno švara's file nor added from the Address"
         " Register, so they get no schedule: 1 without a house number, 2 not in the Address"
         " Register, 1 flats with other schedules than the rest of their building"
     )
@@ -1199,7 +1217,7 @@ def test_without_ekonovus_the_addresses_only_it_had_stay(monkeypatch, tmp_path, 
 
     yesterday = tmp_path / "site" / "kauno-r"
     assert run_main_only_ekonovus(monkeypatch, tmp_path, yesterday) == 0
-    assert "7 addresses only Ekonovus has added" in capsys.readouterr().out
+    assert "8 addresses only Ekonovus has added" in capsys.readouterr().out
     monkeypatch.setattr(svara.web, "get", Published(yesterday).get)
     today = tmp_path / "today"
     assert run_main_only_ekonovus(monkeypatch, tmp_path, today, ekonovus_fails=True) == 0
@@ -1210,8 +1228,8 @@ def test_without_ekonovus_the_addresses_only_it_had_stay(monkeypatch, tmp_path, 
     assert built["areas"] == published["areas"]
     assert built["elderships"] == published["elderships"]
     entry = next(p for p in built["providers"] if p["id"] == "ekonovus")
-    assert entry["stats"]["added"] == 7
-    assert entry["stats"]["addresses"] == 13
+    assert entry["stats"]["added"] == 8
+    assert entry["stats"]["addresses"] == 15
     points = json.loads((today / "points.json").read_text(encoding="utf-8"))
     assert (
         points["places"]
