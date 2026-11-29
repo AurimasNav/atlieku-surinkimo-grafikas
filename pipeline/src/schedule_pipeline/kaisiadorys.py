@@ -69,7 +69,9 @@ Kaišiadorys hasn't. Rows that aren't homes (cemeteries, the shared semi-undergr
 are left out, with one warning that names them. A place two rows name the same way gets one of
 them if their dates are the same ("Vaidžionys" and "Vadžionių k."); with other dates the app
 asks which, and a warning says so. Rows of one name and eldership are one row with the dates of
-both (Kaišiadorys has some streets twice).
+both (Kaišiadorys has some streets twice). So are rows that write a street of Kaišiadorys
+without the initial the register gives it ("Kudirkos g." for V. Kudirkos g.) next to rows that
+write it out, when each kind's dates of the one are among the other's (same_street).
 
 Strict: a page without the nonce, an answer that isn't the year's data, a date that doesn't
 exist and too few rows or places fail the build; the daily job then keeps yesterday's folder.
@@ -99,7 +101,15 @@ import pdfplumber
 
 from . import build, http, maatc, raseiniai, snapshot
 from .dates import WEEKDAY_NAMES, assign_years, find_year, parse_month
-from .locations import _ROW_HEAD, Clause, Index, SettlementRows, _typo, typed_streets
+from .locations import (
+    _ROW_HEAD,
+    Clause,
+    Index,
+    SettlementRows,
+    _typo,
+    street_key,
+    typed_streets,
+)
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
 from .registry import Registry, Settlement, fold
 
@@ -680,12 +690,53 @@ def twice(areas: list[Area], registry: Registry) -> list[str]:
     ]
 
 
+def same_street(parsed: list[tuple[SourceFile, ParseResult]], registry: Registry) -> None:
+    """Rows of Kaišiadorys that write one of its streets without the initial the register gives
+    it ("Kudirkos g." for V. Kudirkos g.) take the name of the rows that write it out, so they
+    are one row with the dates of both (build.merge_areas), as rows of one name are: when each
+    kind's dates of the one are among the other's ("Kudirkos g." has the dates of one of the two
+    "V. Kudirkos g." rows in every kind). With other dates both stay, and the app asks which."""
+    towns = [s for s in registry.settlements if s.district == TOWN_ELDERSHIP]
+    if len(towns) != 1:
+        return
+    (town,) = towns
+    rows: dict[str, list[Area]] = defaultdict(list)
+    for _, result in parsed:
+        for area in result.areas:
+            if area.district == TOWN_ELDERSHIP:
+                rows[area.name].append(area)
+    names = {fold(name): name for name in rows}
+
+    def dates(areas: list[Area]) -> dict[Kind, set[date]]:
+        by_kind: dict[Kind, set[date]] = defaultdict(set)
+        for area in areas:
+            by_kind[area.kind] |= area.dates
+        return by_kind
+
+    for name, areas in list(rows.items()):
+        keys = typed_streets(name, town)
+        if len(keys) != 1:
+            continue
+        (street,) = [t for t in town.streets if street_key(t) in keys]
+        label, short = fold(street.label), fold(name)
+        initials = label.removesuffix(f" {short}").split() if label.endswith(f" {short}") else []
+        full = names.get(label)
+        if not full or not initials or any(len(word) != 1 for word in initials):
+            continue
+        mine, theirs = dates(areas), dates(rows[full])
+        if all(mine[k] <= theirs[k] or theirs[k] <= mine[k] for k in mine.keys() & theirs.keys()):
+            for area in areas:
+                area.name = full
+
+
 def combine(
     parsed: list[tuple[SourceFile, ParseResult]], registry: Registry, today: date
 ) -> list[str]:
-    """Warns about the places rows of the newest year with other dates name the same way, with
-    the dates the build keeps (the daily job's 31 days). Rows of one name of every year are one
-    (build.merge_areas)."""
+    """Gives the rows of a street written without its initial the name of the rows that write
+    it out (same_street). Warns about the places rows of the newest year with other dates name
+    the same way, with the dates the build keeps (the daily job's 31 days). Rows of one name of
+    every year are one (build.merge_areas)."""
+    same_street(parsed, registry)
     current = build.current_rows(parsed, today)
     areas = [replace(a, dates=set(a.dates)) for _, r in parsed for a in r.areas]
     areas = build.drop_old_dates(build.merge_areas(areas), today - timedelta(KEEP_DAYS), current)

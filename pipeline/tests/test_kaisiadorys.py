@@ -252,7 +252,8 @@ def test_counts(built):
     kinds = {}
     for area in data["areas"]:
         kinds[area["kind"]] = kinds.get(area["kind"], 0) + 1
-    assert kinds == {"household": 380, "packaging": 378, "glass": 378, "green": 188, "food": 10}
+    # One row less of each of the data's kinds: "Kudirkos g." is V. Kudirkos g.'s.
+    assert kinds == {"household": 379, "packaging": 377, "glass": 377, "green": 187, "food": 10}
     assert data["coverage"]["household"] == {"from": "2026-10-27", "to": "2026-12-31"}
     assert data["coverage"]["green"] == {"from": "2026-12-16", "to": "2026-12-24"}
     unlinked = sorted({w.split(": ", 2)[2] for w in warnings if w.startswith("not linked")})
@@ -312,14 +313,43 @@ def test_the_streets_of_kaisiadorys(built):
     for kind in ("household", "green"):
         assert town["schedule"][kind] == {"area": town["schedule"][kind]["area"]}
         assert rows(data, town, kind) == ["Kaišiadorių miestas"]
-    # Packaging: 19 streets have other dates; glass: 75.
+    # Packaging: 19 streets have other dates; glass: 74 (V. Kudirkos g. has the town's).
     assert len(town["schedule"]["packaging"]["streets"]) == 19
-    assert len(town["schedule"]["glass"]["streets"]) == 75
+    assert len(town["schedule"]["glass"]["streets"]) == 74
     names = dict(town["streets"])
     by_id = {a["id"]: a for a in data["areas"]}
     zvejy = next(k for k, v in names.items() if v == "Žvejų g.")
     assert [by_id[i]["name"] for i in town["schedule"]["packaging"]["streets"][zvejy]] == [
         "Žvejų g."
+    ]
+
+
+def test_a_street_written_without_its_initial_is_the_street(built):
+    """The row "Kudirkos g." has the dates of one of the two "V. Kudirkos g." rows in every kind
+    (glass: three of the other's six): one row with the dates of both, as streets listed twice
+    under one name are, so the app doesn't ask which."""
+    _, _, data, _ = built
+    assert not [a for a in data["areas"] if a["name"] == "Kudirkos g."]
+    town = place(data, "Kaišiadorys", "m.")
+    street = next(key for key, name in town["streets"] if name == "V. Kudirkos g.")
+    # Its glass is now the town's: no row of its own to tell apart.
+    assert street not in town["schedule"]["glass"]["streets"]
+    glass = next(a for a in data["areas"] if (a["kind"], a["name"]) == ("glass", "V. Kudirkos g."))
+    assert glass["dates"] == ["2026-11-19", "2026-12-03"]
+    # With dates of its own, it stays a row of its own: the app asks which.
+    answer = json.loads(DATA)
+    answer["data"]["schedules"]["1493"]["1"]["12"] = [10]
+    registry = Registry.load(FIXTURES / REGISTRY)
+    files = [
+        (kaisiadorys.Year(2026, kaisiadorys.PAGE_URL, kind, kind == "household"), content)
+        for kind in ("household", "packaging", "glass", "green")
+        for content in [json.dumps(answer).encode()]
+    ]
+    data_, _ = build_dataset(files, registry, TODAY, 31, kaisiadorys.SOURCE)
+    town = place(data_, "Kaišiadorys", "m.")
+    assert sorted(rows_of(data_, town["schedule"]["household"]["streets"][street])) == [
+        "Kudirkos g.",
+        "V. Kudirkos g.",
     ]
 
 
