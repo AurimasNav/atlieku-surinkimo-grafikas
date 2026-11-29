@@ -9,7 +9,7 @@ from pathlib import Path
 from types import ModuleType
 
 from schedule_pipeline import build as schedule_build
-from schedule_pipeline import ecoservice, live_builds, status, svara
+from schedule_pipeline import ecoservice, ekonovus, live_builds, status, svara
 from schedule_pipeline.live_builds import BUILDS
 from schedule_pipeline.model import Provider
 
@@ -114,12 +114,13 @@ def test_prints_the_matrix_on_one_line(capsys):
 
 def module_sources(build):
     """The sources a build's module defines: its providers' ids (status.py names a source by its
-    provider), Kauno švara's municipalities, each Ecoservice folder's municipalities."""
+    provider), Kauno švara's municipalities and Ekonovus' part of Kauno r., each Ecoservice
+    folder's municipalities."""
     module = importlib.import_module(build.module)
     if build.module == "schedule_pipeline":
         return {source.provider.id for source in schedule_build.SOURCES}
     if module is svara:
-        return {municipality.id for municipality in svara.MUNICIPALITIES}
+        return {municipality.id for municipality in svara.MUNICIPALITIES} | {ekonovus.SOURCE}
     if module is ecoservice:
         region = ecoservice.REGIONS[build.args[build.args.index("--region") + 1]]
         return {municipality.provider.id for municipality in region.municipalities}
@@ -172,7 +173,7 @@ def test_the_monitoring_doc_lists_the_expected_sources():
 def test_the_other_lists_of_sources_are_the_expected_sources():
     # The other copies of the ids, kept by hand: the generated and places rows of the metrics
     # table and the Grafana section of docs/monitoring.md, and the places HELP text of
-    # metrics.txt (Kauno r. counts addresses, so it is named apart).
+    # metrics.txt (Kauno r.'s two count addresses, so they are named apart).
     expected = json.loads(EXPECTED.read_text(encoding="utf-8"))
     doc = MONITORING.read_text(encoding="utf-8")
     for metric in ("siuksliaveze_data_generated_timestamp_seconds", "siuksliaveze_data_places"):
@@ -182,5 +183,6 @@ def test_the_other_lists_of_sources_are_the_expected_sources():
     assert sorted(re.findall(r"sources\.([\w-]+)\.generatedAt", grafana)) == expected
     text = status.metrics({"checkedAt": "2026-11-28T00:00:00+00:00", "sources": {}})
     line = next(x for x in text.splitlines() if x.startswith("# HELP siuksliaveze_data_places"))
-    named = re.findall(r"[a-z][\w-]*", line.split("(", 1)[1].split(") or addresses")[0])
-    assert sorted([*named, "kauno"]) == expected
+    settlements, addresses = line.split("(", 1)[1].split(") or addresses (")
+    named = re.findall(r"[a-z][\w-]*", f"{settlements} {addresses.split(')')[0]}")
+    assert sorted(named) == expected

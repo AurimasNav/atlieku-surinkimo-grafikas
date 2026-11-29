@@ -11,6 +11,8 @@ No separate agreement is needed.
 ```
 nemenkom.lt (xlsx + pdf), nkom.lt (pdf)   Vilniaus r.: one schedule.json
 grafikai.svara.lt (open-data xlsx)        Kauno r.: site/kauno-r/
+ekonovus.lt (Power BI report's query API) Kauno r.'s glass and packaging, at the same
+                                          addresses: site/kauno-r/
 tratc.lt (xlsx)                           Mažeikių r., Telšių r., Plungės r., Rietavo sav.:
                                           site/mazeikiu-r/
 gargzdusvara.eu (xlsx)                    Klaipėdos r.: site/klaipedos-r/

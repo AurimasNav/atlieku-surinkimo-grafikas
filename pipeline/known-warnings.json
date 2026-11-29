@@ -189,6 +189,10 @@
     "# green containers without an upcoming pickup left out",
     "# rows skipped: waste type „Atliekų tvarkymas“"
   ],
+  "kauno-ekonovus": [
+    "# containers of other waste left out: no packaging or glass in their inventory number, and no shared glass, plastic or paper schedule",
+    "# of # Ekonovus addresses aren't in Kauno švara's file, so they get no schedule: # in towns, # on streets and # at house numbers it doesn't have"
+  ],
   "kazluruda": [],
   "kedainiai": [
     "not a settlement or a street: glass: Kėdainių miesto sen.: Klamputė",

@@ -270,6 +270,12 @@ LF) and `data-2026.json`, the site's answer to the page's request for the 2026 d
 on 2026-11-27 (the 2027 answer had no schedules), with the Address Register extract for
 Kaišiadorių r. of 2026-11-21 (`pipeline/data/registry-kaisiadoriu-r.json`).
 
+`ekonovus/` has the schedules page of UAB „Ekonovus“ (<https://www.ekonovus.lt/aptarnavimo-grafikai/>)
+cut down to its Power BI iframe, and `answer-2026-11-28.json`, the answers of the report's query
+API (`schedule_pipeline.ekonovus`) of 2026-11-28 for five towns of Kauno r. only (Linksmakalnio
+k., Vainatrakis, Garliava, Ilgakiemis, Kudrėnų k.): the containers asked 20 rows a page (three
+pages), then the dates of their schedules, without the answers' timings.
+
 These files belong to their publishers and are **not** covered by this project's Apache 2.0
 license.
 
