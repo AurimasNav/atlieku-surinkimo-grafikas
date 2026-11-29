@@ -1,4 +1,5 @@
-import { customDates, customPreview, REPEAT_OPTIONS, tidyExceptions } from './custom-schedule';
+import { customDates, customPreview, NEXT_PICKUP_DAYS, REPEAT_OPTIONS, tidyExceptions } from './custom-schedule';
+import { parseIsoDate, toIsoDate } from './dates';
 
 const today = new Date(2026, 9, 11); // Sunday, 11 October 2026
 
@@ -65,5 +66,26 @@ describe('exceptions', () => {
       tidyExceptions({ ...rule, skip: ['2026-10-01', '2026-10-29', '2026-10-30'], extra: ['2026-10-02', '2026-11-12', '2026-11-13'] }, today),
     ).toEqual({ ...rule, skip: ['2026-10-29'], extra: ['2026-11-13'] });
     expect(tidyExceptions({ ...rule, skip: ['2026-10-01'] }, today)).toEqual(rule);
+  });
+});
+
+describe('NEXT_PICKUP_DAYS', () => {
+  it('lets the next pickup of every rhythm be picked, the day after any pickup of a year', () => {
+    // The 4th Monday every 3 months: picked on 29 Nov, the next is 22 Feb, 85 days ahead.
+    expect(customDates({ start: '2026-11-23', every: 3, unit: 'month' }, new Date(2026, 10, 29))[0]).toBe('2027-02-22');
+    let farthest = 0;
+    for (const { every, unit } of REPEAT_OPTIONS) {
+      for (let day = 0; day < 366; day++) {
+        const pickup = new Date(2026, 0, 1 + day);
+        const next = new Date(pickup.getFullYear(), pickup.getMonth(), pickup.getDate() + 1);
+        const [first] = customDates({ start: toIsoDate(pickup), every, unit }, next);
+        const ahead = Math.round((parseIsoDate(first).getTime() - next.getTime()) / 86_400_000);
+        farthest = Math.max(farthest, ahead);
+        // The strip's days are today + 0 … today + NEXT_PICKUP_DAYS - 1.
+        expect(ahead).toBeLessThan(NEXT_PICKUP_DAYS);
+      }
+    }
+    expect(NEXT_PICKUP_DAYS).toBe(99);
+    expect(farthest).toBeGreaterThan(84);
   });
 });

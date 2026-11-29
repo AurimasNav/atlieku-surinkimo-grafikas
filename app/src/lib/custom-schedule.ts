@@ -30,6 +30,15 @@ export const REPEAT_OPTIONS: { every: number; unit: CustomSchedule['unit'] }[] =
   { every: 3, unit: 'month' },
 ];
 
+/**
+ * How many days ahead the next pickup can be picked (components/date-strip.tsx): enough for the
+ * next date of the longest rhythm. N weeks apart is 7N days; N months on a weekday position is at
+ * most 31N + 6 (the 1st Monday on the 1st, then on the 7th).
+ */
+export const NEXT_PICKUP_DAYS = Math.max(
+  ...REPEAT_OPTIONS.map(({ every, unit }) => (unit === 'week' ? 7 * every : 31 * every + 6)),
+);
+
 /** About a year ahead: plenty for the reminder window, cheap to compute. */
 const HORIZON_DAYS = 400;
 
