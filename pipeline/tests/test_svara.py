@@ -862,6 +862,151 @@ def test_one_town_of_a_name_in_two_elderships_with_the_street_is_not_guessed():
     assert found.keys == {("Ringaudų sen.", "Poderiškių k.", "Lietuvių g.", "1"): {"ep-1"}}
 
 
+def test_ekonovus_streets_are_read_with_initials_and_without_first_names():
+    from schedule_pipeline.registry import Settlement, Street
+
+    village = Settlement(1, "Tolivardžiai", "Tolivardžių", "k.", "Batniavos", [
+        Street(11, "Jono ir Juozo Vailokaičių", "g."),
+        Street(12, "Knygnešio Petro Varkalos", "g."),
+        Street(13, "J. Biliūno", "g."),
+        Street(14, "Jono Basanavičiaus", "g."),
+        Street(15, "Antano Basanavičiaus", "al."),
+        Street(16, "Liepų", "g."),
+        Street(17, "Mažoji Liepų", "g."),
+    ])  # fmt: skip
+    assert svara.find_street(village, "J. ir J. Vailokaičių g.") is None
+    assert svara.find_street_loosely(village, "J. ir J. Vailokaičių g.") == 11
+    assert svara.find_street_loosely(village, "Knygnešio P. Varkalos g.") == 12
+    assert svara.find_street_loosely(village, "Biliūno g.") == 13
+    # The type tells them apart; without it either may be meant.
+    assert svara.find_street_loosely(village, "Basanavičiaus g.") == 14
+    assert svara.find_street_loosely(village, "Basanavičiaus") is None
+    # The street of that very name first.
+    assert svara.find_street_loosely(village, "Liepų g.") == 16
+    assert svara.find_street_loosely(village, "Vailokaičių pr.") is None
+    assert svara.find_street_loosely(village, "Petro Vailokaičių g.") is None
+
+
+# Kauno švara's file and the Address Register at Ekonovus' addresses that the file hasn't
+# (November 2026): eldership, town, street, house.
+ONLY_EKONOVUS_FILE = [
+    ("Batniavos sen.", "Tolivardžių k.", "Jono ir Juozo Vailokaičių g.", "3"),
+    ("Alšėnų sen.", "Mastaičių k.", "Samanų g.", "23-1"),
+    ("Alšėnų sen.", "Mastaičių k.", "Samanų g.", "23-2"),
+    ("Alšėnų sen.", "Mastaičių k.", "Samanų g.", "25"),
+    # The file lists Vaitiškių g. under both Čebeliškės; the register has it in Ringaudų sen.
+    ("Alšėnų sen.", "Čebeliškės k.", "Vaitiškių g.", "7"),
+    ("Ringaudų sen.", "Čebeliškės k.", "Vaitiškių g.", "2"),
+    # One street written two ways, which the file doesn't merge.
+    ("Rokų sen.", "Girininkų k.", "Knygnešio P. Varkalos g.", "10"),
+    ("Rokų sen.", "Girininkų k.", "Knygnešio Petro Varkalos g.", "16"),
+    ("Akademijos sen.", "Akademijos mstl.", "Pilėnų g.", "3"),
+    ("Alšėnų sen.", "Narsiečių k.", "Uogų g.", "8"),
+]
+ONLY_EKONOVUS_REGISTRY = [
+    (1, "Tolivardžiai", "Tolivardžių", "k.", "Batniavos", [(11, "Jono ir Juozo Vailokaičių", "g.")]),
+    (2, "Mastaičiai", "Mastaičių", "k.", "Alšėnų", [(21, "Samanų", "g.")]),
+    (3, "Čebeliškė", "Čebeliškės", "k.", "Alšėnų", [(31, "Gimtinės", "g.")]),
+    (4, "Čebeliškė", "Čebeliškės", "k.", "Ringaudų", [(41, "Vaitiškių", "g.")]),
+    (5, "Girininkai", "Girininkų", "k.", "Rokų", [(51, "Knygnešio Petro Varkalos", "g.")]),
+    (6, "Akademija", "Akademijos", "mstl.", "Akademijos", [(61, "Pilėnų", "g.")]),
+    (7, "Narsiečiai", "Narsiečių", "k.", "Alšėnų", [(71, "Uogų", "g."), (72, "Artūro Sakalausko", "g.")]),
+    (8, "Bliovai", "Bliovų", "k.", "Alšėnų", [(81, "Stasio Baltrušio", "g.")]),
+]  # fmt: skip
+# House numbers of the register: settlement, street, number.
+ONLY_EKONOVUS_POINTS = [
+    (2, 21, "25"), (4, 41, "2"), (4, 41, "8"), (5, 51, "16"), (5, 51, "17"), (6, 61, "5"),
+    (7, 71, "8"), (7, 71, "9"), (7, 72, "56"), (8, 81, "8"),
+]  # fmt: skip
+ONLY_EKONOVUS = [
+    # Matched: a street with its first names shortened.
+    ("Batniavos sen.", "Tolivardžių k.", "J. ir J. Vailokaičių g.", "3", "ep-1"),
+    # Matched: flats 23-3 and 23-4 of a building whose flats 23-1 and 23-2 the file has, on
+    # their schedules.
+    ("Alšėnų sen.", "Mastaičių k.", "Samanų g.", "23-1", "ep-1"),
+    ("Alšėnų sen.", "Mastaičių k.", "Samanų g.", "23-3", "ep-1"),
+    ("Alšėnų sen.", "Mastaičių k.", "Samanų g.", "23-4", "ep-1"),
+    # A flat of house 25 on another glass schedule than house 25's.
+    ("Alšėnų sen.", "Mastaičių k.", "Samanų g.", "25", "eg-2"),
+    ("Alšėnų sen.", "Mastaičių k.", "Samanų g.", "25-4", "eg-3"),
+    # No eldership: the Čebeliškės whose street the register has.
+    ("", "Čebeliškės k.", "Vaitiškių g.", "2", "ep-1"),
+    ("", "Čebeliškės k.", "Vaitiškių g.", "8", "ep-1"),
+    # 16 is under the file's other spelling of the street.
+    ("Rokų sen.", "Girininkų k.", "Knygnešio P. Varkalos g.", "16", "ep-1"),
+    ("Rokų sen.", "Girininkų k.", "Knygnešio P. Varkalos g.", "17", "ep-1"),
+    # "mst." for "mstl.".
+    ("Akademijos sen.", "Akademijos mst.", "Pilėnų g.", "5", "eg-2"),
+    # Flats of a building the file hasn't.
+    ("Alšėnų sen.", "Narsiečių k.", "Uogų g.", "9-1", "ep-1"),
+    ("Alšėnų sen.", "Narsiečių k.", "Uogų g.", "9-2", "ep-1"),
+    # 8A isn't house 8.
+    ("Alšėnų sen.", "Narsiečių k.", "Uogų g.", "8A", "ep-1"),
+    # A street the file hasn't, written two ways.
+    ("Alšėnų sen.", "Narsiečių k.", "A. Sakalausko g.", "56", "ep-1"),
+    ("Alšėnų sen.", "Narsiečių k.", "Artūro Sakalausko g.", "56", "eg-2"),
+    # A town the file hasn't.
+    ("Alšėnų sen.", "Bliovų k.", "S. Baltrušio g.", "8", "ep-1"),
+    # No house number; a garden.
+    ("Alšėnų sen.", "Narsiečių k.", "Uogų g.", "", "eg-2"),
+    ("", 'SB "Eglė"', "", "183", "ep-1"),
+]
+
+
+def only_ekonovus_registry():
+    from schedule_pipeline.addresses import AddressPoint
+    from schedule_pipeline.registry import Registry, Settlement, Street
+
+    settlements = [
+        Settlement(code, name, genitive, abbr, district, [Street(*s) for s in streets])
+        for code, name, genitive, abbr, district, streets in ONLY_EKONOVUS_REGISTRY
+    ]
+    points = [
+        AddressPoint(g, s, n, 54.9 + g / 100, 23.9 + s / 1000) for g, s, n in ONLY_EKONOVUS_POINTS
+    ]
+    return Registry(settlements), points
+
+
+def only_ekonovus_rows():
+    return "\n".join(
+        f"Kauno r. sav.;{e};{t};{s};{h};C-{n};2026-11-20;kas 14 dienų;Mišrios komunalinės"
+        for n, (e, t, s, h) in enumerate(ONLY_EKONOVUS_FILE)
+    ).encode("utf-8")
+
+
+def build_only_ekonovus(monkeypatch, points=True):
+    relax(monkeypatch)
+    registry, found = only_ekonovus_registry()
+    data = ekonovus_data(*ONLY_EKONOVUS)
+    return svara.build(
+        only_ekonovus_rows(), TODAY, {"kauno": registry}, data, found if points else ()
+    )
+
+
+def test_more_of_ekonovus_addresses_are_matched(monkeypatch):
+    dataset, files, _ = build_only_ekonovus(monkeypatch)
+
+    def at(name, town, street, house):
+        return by_provider(dataset, files[name]["towns"][town][street][house])
+
+    vailokaiciu = at("batniavos", "Tolivardžių k.", "Jono ir Juozo Vailokaičių g.", "3")
+    assert vailokaiciu == [("ekonovus", "packaging"), ("kauno-svara", "household")]
+    assert ("ekonovus", "packaging") in at("ringaudu", "Čebeliškės k.", "Vaitiškių g.", "2")
+    assert ("ekonovus", "packaging") not in at("alsenu", "Čebeliškės k.", "Vaitiškių g.", "7")
+    varkalos = at("roku", "Girininkų k.", "Knygnešio Petro Varkalos g.", "16")
+    assert ("ekonovus", "packaging") in varkalos
+    # Ekonovus' flats 23-3 and 23-4 are on the schedule the file's 23-1 and 23-2 got: no
+    # address of their own.
+    samanu = files["alsenu"]["towns"]["Mastaičių k."]["Samanų g."]
+    assert sorted(samanu) == ["23-1", "23-2", "25"]
+    for house in ("23-1", "23-2"):
+        assert ("ekonovus", "packaging") in at("alsenu", "Mastaičių k.", "Samanų g.", house)
+    stats = next(p for p in dataset["providers"] if p["id"] == "ekonovus")["stats"]
+    # Of 19 addresses: the five above, and 23-1 and 25 as they are written.
+    assert stats["matched"] == 7
+    assert stats["notMatched"] == {"town": 2, "street": 2, "house": 8}
+
+
 # --- the build when Ekonovus can't be read --------------------------------------------------
 
 
