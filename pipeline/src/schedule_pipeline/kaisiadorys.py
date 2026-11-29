@@ -20,8 +20,7 @@ answers (403 without the nonce)
 
 `schedules` is location id -> waste type id -> month -> days of the year asked for (an empty
 list, not an object, when the year has none). The waste types are read by their names (KINDS):
-mixed waste, packaging (paper, plastic and metal), glass and green waste; it has no food waste
-yet, although food waste is collected in the towns since 23 November 2026. A type of another
+mixed waste, packaging (paper, plastic and metal), glass and green waste. A type of another
 name is left out, with a warning. Each location with a schedule is a row of each waste type it
 has, with the eldership the data gives it (the register's names). A year's answer is read as a
 file per waste type it has, so each type's newest schedule is its own: next year's answer may
@@ -30,6 +29,23 @@ until next year's appear. This year and the next are
 read (and last year in January, while its dates are kept), so next year's dates are read on the
 day they appear; the site asks for at most one page every 10 seconds (robots.txt), so the
 requests wait for each other. A year whose data has no schedules is left out.
+
+Food waste isn't in that data. The places where it is collected (from November 2026: Kaišiadorys,
+Žiežmariai, Rumšiškės, Gudiena, Pravieniškės, Aviliai, Stasiūnai) have it in a PDF the page links
+as „Kaišiadorių rajono maisto (virtuvės) ir žaliųjų atliekų iš individualių konteinerių surinkimo
+grafikas 2026/2027 m.“ (FoodFile, found by the link's text: the file names change). Its one table
+has a row per eldership and places, and the days of each month under the year's heading:
+
+    Seniūnija            Vietovės pavadinimas         2026 m. ... Gruodis | 2027 m. Sausis ...
+    Kaišiadorių m. sen.  Kaišiadorių m., SB Girelė.                17     |         14
+
+Each place of a row is a food waste row of its own („Kaišiadorių m.“ and „SB Girelė“), with the
+row's eldership; the places are read as the data's rows are. The food and the green waste of
+those places go in one bin; the data's green waste rows have the same December dates, so the
+PDF's dates are read as food waste only (no second green waste row the app would ask about).
+The PDF may be missing, fail to download or be unreadable: the rest is still read, and the food
+waste rows are yesterday's (parse_or_keep, from the published folder), with a warning; --strict
+(the live check of a pull request) fails instead.
 
 The places (Rows, as locations.SettlementRows reads one settlement a row):
 
@@ -53,18 +69,22 @@ Kaišiadorys hasn't. Rows that aren't homes (cemeteries, the shared semi-undergr
 are left out, with one warning that names them. A place two rows name the same way gets one of
 them if their dates are the same ("Vaidžionys" and "Vadžionių k."); with other dates the app
 asks which, and a warning says so. Rows of one name and eldership are one row with the dates of
-both (Kaišiadorys has some streets twice).
+both (Kaišiadorys has some streets twice). So are rows that write a street of Kaišiadorys
+without the initial the register gives it ("Kudirkos g." for V. Kudirkos g.) next to rows that
+write it out, when each kind's dates of the one are among the other's (same_street).
 
 Strict: a page without the nonce, an answer that isn't the year's data, a date that doesn't
 exist and too few rows or places fail the build; the daily job then keeps yesterday's folder.
 
 Writes <out>/schedule.json and <out>/addresses.json in the format of the Vilniaus r. files.
 Run: python -m schedule_pipeline.kaisiadorys --out ../site/kaisiadoriu-r
+(--saved <folder>: the page, the years' answers and the PDF saved before, for comparing builds).
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import re
 import time
@@ -72,11 +92,24 @@ from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from pathlib import Path
+from functools import cache, partial
+from html.parser import HTMLParser
+from pathlib import Path, PurePosixPath
+from urllib.parse import unquote, urljoin, urlsplit
+
+import pdfplumber
 
 from . import build, http, maatc, raseiniai, snapshot
-from .dates import WEEKDAY_NAMES
-from .locations import _ROW_HEAD, Clause, Index, SettlementRows, _typo, typed_streets
+from .dates import WEEKDAY_NAMES, assign_years, find_year, parse_month
+from .locations import (
+    _ROW_HEAD,
+    Clause,
+    Index,
+    SettlementRows,
+    _typo,
+    street_key,
+    typed_streets,
+)
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
 from .registry import Registry, Settlement, fold
 
@@ -135,6 +168,20 @@ _SPELLINGS = (
     (re.compile(r"^S\. Gegužinės k\.$"), "Gegužinės k."),
 )
 _TAG = re.compile(r"var\s+tobaltWaste\s*=\s*(\{.*?\});", re.S)
+# The link to the food waste PDF, by its text (folded): „Kaišiadorių rajono maisto (virtuvės) ir
+# žaliųjų atliekų iš individualių konteinerių surinkimo grafikas 2026/2027 m.“; not the shared
+# containers' („bendrojo naudojimo (antžeminių) maisto/virtuvės atliekų konteinerių …“).
+_FOOD_LINK = re.compile(r"\bmaisto\b.*\bindividualiu konteineriu\b")
+# The name of the food waste schedule when the page links none.
+FOOD_FILE = "maisto atliekų grafikas"
+# The header of the PDF's table (folded): the eldership, then the places.
+_FOOD_HEAD = ["seniunija", "vietoves pavadinimas"]
+# An eldership as the PDF writes it (folded, without "sen"): "Kaišiadorių m.", "Žiežmarių apyl.".
+_ELDERSHIP_WORDS = {"m": ("miesto", ""), "apyl": ("apylinkes",)}
+# A place's type at its end ("Gudienos k."), whose dot stays.
+_TYPE_AT_END = re.compile(r"\b(?:k|vs|mstl|m)\.$")
+# Places of a cell, comma-separated, not inside brackets.
+_PLACE_SEPARATOR = re.compile(r"\s*,\s*(?![^()]*\))")
 
 
 class Year(SourceFile):
@@ -148,6 +195,17 @@ class Year(SourceFile):
         super().__init__(kind, url, f"{year} m. atliekų išvežimo grafikai")
         self.year = year
         self.first = first
+
+
+class FoodFile(SourceFile):
+    """The food waste PDF the page links (_FOOD_LINK), or why it can't be read before parsing
+    (`error`: no link on the page, the download failed); its rows are then yesterday's
+    (parse_or_keep)."""
+
+    def __init__(self, url: str, error: str | None = None):
+        name = unquote(PurePosixPath(urlsplit(url).path).name) if url != PAGE_URL else FOOD_FILE
+        super().__init__("food", url, name)
+        self.error = error
 
 
 @dataclass(frozen=True)
@@ -190,11 +248,15 @@ def download(
     get: Callable[[str], bytes] | None = None,
     post: Callable[[str, dict[str, str]], bytes] | None = None,
     sleep: Callable[[float], None] | None = None,
+    tolerant: bool = False,
 ) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
     """The data of each year that has schedules (years), a file per kind it has; a year
-    without is left out."""
+    without is left out. Then the food waste PDF (food_links). `tolerant`: a PDF the page doesn't
+    link or that can't be downloaded is passed on empty, with why (FoodFile.error), and keeps
+    yesterday's rows (parse_or_keep); otherwise it fails the build."""
     get, post, sleep = get or _get, post or _post, sleep or _wait
-    tag = read_tag(get(PAGE_URL).decode("utf-8"))
+    html = get(PAGE_URL).decode("utf-8")
+    tag = read_tag(html)
     sources: list[tuple[SourceFile, bytes]] = []
     for year in years(today, keep_days):
         sleep(CRAWL_DELAY)
@@ -209,7 +271,63 @@ def download(
         raise build.ValidationError(
             f"no schedules for {', '.join(map(str, years(today, keep_days)))}"
         )
-    return sources, []
+    return sources + _food(html, get, sleep, tolerant), []
+
+
+def _food(
+    html: str, get: Callable[[str], bytes], sleep: Callable[[float], None], tolerant: bool
+) -> list[tuple[SourceFile, bytes]]:
+    urls = food_links(html)
+    if not urls:
+        error = "the page links no food waste schedule"
+        if not tolerant:
+            raise ValueError(f"{PAGE_URL}: {error}")
+        return [(FoodFile(PAGE_URL, error), b"")]
+    files: list[tuple[SourceFile, bytes]] = []
+    for url in urls:
+        sleep(CRAWL_DELAY)
+        try:
+            files.append((FoodFile(url), get(url)))
+        except OSError as error:
+            if not tolerant:
+                raise
+            files.append((FoodFile(url, f"couldn't be downloaded ({error})"), b""))
+    return files
+
+
+class _Links(HTMLParser):
+    """The page's links, with their texts."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.links: list[tuple[str, str]] = []
+        self.href: str | None = None
+        self.text: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "a":
+            self.href, self.text = dict(attrs).get("href") or "", []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "a" and self.href is not None:
+            self.links.append((self.href, clean_text("".join(self.text))))
+            self.href = None
+
+    def handle_data(self, data: str) -> None:
+        if self.href is not None:
+            self.text.append(data)
+
+
+def food_links(html: str) -> list[str]:
+    """The food waste PDFs the page links, by the links' text (the file names change)."""
+    parser = _Links()
+    parser.feed(html)
+    urls: list[str] = []
+    for href, text in parser.links:
+        url = urljoin(PAGE_URL, href)
+        if href and _FOOD_LINK.search(fold(text)) and url not in urls:
+            urls.append(url)
+    return urls
 
 
 def _data(content: bytes, year: int) -> dict:
@@ -299,6 +417,145 @@ def parse_file(source: SourceFile, content: bytes) -> ParseResult:
     if not_homes and source.first:
         warnings.append("rows that aren't homes left out: " + "; ".join(sorted(set(not_homes))))
     return ParseResult(areas, warnings)
+
+
+# --- food waste: the PDF ---------------------------------------------------------
+
+
+def parse_food(source: SourceFile, content: bytes) -> ParseResult:
+    """The food waste rows of the PDF (the module's docstring): a row per place of each row of
+    its table, with the row's eldership and the days under each month of a year. A table that
+    isn't there or isn't that, an eldership the register hasn't or a day that doesn't exist
+    raise ValueError."""
+    name = source.file_name
+    try:
+        with pdfplumber.open(io.BytesIO(content)) as pdf:
+            tables = [table for page in pdf.pages for table in page.extract_tables()]
+    except Exception as error:  # pdfminer's errors: not a PDF, a broken file
+        raise ValueError(f"{name}: not a PDF ({type(error).__name__}: {error})") from error
+    cells = [[clean_text(c) for c in row] for table in tables for row in table]
+    head = next(
+        (i for i, row in enumerate(cells) if [fold(c) for c in row[:2]] == _FOOD_HEAD), None
+    )
+    if head is None or head + 1 >= len(cells):
+        raise ValueError(f"{name}: no table of elderships and places")
+    columns = _months(cells[head], cells[head + 1], name)
+    areas: list[Area] = []
+    warnings: list[str] = []
+    eldership = ""
+    for row in cells[head + 2 :]:
+        if not any(row):
+            continue
+        # A merged cell: the eldership of the row above.
+        eldership = row[0] or eldership
+        dates: set[date] = set()
+        for column, (year, month) in columns.items():
+            for day in _days(row[column] if column < len(row) else "", f"{name}: {row[1]}"):
+                try:
+                    dates.add(date(year, month, day))
+                except ValueError as error:
+                    raise ValueError(f"{name}: {row[1]}: day {day} of {year}-{month}") from error
+        if not row[1] or not eldership:
+            raise ValueError(f"{name}: a row without its eldership or places: {row[:2]}")
+        if not dates:
+            warnings.append(f"{name}: {row[1]}: no dates")
+            continue
+        district = food_eldership(eldership, name)
+        for place in food_places(row[1]):
+            areas.append(
+                Area(
+                    kind="food",
+                    name=place,
+                    district=district,
+                    weekday=_weekday(dates),
+                    dates=set(dates),
+                    provider=PROVIDER_ID,
+                )
+            )
+    if not areas:
+        raise ValueError(f"{name}: no rows with dates")
+    return ParseResult(areas, warnings)
+
+
+def _months(years: list[str], months: list[str], name: str) -> dict[int, tuple[int, int]]:
+    """The year and month of each column of days: the months ("Sausis" … "Gruodis") under
+    the years ("2026 m.", over the first of its months)."""
+    columns: dict[int, tuple[int, int]] = {}
+    year = None
+    for column in range(2, len(months)):
+        year = find_year(years[column] if column < len(years) else "") or year
+        if not months[column]:
+            continue
+        month = parse_month(months[column])
+        if month is None or year is None:
+            raise ValueError(f"{name}: not a month of a year: {months[column]!r}")
+        columns[column] = (year, month)
+    if not columns:
+        raise ValueError(f"{name}: no months")
+    found = list(columns.values())
+    # In order, and a new year only after December.
+    if [y for y, _ in found] != assign_years([m for _, m in found], found[0][0]):
+        raise ValueError(f"{name}: the months aren't in order: {found}")
+    return columns
+
+
+def _days(text: str, where: str) -> list[int]:
+    """The days of a cell: "17", "3, 17"; none in an empty one."""
+    if not text:
+        return []
+    if not re.fullmatch(r"\d{1,2}(?:\s*[,;]\s*\d{1,2})*", text):
+        raise ValueError(f"{where}: not days: {text!r}")
+    return [int(day) for day in re.findall(r"\d+", text)]
+
+
+def food_eldership(text: str, name: str = "") -> str:
+    """The register's name of an eldership as the PDF writes it: "Kaišiadorių m. sen."
+    (Kaišiadorių miesto), "Žiežmarių m. sen." (Žiežmarių), "Kaišiadorių apyl.sen."
+    (Kaišiadorių apylinkės), "Pravieniškių sen."."""
+    words = fold(text).split()
+    if words[-1:] in (["sen"], ["seniunija"]):
+        words = words[:-1]
+    options = [" ".join(words)]
+    if len(words) > 1 and words[-1] in _ELDERSHIP_WORDS:
+        options = [" ".join([*words[:-1], end]).strip() for end in _ELDERSHIP_WORDS[words[-1]]]
+    for option in options:
+        if found := next((e for e in ELDERSHIPS if fold(e) == option), None):
+            return found
+    raise ValueError(f"{name}: an eldership the register doesn't have: {text!r}")
+
+
+def food_places(text: str) -> list[str]:
+    """The places of a cell: "Kaišiadorių m., SB Girelė." is "Kaišiadorių m." and "SB
+    Girelė" (the last dot isn't a type's)."""
+    places = []
+    for part in _PLACE_SEPARATOR.split(text.strip()):
+        if part.endswith(".") and not _TYPE_AT_END.search(part):
+            part = part[:-1].rstrip()
+        if part:
+            places.append(part)
+    return places
+
+
+def parse_or_keep(
+    source: SourceFile, content: bytes, published: Callable[[], dict] | None = None
+) -> ParseResult:
+    """parse_file, and parse_food for the food waste PDF: one that can't be read keeps the food
+    waste rows of yesterday's data (`published`; None: raise instead), with a warning, so the
+    rest is still read. The data of the years isn't kept: it fails the build."""
+    if not isinstance(source, FoodFile):
+        return parse_file(source, content)
+    try:
+        if source.error:
+            raise ValueError(source.error)
+        return parse_food(source, content)
+    except Exception as error:  # the food waste PDF must not stop the rest
+        if published is None:
+            raise
+        kept = build.published_rows(published(), PROVIDER, lambda row: row["kind"] == "food")
+        rows = f"yesterday's {len(kept)} food rows are kept" if kept else "no food rows to keep"
+        return ParseResult(
+            kept, [f"{source.file_name}: can't be read ({type(error).__name__}: {error}); {rows}"]
+        )
 
 
 # --- the places ------------------------------------------------------------------
@@ -433,12 +690,53 @@ def twice(areas: list[Area], registry: Registry) -> list[str]:
     ]
 
 
+def same_street(parsed: list[tuple[SourceFile, ParseResult]], registry: Registry) -> None:
+    """Rows of Kaišiadorys that write one of its streets without the initial the register gives
+    it ("Kudirkos g." for V. Kudirkos g.) take the name of the rows that write it out, so they
+    are one row with the dates of both (build.merge_areas), as rows of one name are: when each
+    kind's dates of the one are among the other's ("Kudirkos g." has the dates of one of the two
+    "V. Kudirkos g." rows in every kind). With other dates both stay, and the app asks which."""
+    towns = [s for s in registry.settlements if s.district == TOWN_ELDERSHIP]
+    if len(towns) != 1:
+        return
+    (town,) = towns
+    rows: dict[str, list[Area]] = defaultdict(list)
+    for _, result in parsed:
+        for area in result.areas:
+            if area.district == TOWN_ELDERSHIP:
+                rows[area.name].append(area)
+    names = {fold(name): name for name in rows}
+
+    def dates(areas: list[Area]) -> dict[Kind, set[date]]:
+        by_kind: dict[Kind, set[date]] = defaultdict(set)
+        for area in areas:
+            by_kind[area.kind] |= area.dates
+        return by_kind
+
+    for name, areas in list(rows.items()):
+        keys = typed_streets(name, town)
+        if len(keys) != 1:
+            continue
+        (street,) = [t for t in town.streets if street_key(t) in keys]
+        label, short = fold(street.label), fold(name)
+        initials = label.removesuffix(f" {short}").split() if label.endswith(f" {short}") else []
+        full = names.get(label)
+        if not full or not initials or any(len(word) != 1 for word in initials):
+            continue
+        mine, theirs = dates(areas), dates(rows[full])
+        if all(mine[k] <= theirs[k] or theirs[k] <= mine[k] for k in mine.keys() & theirs.keys()):
+            for area in areas:
+                area.name = full
+
+
 def combine(
     parsed: list[tuple[SourceFile, ParseResult]], registry: Registry, today: date
 ) -> list[str]:
-    """Warns about the places rows of the newest year with other dates name the same way, with
-    the dates the build keeps (the daily job's 31 days). Rows of one name of every year are one
-    (build.merge_areas)."""
+    """Gives the rows of a street written without its initial the name of the rows that write
+    it out (same_street). Warns about the places rows of the newest year with other dates name
+    the same way, with the dates the build keeps (the daily job's 31 days). Rows of one name of
+    every year are one (build.merge_areas)."""
+    same_street(parsed, registry)
     current = build.current_rows(parsed, today)
     areas = [replace(a, dates=set(a.dates)) for _, r in parsed for a in r.areas]
     areas = build.drop_old_dates(build.merge_areas(areas), today - timedelta(KEEP_DAYS), current)
@@ -447,6 +745,8 @@ def combine(
 
 # The days of old dates the daily job keeps (main's --keep-days).
 KEEP_DAYS = 31
+# Yesterday's folder, for the food waste rows when the PDF can't be read.
+PUBLISHED_URL = f"{build.PUBLISHED_URL}/kaisiadoriu-r"
 
 
 PROVIDER_ID = "kaisiadorys"
@@ -467,18 +767,51 @@ MUNICIPALITY = maatc.Municipality(
     min_household_places=200,
     min_address_points=10_000,
     label=LABEL,
-    # A file per kind (Year): none has more than one.
+    # A file per kind (Year, FoodFile): none has more than one.
     file_kinds={},
 )
-SOURCE = build.Source(
-    PROVIDER,
-    download,
-    parse_file,
-    MUNICIPALITY.min_areas,
-    MUNICIPALITY.min_household_places,
-    {},
-    combine,
-)
+
+
+def source(
+    published: Callable[[], dict] | None = None,
+    get: Callable[[str], bytes] | None = None,
+    post: Callable[[str, dict[str, str]], bytes] | None = None,
+    sleep: Callable[[float], None] | None = None,
+) -> build.Source:
+    """`published`: yesterday's data, for the food waste rows if the PDF can't be read (None:
+    fail instead). `get`, `post`, `sleep`: instead of the site's (saved)."""
+    return build.Source(
+        PROVIDER,
+        partial(download, get=get, post=post, sleep=sleep, tolerant=published is not None),
+        partial(parse_or_keep, published=published),
+        MUNICIPALITY.min_areas,
+        MUNICIPALITY.min_household_places,
+        {},
+        combine,
+    )
+
+
+SOURCE = source()
+
+
+def saved(folder: Path) -> tuple[Callable[[str], bytes], Callable[[str, dict[str, str]], bytes]]:
+    """get and post that answer with the files saved in `folder` instead of the site: the page
+    (page.html), each year's answer (data-<year>.json; a year without one has no schedules) and
+    any other file by its name."""
+
+    def get(url: str) -> bytes:
+        name = "page.html" if url == PAGE_URL else PurePosixPath(urlsplit(url).path).name
+        return (folder / unquote(name)).read_bytes()
+
+    def post(url: str, form: dict[str, str]) -> bytes:
+        year = int(form["year"])
+        path = folder / f"data-{year}.json"
+        if path.exists():
+            return path.read_bytes()
+        data = {"year": year, "wasteTypes": [], "locations": [], "schedules": []}
+        return json.dumps({"success": True, "data": data}).encode()
+
+    return get, post
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -490,10 +823,37 @@ def main(argv: list[str] | None = None) -> int:
         default=KEEP_DAYS,
         help="drop pickup dates older than this many days",
     )
+    parser.add_argument(
+        "--published",
+        default=PUBLISHED_URL,
+        help="site folder with yesterday's schedule.json, for the food waste rows if the PDF"
+        " can't be read",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="fail if the food waste PDF can't be read instead of keeping its published rows",
+    )
+    parser.add_argument(
+        "--saved",
+        type=Path,
+        help="read the page (page.html), the years' answers (data-<year>.json) and the food"
+        " waste PDF from this folder instead of the site",
+    )
     args = parser.parse_args(argv)
+    published = None if args.strict else cache(build.load_published(args.published))
+    get, post = saved(args.saved) if args.saved else (None, None)
+    sleep = (lambda seconds: None) if args.saved else None
     # The folder of one provider, as raseiniai.py builds its own; a build that fails writes
-    # nothing (the daily job keeps yesterday's folder).
-    return raseiniai.run(args.out, args.keep_days, None, MUNICIPALITY, lambda _: SOURCE)
+    # nothing (the daily job keeps yesterday's folder). Only the food waste rows are kept from
+    # yesterday's data, when the PDF can't be read.
+    return raseiniai.run(
+        args.out,
+        args.keep_days,
+        None,
+        MUNICIPALITY,
+        lambda _: source(published, get, post, sleep),
+    )
 
 
 if __name__ == "__main__":

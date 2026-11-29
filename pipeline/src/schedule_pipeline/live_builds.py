@@ -301,6 +301,7 @@ BUILDS: tuple[Build, ...] = (
         module="schedule_pipeline.kaisiadorys",
         folder="kaisiadoriu-r",
         sources=("kaisiadorys",),
+        args=(STRICT,),  # a food waste PDF that can't be read fails the check
     ),
 )
 

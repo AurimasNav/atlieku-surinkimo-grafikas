@@ -684,8 +684,9 @@ jobs:
             exit 1
           fi
       # Kaišiadorių r., from the schedules page of SĮ „Kaišiadorių paslaugos“ (the JSON its
-      # plugin asks for, this year's and the next; site/kaisiadoriu-r): if today's build fails,
-      # yesterday's files are kept.
+      # plugin asks for, this year's and the next, and the food waste PDF it links;
+      # site/kaisiadoriu-r): a food waste PDF that can't be read keeps yesterday's food waste rows;
+      # if today's build fails, yesterday's files are kept.
       - name: Build the Kaišiadorių r. schedule (Kaišiadorių paslaugos)
         id: kaisiadorys
         continue-on-error: true
