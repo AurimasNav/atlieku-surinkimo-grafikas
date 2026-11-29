@@ -114,7 +114,19 @@ describe('staleSources', () => {
       expect(staleSources(stale, place, own, now)).toEqual([]);
     });
 
-    it('uses the file build time and the known page for schedules saved before the file listed its companies', () => {
+    it('names only Kauno švara for schedules an older version saved, until the address is refreshed', () => {
+      // What phones hold before this version's first refresh: an older version saved #126's
+      // file without its companies, neither on the areas nor as the file's list.
+      const old = { ...data, personals: [{ key: 'e|T||', areas: [], generatedAt: '2026-11-10T04:20:00Z' }] };
+      const unnamed = { kinds: {}, areas: areas.map(({ companies: _, ...area }) => area) } as unknown as Resolved;
+      expect(staleSources(old, place, unnamed, now)).toEqual([
+        { name: 'UAB „Kauno švara“', url: 'https://grafikai.svara.lt/', since: '2026-11-10T04:20:00Z' },
+      ]);
+    });
+
+    it('falls back to the file build time and the known page for a company the saved file does not list', () => {
+      // Not a shape the app saves (it saves the companies with the file's list), but a list
+      // without Ekonovus' entry must still name it.
       const old = { ...data, personals: [{ key: 'e|T||', areas: [], generatedAt: '2026-11-10T04:20:00Z' }] };
       expect(staleSources(old, place, resolved, now)).toEqual([
         { name: 'UAB „Kauno švara“', url: 'https://grafikai.svara.lt/', since: '2026-11-10T04:20:00Z' },
