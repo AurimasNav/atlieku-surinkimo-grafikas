@@ -1,12 +1,14 @@
 // Smoke test for pull requests (.github/workflows/app-android.yml): on a running emulator with
 // the app installed, goes through the app in every language (or the ones given) like
-// capture.mjs, then fails if the app crashed or logged a JavaScript error.
+// capture.mjs, then fails if the app crashed or logged a JavaScript error. Another process's
+// crash (Google Play services on the emulator) is only reported: crashes.mjs tells them apart.
 // Usage: npm run smoke [-- lt en]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { logcat, screenText, screenshot } from './adb.mjs';
-import { capture, setUp, tearDown } from './capture.mjs';
+import { app, capture, setUp, tearDown } from './capture.mjs';
+import { crashes } from './crashes.mjs';
 import { languages, rawShots } from './shared.mjs';
 
 const wanted = process.argv.slice(2);
@@ -32,13 +34,20 @@ try {
 }
 
 const lines = (text) => text.split('\n').filter((l) => l.trim() && !l.startsWith('---------'));
-const crashes = lines(logcat('-d', '-b', 'crash'));
+const { mine, others } = crashes(logcat('-d', '-b', 'crash'), app);
 const jsErrors = lines(logcat('-d', '-s', 'ReactNativeJS:E'));
-if (crashes.length) problems.push(`The app crashed:\n${crashes.slice(0, 40).join('\n')}`);
+const first40 = (found) => found.flatMap((c) => c.lines).slice(0, 40).join('\n');
+if (mine.length) problems.push(`The app crashed:\n${first40(mine)}`);
 if (jsErrors.length) problems.push(`JavaScript errors:\n${jsErrors.slice(0, 40).join('\n')}`);
+if (others.length) {
+  // Not the app's: in the log for whoever reads it, but no failure.
+  const names = [...new Set(others.map((c) => c.process))].join(', ');
+  console.log(`::notice::Another process crashed during the walk-through, not the app: ${names}`);
+  console.log(`Other processes crashed (${names}), not the app:\n${first40(others)}`);
+}
 
 if (problems.length) {
   console.error(problems.join('\n\n'));
   process.exit(1);
 }
-console.log('No crashes or JavaScript errors.');
+console.log(others.length ? 'The app didn\'t crash or log a JavaScript error.' : 'No crashes or JavaScript errors.');

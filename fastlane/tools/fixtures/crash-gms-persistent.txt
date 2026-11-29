@@ -1,0 +1,27 @@
+--------- beginning of crash
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: FATAL EXCEPTION: highpool[14]
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: Process: com.google.android.gms.persistent, PID: 1345
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: bevm: fqlt
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at bewa.get(:com.google.android.gms@252635038@25.26.35 (260800-783060121):34)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at dagger.internal.DoubleCheck.c(:com.google.android.gms@252635038@25.26.35 (260800-783060121):10)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at dagger.internal.DoubleCheck.get(:com.google.android.gms@252635038@25.26.35 (260800-783060121):7)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at bevc.f(:com.google.android.gms@252635038@25.26.35 (260800-783060121):18)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at fsey.a(:com.google.android.gms@252635038@25.26.35 (260800-783060121):3)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at fsfi.i(:com.google.android.gms@252635038@25.26.35 (260800-783060121):20)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at fsfb.j(:com.google.android.gms@252635038@25.26.35 (260800-783060121):3)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at fsey.c(:com.google.android.gms@252635038@25.26.35 (260800-783060121):31)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at fsfi.c(:com.google.android.gms@252635038@25.26.35 (260800-783060121):8)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at fsfe.run(:com.google.android.gms@252635038@25.26.35 (260800-783060121):11)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at azpj.c(:com.google.android.gms@252635038@25.26.35 (260800-783060121):50)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at azpj.run(:com.google.android.gms@252635038@25.26.35 (260800-783060121):89)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1156)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:651)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at azva.run(:com.google.android.gms@252635038@25.26.35 (260800-783060121):8)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at java.lang.Thread.run(Thread.java:1119)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	Suppressed: fyap: 
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 		at tk_trace.crisisalerts-CrisisAlertsPersistentChimeraService_onCreate(Unknown Source:0)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: Caused by: fqlt
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at fqlr.a(:com.google.android.gms@252635038@25.26.35 (260800-783060121):66)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at fqlr.b(:com.google.android.gms@252635038@25.26.35 (260800-783060121):1)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	at bewa.get(:com.google.android.gms@252635038@25.26.35 (260800-783060121):23)
+11-28 23:37:56.655  1345  3629 E AndroidRuntime: 	... 15 more
