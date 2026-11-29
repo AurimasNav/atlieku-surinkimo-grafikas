@@ -74,10 +74,13 @@ many not understood), the step fails and yesterday's `kauno-r/` is kept for all 
 `kauno-ekonovus` is the glass and packaging of the same addresses, which UAB „Ekonovus“ empties:
 the same step reads them from Ekonovus' Power BI report (`schedule_pipeline.ekonovus`) and adds
 them to the addresses of Kauno švara's file (its own rows, `provider: "ekonovus"`, after Kauno
-švara's). Its `places` are the addresses that got one of its schedules, its `areas` its
+švara's). Its addresses that file hasn't are added with its schedules only, if the Address
+Register snapshot has the house number (or its building) on that street. Its `places` are the
+addresses that got one of its schedules (those added too), its `areas` its
 schedules, and its last date is Ekonovus' own dates cut at 180 days ahead, as Kauno švara's are
 calculated (so always about six months away). If the report can't be read, the step keeps
-Ekonovus' part of yesterday's `kauno-r/` (its `providers[].generatedAt` stays old, so
+Ekonovus' part of yesterday's `kauno-r/` (with the addresses only it had; its
+`providers[].generatedAt` stays old, so
 `ScheduleDataStale` fires for `kauno-ekonovus` only) and still publishes Kauno švara's new data;
 with no published part to keep, the folder is published without it
 (`ScheduleDataSourceMissing`); if yesterday's files can't be downloaded either, the step fails
