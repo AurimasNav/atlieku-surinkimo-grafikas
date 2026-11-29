@@ -372,15 +372,21 @@ page: the page's script asks the site for a year's data (`admin-ajax.php`, with 
 page), every location (a village, a street of Kaišiadorys, a garden community) with its dates
 of mixed waste, packaging, glass and green waste. This year and the next are read, one request
 every 10 seconds (the site's crawl delay): next year's schedules are read the day the site has
-them. There is no food waste in the data, though the company collects it in seven towns since
-23 November 2026. A location the Address Register doesn't have in its eldership is a build
+them. Food waste isn't in that data: the company collects it (from November 2026, in one bin
+with green waste) in Kaišiadorys, Žiežmariai, Rumšiškės, Gudiena, Pravieniškės, Aviliai and
+Stasiūnai, and its dates are in a PDF the page links („… maisto (virtuvės) ir žaliųjų atliekų iš
+individualių konteinerių surinkimo grafikas 2026/2027 m.“, found by the link's text), read with
+the rest. A PDF the page doesn't link, or that can't be downloaded or read, keeps yesterday's
+food waste rows with a build warning (`ScheduleDataNewWarnings`); the live check of a pull
+request fails instead. A location the Address Register doesn't have in its eldership is a build
 warning (`ScheduleDataNewWarnings`), as are typos it matched; too few schedules of a kind (under
 200 of mixed waste, packaging or glass), an answer that isn't the year's data, or no schedules
 for either year fail the build, and yesterday's `kaisiadoriu-r/` is kept (`ScheduleDataStale`).
 The schedules are a year at a time: in November 2026 they ended on 31 December (mixed waste;
-packaging 23 December, glass 17 December, green waste 24 December), and their last dates are in
-`metrics.txt` (`siuksliaveze_data_last_date_timestamp_seconds`), and `ScheduleDataRunsOut` fires
-for `kaisiadorys` mixed waste from 24 December if 2027's isn't read by then. Installed apps find
+packaging 23 December, glass 17 December, green waste 24 December; the food waste PDF runs to 18
+February 2027), and their last dates are in `metrics.txt`
+(`siuksliaveze_data_last_date_timestamp_seconds`), and `ScheduleDataRunsOut` fires for
+`kaisiadorys` mixed waste from 24 December if 2027's isn't read by then. Installed apps find
 `kaisiadoriu-r/` through `regions.json` (below); app versions that knew only `kauno-r/` lost
 Kaišiadorių r. on 24 November 2026 with Kauno švara's file.
 

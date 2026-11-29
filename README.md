@@ -15,14 +15,15 @@ municipalities. By publisher:
   [its schedules page](https://www.ekonovus.lt/aptarnavimo-grafikai/) and added to the addresses
   of Kauno švara's file (about 94% of them). For an address the report doesn't cover, the app
   links that page, and you can set your own glass and packaging schedule.
-- **Kaišiadorys district**: mixed waste, packaging and glass, and green waste in some places, from
-  the schedules page of the municipal company that collects the waste,
+- **Kaišiadorys district**: mixed waste, packaging and glass, green waste in some places, and food
+  waste where it is collected separately (Kaišiadorys, Žiežmariai, Rumšiškės, Gudiena,
+  Pravieniškės, Aviliai and Stasiūnai, since November 2026), from the schedules page of the
+  municipal company that collects the waste,
   [SĮ "Kaišiadorių paslaugos"](https://www.kaisiadoriupaslaugos.lt/kaisiadoriu-atlieku-isvezimo-grafikai/),
   which took over from UAB "Švara ID" on 16 November 2026. Glass and packaging are collected by
-  UAB "Ekonovus", and the page has their schedules too. Food waste, collected separately in some
-  towns and villages since November 2026, is only in a PDF on that page, not in the app. Before
-  that the district came from Kauno švara's file; the app moves addresses saved from it to their
-  village, or street of Kaišiadorys.
+  UAB "Ekonovus", and the page has their schedules too. Food waste is read from a PDF on that
+  page, the rest from the data the page shows. Before that the district came from Kauno švara's
+  file; the app moves addresses saved from it to their village, or street of Kaišiadorys.
 - **Mažeikiai, Telšiai and Plungė districts and Rietavas municipality**: mixed waste, packaging
   and glass, and food waste in Mažeikiai, Plungė and a few villages, from the spreadsheets of
   the regional waste centre,

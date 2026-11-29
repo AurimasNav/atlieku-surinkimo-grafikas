@@ -50,7 +50,7 @@ svencionys.lt (pdf)                       Švenčionių r.: site/svencioniu-r/ (
                                           pipeline/data when the site refuses the runners)
 zarasai.lt (pdf; mixed waste a scan,      Zarasų r.: site/zarasu-r/ (from a copy in
   transcribed in pipeline/data)           pipeline/data when the site refuses the runners)
-kaisiadoriupaslaugos.lt (json)            Kaišiadorių r.: site/kaisiadoriu-r/ (until
+kaisiadoriupaslaugos.lt (json + pdf)      Kaišiadorių r.: site/kaisiadoriu-r/ (until
                                           November 2026 from Kauno švara's file, with
                                           Kauno r.)
    │  daily GitHub Action (.github/workflows/schedule-data.yml)

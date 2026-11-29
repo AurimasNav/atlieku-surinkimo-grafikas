@@ -268,7 +268,11 @@ the same day.
 LF) and `data-2026.json`, the site's answer to the page's request for the 2026 data
 (`action=tobalt_waste_get_data&nonce=...&year=2026` to `/wp-admin/admin-ajax.php`), downloaded
 on 2026-11-27 (the 2027 answer had no schedules), with the Address Register extract for
-Kaišiadorių r. of 2026-11-21 (`pipeline/data/registry-kaisiadoriu-r.json`).
+Kaišiadorių r. of 2026-11-21 (`pipeline/data/registry-kaisiadoriu-r.json`), and
+`MVZ-2026-m.-2027-m.-grafikas-2.pdf`, the food waste schedule the page links as „Kaišiadorių
+rajono maisto (virtuvės) ir žaliųjų atliekų iš individualių konteinerių surinkimo grafikas
+2026/2027 m.“ (<https://www.kaisiadoriupaslaugos.lt/wp-content/uploads/2026/11/MVZ-2026-m.-2027-m.-grafikas-2.pdf>,
+made on 2026-11-24, downloaded on 2026-11-29).
 
 `ekonovus/` has the schedules page of UAB „Ekonovus“ (<https://www.ekonovus.lt/aptarnavimo-grafikai/>)
 cut down to its Power BI iframe, and `answer-2026-11-28.json`, the answers of the report's query
