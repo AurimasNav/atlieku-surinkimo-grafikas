@@ -770,8 +770,11 @@ groups:
       # ScheduleDataStale fires.
       # Kaišiadorių r.: SĮ Kaišiadorių paslaugos publishes a year at a time. Mixed waste runs
       # all year (the 2026 data has dates in every month) and ends on 31 December 2026, so this
-      # fires from 24 December until next year's mixed waste is read. Not packaging and glass
-      # (2026: April to December) nor green waste (December only): their gap over winter is normal.
+      # fires from 24 December until next year's mixed waste is read. Food waste is collected all
+      # year too, from the operator's PDF a few months at a time (to 18 February 2027), so it is
+      # watched the same way: this fires from 11 February 2027 until the next PDF is read. Not
+      # packaging and glass (2026: April to December) nor green waste (December only): their gap
+      # over winter is normal.
       # [45m] keeps it firing through two failed fetches in a row.
       - alert: ScheduleDataRunsOut
         expr: |-
