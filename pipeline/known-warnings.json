@@ -191,7 +191,7 @@
   ],
   "kauno-ekonovus": [
     "# containers of other waste left out: no packaging or glass in their inventory number, and no shared glass, plastic or paper schedule",
-    "# of # Ekonovus addresses aren't in Kauno švara's file, so they get no schedule: # in towns, # on streets and # at house numbers it doesn't have"
+    "# of # Ekonovus addresses are neither in Kauno švara's file nor added from the Address Register, so they get no schedule: # without a house number, # not in the Address Register, # flats with other schedules than the rest of their building"
   ],
   "kazluruda": [],
   "kedainiai": [
