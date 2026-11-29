@@ -46,6 +46,14 @@ def built():
     return files, waits, data, warnings + more
 
 
+class _Today(date):
+    """date.today() of the folder tests: the fixtures' day, not the calendar's."""
+
+    @classmethod
+    def today(cls):
+        return TODAY
+
+
 def place(data, name, kind=None, district=None):
     return next(
         loc
@@ -406,6 +414,7 @@ def test_the_folder(tmp_path, monkeypatch):
     def blocked(*args):
         raise OSError("HTTP Error 403: Forbidden")
 
+    monkeypatch.setattr(kaisiadorys.raseiniai, "date", _Today)
     monkeypatch.setattr(kaisiadorys, "_get", get)
     monkeypatch.setattr(kaisiadorys, "_post", post)
     monkeypatch.setattr(kaisiadorys, "_wait", lambda seconds: None)
@@ -442,6 +451,7 @@ def test_the_folder_from_saved_files(tmp_path, monkeypatch):
     def blocked(*args):
         raise OSError("HTTP Error 403: Forbidden")
 
+    monkeypatch.setattr(kaisiadorys.raseiniai, "date", _Today)
     monkeypatch.setattr(kaisiadorys, "_get", not_asked)
     monkeypatch.setattr(kaisiadorys, "_post", not_asked)
     monkeypatch.setattr(kaisiadorys, "_wait", not_asked)
