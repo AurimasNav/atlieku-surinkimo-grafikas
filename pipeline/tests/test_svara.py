@@ -1078,6 +1078,78 @@ def test_ekonovus_addresses_the_register_has_are_added(monkeypatch):
     assert ("Narsiečių k.", "Uogų g.", "9-1") in places
 
 
+def test_the_files_houses_on_a_misspelt_street_get_ekonovus_containers(monkeypatch):
+    """A street the file spells so that the register can't read it, one letter off the
+    register's name ("Viesulio g." for Viesulo g., "Andriaus Gustaičo g." for Andriaus
+    Gustaičio g.) or with its type glued on ("Kranto.g"), and a number of several houses
+    ("11,13,15"): the file's house gets Ekonovus' containers, not a second address on the
+    register's spelling. A street the register reads is another street, however close."""
+    from schedule_pipeline.addresses import AddressPoint
+    from schedule_pipeline.registry import Registry, Settlement, Street
+
+    relax(monkeypatch)
+    streets = [
+        (11, "Viesulo", "g."), (12, "Vieversių", "g."), (13, "Kranto", "g."),
+        (14, "Andriaus Gustaičio", "g."), (15, "Lanko", "g."), (16, "Lauko", "g."),
+    ]  # fmt: skip
+    registry = Registry(
+        [Settlement(1, "Kumpiai", "Kumpių", "k.", "Domeikavos", [Street(*s) for s in streets])]
+    )
+    numbers = [(11, "6"), (12, "11"), (13, "22"), (14, "61"), (15, "5"), (16, "5")]
+    points = [AddressPoint(1, s, n, 54.9, 23.9 + s / 1000) for s, n in numbers]
+    town = ("Domeikavos sen.", "Kumpių k.")
+    rows = "\n".join(
+        f"Kauno r. sav.;{town[0]};{town[1]};{s};{h};C-{n};2026-11-20;kas 14 dienų;"
+        "Mišrios komunalinės"
+        for n, (s, h) in enumerate(
+            [
+                ("Viesulio g.", "6"),
+                ("Vieversių g.", "11,13,15"),
+                ("Kranto.g", "22"),
+                ("Andriaus Gustaičo g.", "61"),
+                ("Lauko g.", "5"),
+            ]
+        )
+    ).encode("utf-8")
+    data = ekonovus_data(
+        (*town, "Viesulo g.", "6", "ep-1"),
+        (*town, "Vieversių g.", "11", "ep-1"),
+        (*town, "Kranto g.", "22", "eg-2"),
+        (*town, "A. Gustaičio g.", "61", "ep-1"),
+        (*town, "Lanko g.", "5", "ep-1"),
+    )
+    dataset, files, _ = svara.build(rows, TODAY, {"kauno": registry}, data, points)
+    kumpiu = files["domeikavos"]["towns"]["Kumpių k."]
+
+    def at(street, house):
+        return by_provider(dataset, kumpiu[street][house])
+
+    assert sorted(kumpiu) == [
+        "Andriaus Gustaičo g.",
+        "Kranto.g",
+        "Lanko g.",
+        "Lauko g.",
+        "Viesulio g.",
+        "Vieversių g.",
+    ]
+    assert at("Viesulio g.", "6") == [("ekonovus", "packaging"), ("kauno-svara", "household")]
+    assert at("Vieversių g.", "11,13,15") == [
+        ("ekonovus", "packaging"),
+        ("kauno-svara", "household"),
+    ]
+    assert at("Kranto.g", "22") == [("ekonovus", "glass"), ("kauno-svara", "household")]
+    assert at("Andriaus Gustaičo g.", "61") == [
+        ("ekonovus", "packaging"),
+        ("kauno-svara", "household"),
+    ]
+    # Lauko g. is a street of the register: Lanko g. 5 is another house, added.
+    assert at("Lauko g.", "5") == [("kauno-svara", "household")]
+    assert at("Lanko g.", "5") == [("ekonovus", "packaging")]
+    entry = next(p for p in dataset["providers"] if p["id"] == "ekonovus")
+    assert entry["stats"]["matched"] == 4
+    assert entry["stats"]["added"] == 1
+
+
 def test_without_the_registers_house_numbers_nothing_is_added(monkeypatch):
     dataset, files, _ = build_only_ekonovus(monkeypatch, points=False)
     entry = next(p for p in dataset["providers"] if p["id"] == "ekonovus")

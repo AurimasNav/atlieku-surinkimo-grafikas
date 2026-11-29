@@ -790,6 +790,18 @@ def _in_order(words: list[str], full: list[str]) -> bool:
     return all(any(w == f or (len(w) == 1 and f.startswith(w)) for f in rest) for w in words)
 
 
+def _one_off(a: str, b: str) -> bool:
+    """Whether `a` and `b` differ by at most one letter added, left out or changed."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    i = 0
+    while i < len(a) and a[i] == b[i]:
+        i += 1
+    return a[i + (len(a) == len(b)) :] == b[i + 1 :]
+
+
 def find_street_loosely(settlement: Settlement, street: str) -> int | None:
     """find_street, or else the only street of `settlement` with the last word and the type of
     `street` whose other words `street` has in their order, written out, shortened to initials
@@ -966,11 +978,33 @@ def match_ekonovus(
         # name of a street the file writes in full ("Gustaičio g." for its "Andriaus Gustaičio
         # g.").
         code = find_street_loosely(place, street)
-        return same + [
+        same += [
             s
             for s in streets
             if s not in same and code is not None and loose_code_of(town, s) == code
         ]
+        if code is None:
+            return same
+        # And the only spelling of the file the register can't read that is one letter off
+        # Ekonovus' street or the register's name of it ("Viesulio g." for "Viesulo g.",
+        # "Andriaus Gustaičo g." for "Andriaus Gustaičio g.") or the same name and type
+        # ("Kranto.g" for "Kranto g."): the same street, so its houses get the containers
+        # instead of a second address of the house. Never a bare name that may be either of two
+        # types ("J. Biliūno").
+        base, kind = split_type(fold(street), STREET_TYPES)
+        names = {base} | {fold(r.name) for r in place.streets if r.code == code}
+        near = []
+        for other in streets:
+            if not other or other in same or loose_code_of(town, other) is not None:
+                continue
+            other_base, other_kind = split_type(fold(other), STREET_TYPES)
+            if (
+                other_base not in names
+                and any(_one_off(name, other_base) for name in names)
+                and other_kind in (None, kind)
+            ) or (other_base in names and other_kind == kind is not None):
+                near.append(other)
+        return same + (near if len(near) == 1 else [])
 
     by_address: dict[Address, list[ekonovus.Container]] = defaultdict(list)
     for container in data.containers:
@@ -1053,6 +1087,9 @@ def match_ekonovus(
                     numbers = [_house(house)]
                 elif _building(house) in houses:
                     numbers = [_building(house)]
+                elif "," in house:
+                    # One key for several houses ("11,13,15"): each of them Ekonovus has.
+                    numbers = [n for n in map(_house, house.split(",")) if n in houses]
                 else:
                     numbers = [n for n in houses if _building(n) == _building(house)]
                 for number in numbers:
@@ -1160,7 +1197,24 @@ def _add_ekonovus_only(
             towns, key=lambda t: (bool(place) and _district(t[0]) != fold(place.district), t)
         )
 
-    def listed_elsewhere(home: tuple[str, str], street: str, house: str) -> Address | None:
+    def lacks(other: str, town: str, street: str, house: str, place: Settlement) -> bool:
+        """Whether the register hasn't the house number in the file's town of another
+        eldership: in its settlement, or, for a town the register can't place, in any
+        settlement of that name but Ekonovus' (`place`)."""
+        found = place_of.get((other, town))
+        if found is not None:
+            return not registered(found, street, house)
+        base = split_type(town, TOWN_TYPES)[0]
+        return not any(
+            s.code != place.code
+            and base in (fold(s.name), fold(s.genitive))
+            and registered(s, street, house)
+            for s in settlements
+        )
+
+    def listed_elsewhere(
+        home: tuple[str, str], street: str, house: str, place: Settlement
+    ) -> Address | None:
         """The file's address of the house in a town of the same name in another eldership,
         whose register settlement hasn't the house number: the house the file lists under
         another eldership (Alšėnų sen.'s Armaniškių k. Tiesioji g. 16, which the register has in
@@ -1169,7 +1223,7 @@ def _add_ekonovus_only(
             (other, home[1], s, h)
             for other, towns in index.items()
             if other != home[0] and home[1] in towns
-            if not registered(place_of.get((other, home[1])), street, house)
+            if lacks(other, home[1], street, house, place)
             for s in streets_of((other, home[1]), street)
             for h in towns[home[1]][s]
             if _house(h) == _house(house)
@@ -1212,7 +1266,7 @@ def _add_ekonovus_only(
                 left_out[address] = "register"
                 continue
             home = (name, f"{place.genitive} {place.abbr}")
-        if street and (key := listed_elsewhere(home, street, house)):
+        if street and (key := listed_elsewhere(home, street, house, place)):
             moved[address] = key
             continue
         code = find_street_loosely(place, street) if street else None
