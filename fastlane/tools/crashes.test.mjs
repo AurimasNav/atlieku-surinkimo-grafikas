@@ -54,14 +54,21 @@ test("the app's Java crash fails, next to another process's", () => {
 });
 
 test("the app's native crash fails, its libc line and its tombstone", () => {
+  // libc's line names the pid's full name from its tombstone.
   const { mine, others } = crashes(otherNative + appNative, app);
   assert.deepEqual(
     mine.map((c) => c.process),
-    ['av.siuksliaveze', app],
+    [app, app],
   );
   assert.deepEqual(
     others.map((c) => c.process),
-    ['.gms.persistent', 'com.google.android.gms.persistent'],
+    ['com.google.android.gms.persistent', 'com.google.android.gms.persistent'],
+  );
+  // Without the tombstones, the end of the name.
+  const libc = (log) => log.split('\n')[0];
+  assert.deepEqual(
+    crashes(libc(otherNative) + '\n' + libc(appNative), app).mine.map((c) => c.process),
+    ['av.siuksliaveze'],
   );
 });
 
@@ -105,4 +112,47 @@ test('processOf and isApp', () => {
 test('an empty crash log has no crashes', () => {
   assert.deepEqual(crashes('', app), { mine: [], others: [] });
   assert.deepEqual(crashes('--------- beginning of crash\n', app), { mine: [], others: [] });
+});
+
+test("a crash log not in threadtime format can't hide the app's crash", () => {
+  // CRLF line ends still read; any other format (-v brief here) counts as the app's.
+  const crlf = (otherNative + appJava).replace(/\n/g, '\r\n');
+  assert.deepEqual(
+    crashes(crlf, app).mine.map((c) => c.process),
+    [app],
+  );
+  const brief = (otherNative + appJava).replace(
+    /^\S+ \S+\s+(\d+)\s+\d+ ([VDIWEFA]) (.*?)\s*: /gm,
+    (_, pid, level, tag) => `${level}/${tag}(${pid}): `,
+  );
+  assert.equal(crashes(brief, app).others.length, 0);
+  assert.ok(crashes(brief, app).mine.length > 0);
+});
+
+test('a placeholder name is no name', () => {
+  const unknown = otherNative.replace('(.gms.persistent)', '(<unknown>)').split('\n')[0];
+  assert.equal(crashes(unknown, app).mine.length, 1);
+  assert.equal(isApp({ name: 're-initialized>', full: false }, app), true);
+  assert.equal(isApp({ name: '<unknown>', full: true }, app), true);
+});
+
+test("libc's shortened name takes the full one from the tombstone of its pid", () => {
+  // Another process's sub-process: "ndroid.gms:snet" alone may be the app's; its tombstone says it isn't.
+  const snet = otherNative
+    .replace('(.gms.persistent)', '(ndroid.gms:snet)')
+    .replace('com.google.android.gms.persistent', 'com.google.android.gms:snet');
+  assert.deepEqual(crashes(snet.split('\n')[0], app).mine.length, 1);
+  assert.deepEqual(
+    crashes(snet, app).others.map((c) => c.process),
+    ['com.google.android.gms:snet', 'com.google.android.gms:snet'],
+  );
+  assert.equal(crashes(snet, app).mine.length, 0);
+  // The app's own sub-process with a long name: the tombstone gives it away.
+  const sub = appNative
+    .replace('(av.siuksliaveze)', '(ze:a-long-name)')
+    .replace(`>>> ${app} <<<`, `>>> ${app}:a-long-name <<<`);
+  assert.deepEqual(
+    crashes(sub, app).mine.map((c) => c.process),
+    [`${app}:a-long-name`, `${app}:a-long-name`],
+  );
 });

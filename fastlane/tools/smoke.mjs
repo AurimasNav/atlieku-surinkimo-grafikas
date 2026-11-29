@@ -34,7 +34,7 @@ try {
 }
 
 const lines = (text) => text.split('\n').filter((l) => l.trim() && !l.startsWith('---------'));
-const { mine, others } = crashes(logcat('-d', '-b', 'crash'), app);
+const { mine, others } = crashes(logcat('-d', '-v', 'threadtime', '-b', 'crash'), app);
 const jsErrors = lines(logcat('-d', '-s', 'ReactNativeJS:E'));
 const first40 = (found) => found.flatMap((c) => c.lines).slice(0, 40).join('\n');
 if (mine.length) problems.push(`The app crashed:\n${first40(mine)}`);
