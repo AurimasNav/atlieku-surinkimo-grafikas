@@ -17,7 +17,7 @@ import { canExportCalendar, exportCalendar } from '@/lib/export-calendar';
 import { toIsoDate } from '@/lib/dates';
 import { openIssue } from '@/lib/feedback';
 import { formatTime } from '@/lib/format';
-import { scheduleTestReminder, TEST_REMINDER_DELAY_MINUTES } from '@/lib/notifications';
+import { scheduleTestReminder, TEST_REMINDER_WITHIN_MINUTES, type TestReminderResult } from '@/lib/notifications';
 import { ekonovusLinkKinds, placeLabel, resolvePlace, sourcePages, visibleKinds } from '@/lib/resolve';
 import { useSchedule } from '@/store/schedule';
 import { useSettings } from '@/store/settings';
@@ -245,35 +245,40 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function TestReminder() {
   const { t } = useTranslation();
   const theme = useTheme();
-  /** When the test arrives; `null` when notifications are off, `undefined` before the first try. */
-  const [arrives, setArrives] = useState<Date | null>();
+  const [result, setResult] = useState<TestReminderResult | { status: 'failed' }>();
 
   const send = () => {
     scheduleTestReminder()
-      .then(setArrives)
-      .catch(() => setArrives(null));
+      .then(setResult)
+      .catch(() => setResult({ status: 'failed' }));
   };
+
+  const message =
+    result?.status === 'scheduled'
+      ? t('settings.testReminderSent', { time: formatTime(result.by.getHours(), result.by.getMinutes()) })
+      : result?.status === 'off'
+        ? t('settings.testReminderOff')
+        : result?.status === 'failed'
+          ? t('settings.testReminderFailed')
+          : undefined;
 
   return (
     <>
       <ListRow
         icon={<Ionicons name="notifications" size={22} color={theme.primary} />}
         title={t('settings.testReminder')}
-        subtitle={arrives === undefined ? t('settings.testReminderHint', { minutes: TEST_REMINDER_DELAY_MINUTES }) : undefined}
+        subtitle={result ? undefined : t('settings.testReminderHint', { minutes: TEST_REMINDER_WITHIN_MINUTES })}
         onPress={send}
       />
-      {arrives && (
-        <AppText variant="caption" muted>
-          {t('settings.testReminderSent', { time: formatTime(arrives.getHours(), arrives.getMinutes()) })}
+      {message && (
+        // Read out by TalkBack when it appears after the press.
+        <AppText variant="caption" muted accessibilityLiveRegion="polite">
+          {message}
         </AppText>
       )}
-      {arrives === null && (
-        <>
-          <AppText variant="caption" muted>
-            {t('settings.testReminderOff')}
-          </AppText>
-          <Button variant="secondary" title={t('common.openSettings')} onPress={() => Linking.openSettings()} />
-        </>
+      {/* The app's notification, autostart and battery settings are all on its app info page. */}
+      {(result?.status === 'scheduled' || result?.status === 'off') && (
+        <Button variant="secondary" title={t('common.openSettings')} onPress={() => Linking.openSettings()} />
       )}
     </>
   );

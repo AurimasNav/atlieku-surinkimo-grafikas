@@ -177,9 +177,10 @@
     "allPlaces_many": "Wszystkie moje miejsca ({{count}})",
     "allPlaces_one": "Wszystkie moje miejsca ({{count}})",
     "testReminder": "Wyślij przypomnienie testowe",
-    "testReminderHint": "Przyjdzie za {{minutes}} min. Zamknij aplikację i zablokuj telefon, aby sprawdzić, czy przypomnienia docierają.",
-    "testReminderSent": "Przypomnienie testowe przyjdzie o {{time}}. Teraz zamknij aplikację (usuń ją z ostatnich aplikacji) i zablokuj telefon. Jeśli nie przyjdzie, telefon wstrzymuje przypomnienia aplikacji: zezwól jej na autostart i wyłącz dla niej oszczędzanie baterii.",
-    "testReminderOff": "Powiadomienia tej aplikacji są wyłączone, więc żadne przypomnienie nie przyjdzie. Włącz je w ustawieniach telefonu."
+    "testReminderHint": "Przyjdzie w ciągu {{minutes}} min. Zamknij aplikację i zablokuj telefon, aby sprawdzić, czy przypomnienia docierają.",
+    "testReminderSent": "Przypomnienie testowe przyjdzie do {{time}}. Teraz zamknij aplikację (usuń ją z ostatnich aplikacji) i zablokuj telefon. Jeśli do tego czasu nie przyjdzie, telefon wstrzymuje przypomnienia aplikacji: zezwól jej na autostart i wyłącz dla niej oszczędzanie baterii.",
+    "testReminderOff": "Powiadomienia lub przypomnienia o odbiorze są wyłączone dla tej aplikacji, więc nie otrzymasz przypomnień. Włącz je w ustawieniach telefonu.",
+    "testReminderFailed": "Nie udało się zaplanować przypomnienia testowego. Spróbuj ponownie."
   },
   "notifications": {
     "channelName": "Przypomnienia o odbiorze",
@@ -194,7 +195,7 @@
     "changedTitle": "Zmieniły się terminy odbioru",
     "bodyAtPlace": "{{place}}: wystaw pojemniki do 7:00.",
     "testTitle": "Przypomnienie testowe",
-    "testBody": "Przypomnienia na tym telefonie działają."
+    "testBody": "Przypomnienie testowe dotarło."
   },
   "errors": {
     "loadFailed": "Nie udało się wczytać harmonogramu. Sprawdź połączenie z internetem.",

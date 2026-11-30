@@ -26,6 +26,13 @@ export const ACTION = { done: 'done', snooze: 'snooze' } as const;
 export const TEST_REMINDER_ID = 'test-reminder';
 /** Long enough to close the app and lock the phone, so it arrives the way a real reminder would. */
 export const TEST_REMINDER_DELAY_MINUTES = 2;
+/**
+ * Without the exact alarm permission Android may deliver it up to 75% of the delay late
+ * (`setAndAllowWhileIdle`), so the user is told the latest time, rounded up to the minute.
+ */
+export const TEST_REMINDER_WITHIN_MINUTES = Math.ceil(TEST_REMINDER_DELAY_MINUTES * 1.75);
+
+export type TestReminderResult = { status: 'scheduled'; by: Date } | { status: 'off' };
 
 
 export async function configureNotifications(): Promise<void> {
@@ -144,20 +151,25 @@ async function cancelPlannedReminders(): Promise<void> {
 /**
  * Schedules one test notification a few minutes ahead, the same way as the pickup reminders
  * (same channel, a date trigger), so the user can close the app, lock the phone and see whether
- * reminders get through. Asks for the permission if needed. Returns when it will arrive, or
- * `null` if notifications are off.
+ * reminders get through. Asks for the permission if needed. `off` when notifications or the
+ * reminders' channel are off; `by` is the latest time it should arrive.
  */
-export async function scheduleTestReminder(now = new Date()): Promise<Date | null> {
-  if (!supported || !(await requestNotificationPermission())) return null;
+export async function scheduleTestReminder(now = new Date()): Promise<TestReminderResult> {
+  if (!supported || !(await requestNotificationPermission())) return { status: 'off' };
+  // The permission can be on while the user switched off just the reminders' channel (Android).
+  const channel = await Notifications.getNotificationChannelAsync(CHANNEL_ID);
+  if (channel?.importance === Notifications.AndroidImportance.NONE) return { status: 'off' };
   const t = i18n.getFixedT(resolveLanguage(useSettings.getState().language));
-  const fireAt = new Date(now.getTime() + TEST_REMINDER_DELAY_MINUTES * 60_000);
+  const delay = TEST_REMINDER_DELAY_MINUTES * 60_000;
+  const fireAt = new Date(now.getTime() + delay);
   // The same id replaces a test that is still pending.
   await Notifications.scheduleNotificationAsync({
     identifier: TEST_REMINDER_ID,
     content: { title: t('notifications.testTitle'), body: t('notifications.testBody'), data: { type: 'test' } },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: fireAt, channelId: CHANNEL_ID },
   });
-  return fireAt;
+  const latest = fireAt.getTime() + delay * 0.75;
+  return { status: 'scheduled', by: new Date(Math.ceil(latest / 60_000) * 60_000) };
 }
 
 /** Tells the user right away that a refresh moved, cancelled or added pickups of theirs. */

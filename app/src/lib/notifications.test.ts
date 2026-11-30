@@ -1,15 +1,18 @@
 import * as Notifications from 'expo-notifications';
 
 import i18n from '@/i18n';
+import type { ScheduleData } from '@/lib/schedule';
 import { scheduleTestReminder, syncReminders, TEST_REMINDER_ID } from '@/lib/notifications';
+import { useSchedule } from '@/store/schedule';
 import { useSettings } from '@/store/settings';
 
 jest.mock('expo-notifications', () => ({
   SchedulableTriggerInputTypes: { DATE: 'date' },
-  AndroidImportance: { HIGH: 4 },
+  AndroidImportance: { NONE: 0, HIGH: 4 },
   IosAuthorizationStatus: { PROVISIONAL: 3 },
   getPermissionsAsync: jest.fn(async () => ({ granted: true })),
   requestPermissionsAsync: jest.fn(async () => ({ granted: true })),
+  getNotificationChannelAsync: jest.fn(async () => ({ id: 'pickup-reminders', importance: 4 })),
   getAllScheduledNotificationsAsync: jest.fn(async () => []),
   cancelScheduledNotificationAsync: jest.fn(async () => undefined),
   cancelAllScheduledNotificationsAsync: jest.fn(async () => undefined),
@@ -34,29 +37,69 @@ beforeEach(() => {
 
 describe('scheduleTestReminder', () => {
   it('schedules one notification two minutes ahead, on the reminders channel', async () => {
-    const now = new Date('2026-11-30T09:00:00');
-    const arrives = await scheduleTestReminder(now);
+    const result = await scheduleTestReminder(new Date('2026-11-30T09:00:00'));
 
-    expect(arrives).toEqual(new Date('2026-11-30T09:02:00'));
+    // 9:02 plus Android's window for an inexact alarm (75% of the 2 minutes): 9:03:30, so 9:04.
+    expect(result).toEqual({ status: 'scheduled', by: new Date('2026-11-30T09:04:00') });
     expect(mocked.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
     expect(mocked.scheduleNotificationAsync).toHaveBeenCalledWith({
       identifier: TEST_REMINDER_ID,
-      content: { title: 'Test reminder', body: 'Reminders work on this phone.', data: { type: 'test' } },
+      content: { title: 'Test reminder', body: 'The test reminder got through.', data: { type: 'test' } },
       trigger: { type: 'date', date: new Date('2026-11-30T09:02:00'), channelId: 'pickup-reminders' },
     });
+  });
+
+  it('rounds the latest arrival up to the next minute', async () => {
+    // Fires at 9:02:50, may come until 9:04:20.
+    const result = await scheduleTestReminder(new Date('2026-11-30T09:00:50'));
+    expect(result).toEqual({ status: 'scheduled', by: new Date('2026-11-30T09:05:00') });
   });
 
   it('asks for the permission and schedules nothing when it is refused', async () => {
     mocked.getPermissionsAsync.mockResolvedValueOnce({ granted: false } as never);
     mocked.requestPermissionsAsync.mockResolvedValueOnce({ granted: false } as never);
 
-    expect(await scheduleTestReminder()).toBeNull();
+    expect(await scheduleTestReminder()).toEqual({ status: 'off' });
     expect(mocked.requestPermissionsAsync).toHaveBeenCalled();
+    expect(mocked.scheduleNotificationAsync).not.toHaveBeenCalled();
+  });
+
+  it('says notifications are off when only the reminders channel is switched off', async () => {
+    mocked.getNotificationChannelAsync.mockResolvedValueOnce({ id: 'pickup-reminders', importance: 0 } as never);
+
+    expect(await scheduleTestReminder()).toEqual({ status: 'off' });
     expect(mocked.scheduleNotificationAsync).not.toHaveBeenCalled();
   });
 });
 
 describe('syncReminders', () => {
+  const kauno = { eldership: 'ringaudu', eldershipName: 'Ringaudų sen.', town: 'Karkiškių k.', street: 'Ganyklų g.', house: '2' };
+  const data: ScheduleData = {
+    schemaVersion: 1,
+    generatedAt: '2026-11-30T04:00:00Z',
+    source: '',
+    coverage: {},
+    areas: [],
+    locations: [],
+    personals: [
+      {
+        key: 'ringaudu|Karkiškių k.|Ganyklų g.|2',
+        generatedAt: '2026-11-30T04:00:00Z',
+        areas: [{ id: 'kauno-household', kind: 'household', name: 'kas 14 dienų', dates: ['2026-12-01', '2026-12-15'], current: true }],
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    useSettings.setState({
+      place: { kauno, choices: {} },
+      placeId: 'home',
+      otherPlaces: [],
+      reminder: { times: [{ daysBefore: 1, hour: 19, minute: 0 }] },
+    });
+    useSchedule.setState({ data });
+  });
+
   it('replaces the planned reminders but keeps a pending test reminder', async () => {
     mocked.getAllScheduledNotificationsAsync.mockResolvedValueOnce([
       { identifier: 'planned-1' },
@@ -64,9 +107,16 @@ describe('syncReminders', () => {
       { identifier: 'planned-2' },
     ] as never);
 
-    await syncReminders(new Date('2026-11-30T09:00:00'));
+    const planned = await syncReminders(new Date('2026-11-30T09:00:00'));
 
     expect(mocked.cancelAllScheduledNotificationsAsync).not.toHaveBeenCalled();
     expect(mocked.cancelScheduledNotificationAsync.mock.calls.map(([id]) => id).sort()).toEqual(['planned-1', 'planned-2']);
+    // The new plan: the evenings before 1 and 15 December (and possibly the final "open the app").
+    const dates = mocked.scheduleNotificationAsync.mock.calls.map(([request]) => (request.trigger as { date: Date }).date);
+    expect(dates).toEqual(expect.arrayContaining([new Date('2026-11-30T19:00:00'), new Date('2026-12-14T19:00:00')]));
+    expect(mocked.scheduleNotificationAsync).toHaveBeenCalledTimes(planned);
+    // Every old reminder is cancelled before the first new one is scheduled.
+    const firstScheduled = Math.min(...mocked.scheduleNotificationAsync.mock.invocationCallOrder);
+    expect(Math.max(...mocked.cancelScheduledNotificationAsync.mock.invocationCallOrder)).toBeLessThan(firstScheduled);
   });
 });
