@@ -175,7 +175,11 @@
     "allPlaces_other": "Wszystkie moje miejsca ({{count}})",
     "allPlaces_few": "Wszystkie moje miejsca ({{count}})",
     "allPlaces_many": "Wszystkie moje miejsca ({{count}})",
-    "allPlaces_one": "Wszystkie moje miejsca ({{count}})"
+    "allPlaces_one": "Wszystkie moje miejsca ({{count}})",
+    "testReminder": "Wyślij przypomnienie testowe",
+    "testReminderHint": "Przyjdzie za {{minutes}} min. Zamknij aplikację i zablokuj telefon, aby sprawdzić, czy przypomnienia docierają.",
+    "testReminderSent": "Przypomnienie testowe przyjdzie o {{time}}. Teraz zamknij aplikację (usuń ją z ostatnich aplikacji) i zablokuj telefon. Jeśli nie przyjdzie, telefon wstrzymuje przypomnienia aplikacji: zezwól jej na autostart i wyłącz dla niej oszczędzanie baterii.",
+    "testReminderOff": "Powiadomienia tej aplikacji są wyłączone, więc żadne przypomnienie nie przyjdzie. Włącz je w ustawieniach telefonu."
   },
   "notifications": {
     "channelName": "Przypomnienia o odbiorze",
@@ -188,7 +192,9 @@
     "snoozeHour": "Za godzinę",
     "snoozeShort": "Za 15 min",
     "changedTitle": "Zmieniły się terminy odbioru",
-    "bodyAtPlace": "{{place}}: wystaw pojemniki do 7:00."
+    "bodyAtPlace": "{{place}}: wystaw pojemniki do 7:00.",
+    "testTitle": "Przypomnienie testowe",
+    "testBody": "Przypomnienia na tym telefonie działają."
   },
   "errors": {
     "loadFailed": "Nie udało się wczytać harmonogramu. Sprawdź połączenie z internetem.",

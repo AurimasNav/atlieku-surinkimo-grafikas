@@ -22,6 +22,11 @@ const supported = Platform.OS !== 'web';
 const CATEGORY = { evening: 'pickup_evening', morning: 'pickup_morning' } as const;
 export const ACTION = { done: 'done', snooze: 'snooze' } as const;
 
+/** The test reminder from Settings has its own id, so re-planning the reminders keeps it. */
+export const TEST_REMINDER_ID = 'test-reminder';
+/** Long enough to close the app and lock the phone, so it arrives the way a real reminder would. */
+export const TEST_REMINDER_DELAY_MINUTES = 2;
+
 
 export async function configureNotifications(): Promise<void> {
   if (!supported) return;
@@ -85,7 +90,7 @@ export async function syncReminders(now = new Date()): Promise<number> {
   const names = new Map(places.map((saved) => [saved.id, placeName(saved, data, now) ?? t('custom.title')]));
   const plan = planReminders(sources, reminder, now, { done, snoozed });
 
-  await Notifications.cancelAllScheduledNotificationsAsync();
+  await cancelPlannedReminders();
   if (!(await hasNotificationPermission())) return 0;
   await registerCategories(t).catch(() => {});
 
@@ -121,6 +126,38 @@ export async function syncReminders(now = new Date()): Promise<number> {
     });
   }
   return plan.length;
+}
+
+/**
+ * Cancels every scheduled reminder except a pending test reminder. The app re-plans its reminders
+ * each time it opens, so the test must survive the user closing and reopening the app.
+ */
+async function cancelPlannedReminders(): Promise<void> {
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+  await Promise.all(
+    scheduled
+      .filter((request) => request.identifier !== TEST_REMINDER_ID)
+      .map((request) => Notifications.cancelScheduledNotificationAsync(request.identifier)),
+  );
+}
+
+/**
+ * Schedules one test notification a few minutes ahead, the same way as the pickup reminders
+ * (same channel, a date trigger), so the user can close the app, lock the phone and see whether
+ * reminders get through. Asks for the permission if needed. Returns when it will arrive, or
+ * `null` if notifications are off.
+ */
+export async function scheduleTestReminder(now = new Date()): Promise<Date | null> {
+  if (!supported || !(await requestNotificationPermission())) return null;
+  const t = i18n.getFixedT(resolveLanguage(useSettings.getState().language));
+  const fireAt = new Date(now.getTime() + TEST_REMINDER_DELAY_MINUTES * 60_000);
+  // The same id replaces a test that is still pending.
+  await Notifications.scheduleNotificationAsync({
+    identifier: TEST_REMINDER_ID,
+    content: { title: t('notifications.testTitle'), body: t('notifications.testBody'), data: { type: 'test' } },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: fireAt, channelId: CHANNEL_ID },
+  });
+  return fireAt;
 }
 
 /** Tells the user right away that a refresh moved, cancelled or added pickups of theirs. */

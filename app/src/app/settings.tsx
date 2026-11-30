@@ -3,8 +3,9 @@ import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import type { ReactNode } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EkonovusLink } from '@/components/ekonovus-link';
@@ -15,6 +16,8 @@ import { COMPANIES, PRIVACY_URL, REPOSITORY_URL } from '@/lib/config';
 import { canExportCalendar, exportCalendar } from '@/lib/export-calendar';
 import { toIsoDate } from '@/lib/dates';
 import { openIssue } from '@/lib/feedback';
+import { formatTime } from '@/lib/format';
+import { scheduleTestReminder, TEST_REMINDER_DELAY_MINUTES } from '@/lib/notifications';
 import { ekonovusLinkKinds, placeLabel, resolvePlace, sourcePages, visibleKinds } from '@/lib/resolve';
 import { useSchedule } from '@/store/schedule';
 import { useSettings } from '@/store/settings';
@@ -101,6 +104,7 @@ export default function Settings() {
           <AppText variant="caption" muted>
             {t('settings.perKindHint')}
           </AppText>
+          <TestReminder />
         </Section>
 
         {canExportCalendar && (
@@ -230,6 +234,48 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       </AppText>
       {children}
     </View>
+  );
+}
+
+/**
+ * Sends one notification a few minutes ahead, scheduled like the real reminders, so the user can
+ * close the app and lock the phone to see whether its battery or autostart settings let reminders
+ * through.
+ */
+function TestReminder() {
+  const { t } = useTranslation();
+  const theme = useTheme();
+  /** When the test arrives; `null` when notifications are off, `undefined` before the first try. */
+  const [arrives, setArrives] = useState<Date | null>();
+
+  const send = () => {
+    scheduleTestReminder()
+      .then(setArrives)
+      .catch(() => setArrives(null));
+  };
+
+  return (
+    <>
+      <ListRow
+        icon={<Ionicons name="notifications" size={22} color={theme.primary} />}
+        title={t('settings.testReminder')}
+        subtitle={arrives === undefined ? t('settings.testReminderHint', { minutes: TEST_REMINDER_DELAY_MINUTES }) : undefined}
+        onPress={send}
+      />
+      {arrives && (
+        <AppText variant="caption" muted>
+          {t('settings.testReminderSent', { time: formatTime(arrives.getHours(), arrives.getMinutes()) })}
+        </AppText>
+      )}
+      {arrives === null && (
+        <>
+          <AppText variant="caption" muted>
+            {t('settings.testReminderOff')}
+          </AppText>
+          <Button variant="secondary" title={t('common.openSettings')} onPress={() => Linking.openSettings()} />
+        </>
+      )}
+    </>
   );
 }
 
