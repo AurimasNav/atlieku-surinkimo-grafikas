@@ -263,14 +263,32 @@ def test_a_year_cell_written_metai():
     # "2026 m.", "2027 metai" and "2028 m.", and a month can have two dates ("8; 29").
     areas = parsed("birstono-pa-2026-2028.pdf", municipality="Birštono sav.")
     dates = {a.kind: sorted(d.isoformat() for d in a.dates) for a in areas}
-    assert dates["packaging"][:5] == [
+    assert dates["packaging"] == [
         "2026-12-08",
         "2026-12-29",
         "2027-01-12",
         "2027-02-02",
         "2027-02-23",
+        "2027-03-16",
+        "2027-03-30",
+        "2027-04-20",
+        "2027-05-11",
+        "2027-06-01",
+        "2027-06-15",
+        "2027-07-06",
+        "2027-07-27",
+        "2027-08-17",
+        "2027-09-07",
+        "2027-09-28",
+        "2027-10-19",
+        "2027-11-16",
+        "2027-12-14",
+        "2027-12-28",
+        "2028-01-11",
+        "2028-02-01",
+        "2028-02-22",
+        "2028-03-14",
     ]
-    assert (len(dates["packaging"]), dates["packaging"][-1]) == (24, "2028-03-14")
     assert dates["glass"] == [
         "2026-12-10",
         "2027-02-04",

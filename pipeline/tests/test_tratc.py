@@ -750,8 +750,8 @@ TELSIAI_2027 = "2027-misriu_KP_SP_26-grafikas-Telsiai.xlsx"
 
 
 def test_telsiai_2027_continues_the_routes_of_the_same_places(parts):
-    # Linked on 30 Nov 2026. The gardens' route ends with a stray slash ("..., Siraičiai)/");
-    # read as it was in 2026, it continues into 2027.
+    # Linked on 30 Nov 2026. Most routes end with a slash; with it, the gardens' route
+    # ("..., Siraičiai)/") reads differently. Read as in 2026, it continues into 2027.
     files, *_ = parts["telsiai"]
     url = f"https://tratc.lt/wp-content/uploads/2026/11/{TELSIAI_2027}"
     files = [*files, (SourceFile("household", url, TELSIAI_2027), fixture(f"tratc/{TELSIAI_2027}"))]
