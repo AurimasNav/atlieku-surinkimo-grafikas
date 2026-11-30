@@ -175,7 +175,12 @@
     "allPlaces_other": "Visos mano vietovės ({{count}})",
     "allPlaces_few": "Visos mano vietovės ({{count}})",
     "allPlaces_many": "Visos mano vietovės ({{count}})",
-    "allPlaces_one": "Visos mano vietovės ({{count}})"
+    "allPlaces_one": "Visos mano vietovės ({{count}})",
+    "testReminder": "Siųsti bandomąjį priminimą",
+    "testReminderHint": "Priminimą gausite per {{minutes}} min. Uždarykite programėlę ir užrakinkite telefoną – pamatysite, ar priminimai jus pasiekia.",
+    "testReminderSent": "Bandomąjį priminimą gausite iki {{time}}. Dabar uždarykite programėlę (nubraukite ją iš paskutinių programų sąrašo) ir užrakinkite telefoną. Jei iki tol jo negausite, telefonas stabdo programėlės priminimus: leiskite jai pasileisti savaime (automatinis paleidimas) ir išjunkite jai akumuliatoriaus taupymą.",
+    "testReminderOff": "Šios programėlės pranešimai arba išvežimo priminimai išjungti, todėl priminimų negausite. Įjunkite juos telefono nustatymuose.",
+    "testReminderFailed": "Nepavyko suplanuoti bandomojo priminimo. Bandykite dar kartą."
   },
   "notifications": {
     "channelName": "Išvežimo priminimai",
@@ -188,7 +193,9 @@
     "snoozeHour": "Po valandos",
     "snoozeShort": "Po 15 min.",
     "changedTitle": "Pasikeitė išvežimo datos",
-    "bodyAtPlace": "{{place}}: konteinerius išstumkite iki 7:00."
+    "bodyAtPlace": "{{place}}: konteinerius išstumkite iki 7:00.",
+    "testTitle": "Bandomasis priminimas",
+    "testBody": "Bandomasis priminimas jus pasiekė."
   },
   "errors": {
     "loadFailed": "Nepavyko įkelti grafiko. Patikrinkite interneto ryšį.",

@@ -169,7 +169,12 @@
     "exportCalendar": "Add to my calendar app",
     "exportHint": "Saves the pickup dates known now as a calendar file (.ics), with your reminders as alarms. Your calendar won't follow later changes, so add it again when a new schedule is published.",
     "allPlaces_one": "All my places ({{count}})",
-    "allPlaces_other": "All my places ({{count}})"
+    "allPlaces_other": "All my places ({{count}})",
+    "testReminder": "Send a test reminder",
+    "testReminderHint": "It arrives within {{minutes}} min. Close the app and lock the phone to see whether reminders get through.",
+    "testReminderSent": "The test reminder arrives by {{time}}. Close the app now (swipe it away from recent apps) and lock the phone. If it hasn't arrived by then, the phone stops the app's reminders: let the app start by itself (autostart) and turn off battery saving for it.",
+    "testReminderOff": "Notifications or pickup reminders are off for this app, so you won't get reminders. Turn them on in the phone's settings.",
+    "testReminderFailed": "Couldn't schedule the test reminder. Try again."
   },
   "notifications": {
     "channelName": "Pickup reminders",
@@ -182,7 +187,9 @@
     "snoozeHour": "In an hour",
     "snoozeShort": "In 15 min",
     "changedTitle": "Pickup dates changed",
-    "bodyAtPlace": "{{place}}: put your bins out by 7:00."
+    "bodyAtPlace": "{{place}}: put your bins out by 7:00.",
+    "testTitle": "Test reminder",
+    "testBody": "The test reminder got through."
   },
   "errors": {
     "loadFailed": "Couldn't load the schedule. Check your internet connection.",
