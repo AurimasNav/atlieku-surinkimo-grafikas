@@ -556,6 +556,14 @@ _NUMBERED_PART = re.compile(r"(?:^|\s)\d\.\s+(?=[A-ZĄČĘĖĮŠŲŪŽ])")
 # "... Žvejeliškės gatvių individualūs namai.", "Varniai gyventojai": private houses,
 # residents.
 _HOUSES = re.compile(r"(?:\bgatvių\s+)?\bindividualūs\s+namai\b|\bgyventojai\b")
+# Some houses of a street, written after its name: "Luokės 106A", "Užgirių g. 21",
+# "Geležinkelio g. 5; 7; 11" (Telšių r.). Not a range in brackets: "Žarėnų (nuo 1 iki 45)".
+_STREET_HOUSES = re.compile(r"[^()\d]*[^\W\d_]\.?\s+\d+[A-Za-z]?(?:\s*[;,]\s*\d+[A-Za-z]?)*")
+# The part after such a street: more of its houses, and the place it is in ("Šaltinėlio 2,
+# 4 Kveiliai").
+_MORE_HOUSES = re.compile(
+    rf"\d+[A-Za-z]?(?:\s*[;,]\s*\d+[A-Za-z]?)*(?:\s+(?P<place>[{_UPPER}].*))?"
+)
 
 
 class RouteList:
@@ -573,11 +581,24 @@ class RouteList:
     in the town's street list; one after "Sodai :" is the streets named after it ("Ąžuolo Sodų
     1-oji g.", ... of Užgiriai). A name that several elderships have is the one of the
     eldership named in the row or, failing that, of the eldership most of the row's other
-    settlements are in.
+    settlements are in. The provider's `aliases` are its misspellings of the register's names
+    (Telšių r.: "D. Poškaus" for D. Poškos g.).
+
+    Telšių r. 2027 also names the town after some of its streets in a row of villages, and
+    house numbers after a street's name (`precise`):
+
+        Ryškėnų seniūnija: Galkančiai, ..., Išdegos Pušies g., Užgirių g. 21, Telšiai
+        Viešvėnų seniūnija: ..., Mastupio g., Luokės 106A, Telšiai, Šaltinėlio 2, 4 Kveiliai
+
+    The town's name there says whose streets they are, not the whole town (alone, it is). A
+    street with house numbers is one more choice for that street next to the route of the rest
+    of it (Clause.extra), as for the other readers; "4 Kveiliai" after "Šaltinėlio 2" is more
+    houses of that street, of the village Kveiliai.
     """
 
     def __init__(self, index: Index, provider: Provider, variants: dict[int, dict[str, str]]):
         self.index = index
+        self.provider = provider
         self.variants = variants
         self.town = next(
             s
@@ -631,10 +652,13 @@ class RouteList:
         return any(fold(t.name) == key for t in self.town.streets)
 
     def town_streets(self, part: str) -> set[str]:
+        if self.precise:
+            # "Plungės m. Žilvyčių g." (Plungės r. 2027): the town's name before its street.
+            part = re.sub(rf"^{re.escape(self.town.genitive)}\s+m\.\s*(?=[{_UPPER}])", "", part)
         streets = streets_in(part, self.town, loose=True)
         match = re.fullmatch(r"(.+?)\s+(\w+)\.?", part.strip())
         if streets and self.precise:
-            return self.of_its_type(part, streets)
+            return self.of_its_type(part, self.not_inside_longer(part, streets))
         if streets or not match:
             return streets
         # A typo in a street's name ("Geldiškio skg." for "Gediškio skg."), if it has the
@@ -647,13 +671,37 @@ class RouteList:
         ]
         return {street_key(close[0])} if len(close) == 1 else set()
 
+    def not_inside_longer(self, part: str, streets: set[str]) -> set[str]:
+        """Without the streets `part` names only inside the name of a longer one it names:
+        "Lipskio Kalno g." is not also Kalno g."""
+        found = [t for t in self.town.streets if street_key(t) in streets]
+        result = set(streets)
+        for short in found:
+            name = fold(short.name)
+            longer = [
+                other
+                for t in found
+                if (other := fold(t.name)) != name and f" {name} " in f" {other} "
+            ]
+            if not longer:
+                continue
+            rest = f" {fold(part)} "
+            for other in longer:
+                rest = rest.replace(f" {other} ", " ")
+            if street_key(short) not in streets_in(rest, self.town, loose=True):
+                result.discard(street_key(short))
+        return result
+
     def of_its_type(self, part: str, streets: set[str]) -> set[str]:
         """Of the town's streets of one name that `part` names, those of the type it writes:
-        "Ežero skg." isn't Ežero g.; without a type ("Ežero", "K. Mindaugo"), the "g."."""
+        "Ežero skg." isn't Ežero g.; without a type ("Ežero", "K. Mindaugo"), the "g.". A
+        first name and its initial are one name: "P. Genio" is Prano Genio g., not P. Genio
+        skg."""
         same: dict[str, list[Street]] = defaultdict(list)
         for street in self.town.streets:
             if street_key(street) in streets:
-                same[fold(street.name)].append(street)
+                words = fold(street.name).split()
+                same[" ".join([w[0] for w in words[:-1]] + words[-1:])].append(street)
         folded = f" {fold(part)} "
         result: set[str] = set()
         for name, found in same.items():
@@ -706,6 +754,8 @@ class RouteList:
     def clauses(self, area: Area) -> tuple[list[tuple[Settlement, Clause]], bool]:
         self.unknown = []
         text = area.name
+        for written, registered in self.provider.aliases:
+            text = text.replace(written, registered)
         row_district = None
         if match := _ROW_DISTRICT.match(text):
             row_district = self.index.district(match.group(1))
@@ -720,6 +770,12 @@ class RouteList:
             text, gardens = text[: match.start()], text[match.end() :]
 
         town_streets: set[str] = set()
+        # The town's streets each part names, and whether only some houses of them (`precise`):
+        # a part may yet turn out to be a village's ("Šaltinėlio 2, 4 Kveiliai").
+        street_parts: list[tuple[set[str], bool]] = []
+        houses_of: dict[int, set[str]] = defaultdict(set)  # villages' streets, some houses
+        before: tuple[str, set[str]] | None = None  # the part before, if a street with houses
+        town_named: list[int] = []  # where `named` has the town's name alone
         # (settlements of one name, eldership named for them, streets in brackets, whether
         # the name is the one of several numbered villages: "Viešvėnai" for Viešvėnai I and
         # II, of which another row may name one)
@@ -728,6 +784,22 @@ class RouteList:
         parts = [(part, False) for part in split_places(text)]
         parts += [(part, True) for part in split_places(gardens)]
         for part, in_gardens in parts:
+            previous, before = before, None
+            if previous and (more := _MORE_HOUSES.fullmatch(part)):
+                # "Šaltinėlio 2, 4": more houses of that street; "4 Kveiliai": and the village
+                # it is in, if the village has a street of that name.
+                street, keys = previous
+                found = [
+                    (s, own)
+                    for s in self.settlements(more["place"] or "")
+                    if s.code != self.town.code and (own := streets_in(street, s, loose=True))
+                ]
+                if not more["place"] or found:
+                    for settlement, own in found:
+                        keys.clear()  # not the town's
+                        houses_of[settlement.code] |= own
+                    before = previous
+                    continue
             if part.startswith("(") and part.endswith(")"):
                 # "(Austelės g. ir L. Andrijausko 2;2A, Siraičiai)": streets of the place last.
                 inside, _, last = part[1:-1].rpartition(",")
@@ -764,6 +836,8 @@ class RouteList:
                 numbered = len(hits) > 1 and all(
                     re.fullmatch(key + _NUMBERED, fold(s.name)) for s in hits
                 )
+                if self.precise and spec is None and [s.code for s in hits] == [self.town.code]:
+                    town_named.append(len(named))
                 named.append((hits, district, spec, numbered))
                 continue
             if in_gardens:
@@ -776,10 +850,19 @@ class RouteList:
                 continue
             streets = self.town_streets(part)
             if streets:
-                town_streets |= streets
+                some = self.precise and bool(_STREET_HOUSES.fullmatch(part))
+                street_parts.append((streets, some))
+                if some:
+                    before = (part, streets)
             else:
                 self.unknown.append(part)
 
+        if any(keys for keys, _ in street_parts):
+            # "..., Išdegos Pušies g., Užgirių g. 21, Telšiai": the town's name says whose
+            # streets they are; it isn't the whole town.
+            named = [n for i, n in enumerate(named) if i not in town_named]
+        town_streets |= {key for keys, some in street_parts if not some for key in keys}
+        houses = {key for keys, some in street_parts if some for key in keys} - town_streets
         # Where most of the row is: decides between villages of the same name.
         sure = [hits[0].district for hits, *_ in named if len({s.district for s in hits}) == 1]
         common = [district for district, _ in Counter(sure).most_common()]
@@ -813,8 +896,13 @@ class RouteList:
         for code, keys in streets_of.items():
             if keys and code not in whole:
                 clauses.append((by_code[code], Clause(area.id, keys)))
+        for code, keys in houses_of.items():
+            if code not in whole:
+                clauses.append((by_code[code], Clause(area.id, keys, extra=True)))
         if town_streets:
             clauses.append((self.town, Clause(area.id, town_streets)))
+        if houses:
+            clauses.append((self.town, Clause(area.id, houses, extra=True)))
         return clauses, False
 
     def signature(self, area: Area) -> frozenset:

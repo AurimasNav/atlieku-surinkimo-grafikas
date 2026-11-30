@@ -166,6 +166,8 @@ TELSIAI = Municipality(
         ),
         route_town="Telšiai",
         section_town="Telšiai",
+        # The register's D. Poškos g. (Dionizo Poškos), which the files write "D.Poškaus".
+        aliases=(("Poškaus", "Poškos"),),
     ),
     snapshot.TELSIAI_MUNICIPALITY,
     snapshot.TELSIAI_REGISTRY_FILE,
