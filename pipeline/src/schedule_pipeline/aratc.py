@@ -531,7 +531,7 @@ def _header(
     )
     left_borders = [x for x in borders if x < titles[0][0] - 8]
     left = max(left_borders) if left_borders else titles[0][0] - 20
-    # The year cells above the months ("2026 m.").
+    # The year cells above the months ("2026 m.", Birštonas since Dec 2026 also "2027 metai").
     band = sorted(
         (w for w in words if top - 45 <= w["top"] < top and w["x0"] >= left - 5),
         key=lambda w: (round(w["top"]), w["x0"]),
@@ -539,7 +539,9 @@ def _header(
     cells = [
         w
         for w, after in zip(band, [*band[1:], None], strict=False)
-        if re.fullmatch(r"20\d{2}", w["text"]) and after is not None and after["text"] == "m."
+        if re.fullmatch(r"20\d{2}", w["text"])
+        and after is not None
+        and after["text"] in ("m.", "metai")
     ]
     # Not the title's "2026 – 2027 m." (Prienų r.): the cells of the row nearest the months.
     if cells:

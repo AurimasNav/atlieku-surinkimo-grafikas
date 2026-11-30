@@ -529,7 +529,8 @@ def parse_sheet(
     for line_no, (row, cells) in enumerate(
         zip(rows[header + 1 :], texts[header + 1 :], strict=True), start=header + 2
     ):
-        name = cells[name_col]
+        # Telšių r. 2027 ends most routes with a slash ("..., Siraičiai)/").
+        name = cells[name_col].rstrip(" /")
         if re.match(r"(PASTAB|SUDERINTA)", name) or fold(name).startswith("primename"):
             break
         if fold(name).startswith("kolektyvinio"):
