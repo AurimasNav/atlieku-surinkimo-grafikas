@@ -900,17 +900,39 @@ def test_the_town_after_its_streets_and_house_numbers():
         ["Galkančiai: all", "Telšiai: Šaltinėlio g. (some houses)"],
         ["4 Galkančiai"],
     )
+    # A range of houses, and a numbered street with a house number.
+    assert read("Galkančiai, Mastupio g. 5-7, Ramunės Sodų 1-oji g. 3, Telšiai") == (
+        [
+            "Galkančiai: all",
+            "Telšiai: Mastupio g., Ramunės Sodų 1-oji g. (some houses)",
+        ],
+        [],
+    )
 
 
-def test_plunge_streets_named_inside_others_and_after_the_town():
+def test_plunge_streets_named_inside_others_and_after_the_town(parts):
     # Plungės r.: "Europos parko al." isn't also Parko al.; 2027 packaging writes "Plungės m.
-    # Žilvyčių g." for Žilvičių g.
+    # Žilvyčių g." for Žilvičių g.; "Pakerai (Rietavo Kelio g., ...)" isn't also Pakerai's
+    # Rietavo g.
     read = read_route(
         REGISTRIES["plunge"],
         OTHERS["plunge"].provider,
-        "Maceniai, Europos parko al., Plungės m. Žilvyčių g., Žilvyčių skg.",
+        "Maceniai, Europos parko al., Plungės m. Žilvyčių g., Žilvyčių skg., "
+        "Pakerai (Rietavo Kelio g., Medingėnų Kelio g.)",
     )
-    assert read == (["Maceniai: all", "Plungė: Europos Parko al., Žilvičių g., Žilvičių skg."], [])
+    assert read == (
+        [
+            "Maceniai: all",
+            "Pakerai: Medingėnų Kelio g., Rietavo Kelio g.",
+            "Plungė: Europos Parko al., Žilvičių g., Žilvičių skg.",
+        ],
+        [],
+    )
+    # Nor in the eldership sections of the mixed waste file: Parko al. has the route that
+    # names it, not also the one that names Europos parko al.
+    _, data, _ = parts["plunge"]
+    (only,) = street_rows(data, "Plungė", "household", "Parko al.")
+    assert re.search(r"(?<!Europos )Parko al\.", row(data, only)["name"])
 
 
 def test_plunge_sections_lists_and_next_year(parts):

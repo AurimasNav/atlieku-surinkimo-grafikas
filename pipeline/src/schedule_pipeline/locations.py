@@ -198,6 +198,27 @@ def streets_in(text: str, settlement: Settlement, loose: bool = False) -> set[st
     return found
 
 
+def not_inside_longer(text: str, streets: set[str], settlement: Settlement) -> set[str]:
+    """`streets` (of `settlement`, found in `text`) without those `text` names only inside the
+    name of a longer one it names: "Lipskio Kalno g." is not also Kalno g., "Europos parko al."
+    not also Parko al. (TRATC's routes)."""
+    found = [t for t in settlement.streets if street_key(t) in streets]
+    result = set(streets)
+    for short in found:
+        name = fold(short.name)
+        longer = [
+            other for t in found if (other := fold(t.name)) != name and f" {name} " in f" {other} "
+        ]
+        if not longer:
+            continue
+        rest = f" {fold(text)} "
+        for other in longer:
+            rest = rest.replace(f" {other} ", " ")
+        if street_key(short) not in streets_in(rest, settlement, loose=True):
+            result.discard(street_key(short))
+    return result
+
+
 def household_clauses(
     index: Index, area: Area, variants: dict[int, dict[str, str]]
 ) -> list[tuple[Settlement, Clause]]:
@@ -556,14 +577,16 @@ _NUMBERED_PART = re.compile(r"(?:^|\s)\d\.\s+(?=[A-ZĄČĘĖĮŠŲŪŽ])")
 # "... Žvejeliškės gatvių individualūs namai.", "Varniai gyventojai": private houses,
 # residents.
 _HOUSES = re.compile(r"(?:\bgatvių\s+)?\bindividualūs\s+namai\b|\bgyventojai\b")
+# House numbers: "21", "106A", "5-7"; and a list of them.
+_HOUSE_NO = r"\d+[A-Za-z]?(?:\s*[-–]\s*\d+[A-Za-z]?)?"
+_HOUSE_NUMBERS_LIST = rf"{_HOUSE_NO}(?:\s*[;,]\s*{_HOUSE_NO})*"
 # Some houses of a street, written after its name: "Luokės 106A", "Užgirių g. 21",
-# "Geležinkelio g. 5; 7; 11" (Telšių r.). Not a range in brackets: "Žarėnų (nuo 1 iki 45)".
-_STREET_HOUSES = re.compile(r"[^()\d]*[^\W\d_]\.?\s+\d+[A-Za-z]?(?:\s*[;,]\s*\d+[A-Za-z]?)*")
+# "Geležinkelio g. 5; 7; 11" (Telšių r.), "Rasos 1-oji g. 5-7". Not a range in brackets:
+# "Žarėnų (nuo 1 iki 45)".
+_STREET_HOUSES = re.compile(rf"[^()]*?[^\W\d_]\.?\s+{_HOUSE_NUMBERS_LIST}")
 # The part after such a street: more of its houses, and the place it is in ("Šaltinėlio 2,
 # 4 Kveiliai").
-_MORE_HOUSES = re.compile(
-    rf"\d+[A-Za-z]?(?:\s*[;,]\s*\d+[A-Za-z]?)*(?:\s+(?P<place>[{_UPPER}].*))?"
-)
+_MORE_HOUSES = re.compile(rf"{_HOUSE_NUMBERS_LIST}(?:\s+(?P<place>[{_UPPER}].*))?")
 
 
 class RouteList:
@@ -658,7 +681,7 @@ class RouteList:
         streets = streets_in(part, self.town, loose=True)
         match = re.fullmatch(r"(.+?)\s+(\w+)\.?", part.strip())
         if streets and self.precise:
-            return self.of_its_type(part, self.not_inside_longer(part, streets))
+            return self.of_its_type(part, not_inside_longer(part, streets, self.town))
         if streets or not match:
             return streets
         # A typo in a street's name ("Geldiškio skg." for "Gediškio skg."), if it has the
@@ -671,27 +694,6 @@ class RouteList:
         ]
         return {street_key(close[0])} if len(close) == 1 else set()
 
-    def not_inside_longer(self, part: str, streets: set[str]) -> set[str]:
-        """Without the streets `part` names only inside the name of a longer one it names:
-        "Lipskio Kalno g." is not also Kalno g."""
-        found = [t for t in self.town.streets if street_key(t) in streets]
-        result = set(streets)
-        for short in found:
-            name = fold(short.name)
-            longer = [
-                other
-                for t in found
-                if (other := fold(t.name)) != name and f" {name} " in f" {other} "
-            ]
-            if not longer:
-                continue
-            rest = f" {fold(part)} "
-            for other in longer:
-                rest = rest.replace(f" {other} ", " ")
-            if street_key(short) not in streets_in(rest, self.town, loose=True):
-                result.discard(street_key(short))
-        return result
-
     def of_its_type(self, part: str, streets: set[str]) -> set[str]:
         """Of the town's streets of one name that `part` names, those of the type it writes:
         "Ežero skg." isn't Ežero g.; without a type ("Ežero", "K. Mindaugo"), the "g.". A
@@ -701,7 +703,8 @@ class RouteList:
         for street in self.town.streets:
             if street_key(street) in streets:
                 words = fold(street.name).split()
-                same[" ".join([w[0] for w in words[:-1]] + words[-1:])].append(street)
+                initials = [w[0] if w.isalpha() else w for w in words[:-1]]
+                same[" ".join([*initials, words[-1]])].append(street)
         folded = f" {fold(part)} "
         result: set[str] = set()
         for name, found in same.items():
@@ -884,6 +887,9 @@ class RouteList:
                     fallback = True
             for settlement in hits:
                 streets = streets_in(spec, settlement, loose=True) if spec else None
+                if streets and self.precise:
+                    # "Pakerai (Rietavo Kelio g., ...)" isn't also Pakerai's Rietavo g.
+                    streets = not_inside_longer(spec, streets, settlement)
                 if self.precise and spec and _EXCEPT.match(spec.strip()):
                     # "Pakerai (išskyrus Skalsos g.)": the rest of the village.
                     left_out = frozenset(streets or ())
@@ -1233,6 +1239,10 @@ class SectionRoutes:
     (`prepare`): if one does, the other is a place the register doesn't know.
     """
 
+    # Set by MixedRoutes (Telšių RATC): a street named only inside a longer one's name isn't
+    # read ("Europos parko al." isn't also Parko al.). The other readers keep theirs as it was.
+    precise = False
+
     def __init__(self, index: Index, provider: Provider, variants: dict[int, dict[str, str]]):
         self.index = index
         self.provider = provider
@@ -1306,6 +1316,8 @@ class SectionRoutes:
         different ending of Putino g., if only one street is that close). Not `loose`, only the
         name as it is: "Smukučiai" (a part of Jurbarkas) isn't Smukučių g."""
         found = typed_streets(part, settlement) if kind else streets_in(name, settlement, True)
+        if found and self.precise:
+            found = not_inside_longer(part, found, settlement)
         if found or not loose:
             return found
         key = fold(name)
@@ -1458,6 +1470,7 @@ class MixedRoutes:
         self.routes = routes
         self.routes.precise = True
         self.sections = sections
+        self.sections.precise = True
         self.unknown: list[str] = []
 
     def reader(self, area: Area) -> RouteList | SectionRoutes:
