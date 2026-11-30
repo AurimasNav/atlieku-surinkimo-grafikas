@@ -778,6 +778,163 @@ def test_a_part_without_a_name_after_sodai_is_unknown():
     assert reader.unknown == ["(Austelės g., Siraičiai)/"]
 
 
+@pytest.fixture(scope="module")
+def telsiai_2027(parts):
+    """Telšių r. built as on 5 January 2027, when the 2027 file is the schedule in force."""
+    files, *_ = parts["telsiai"]
+    url = f"https://tratc.lt/wp-content/uploads/2026/11/{TELSIAI_2027}"
+    files = [*files, (SourceFile("household", url, TELSIAI_2027), fixture(f"tratc/{TELSIAI_2027}"))]
+    registry = Registry.load(FIXTURES / "tratc" / REGISTRIES["telsiai"])
+    return build_dataset(files, registry, date(2027, 1, 5), 31, tratc.source(tratc.TELSIAI))
+
+
+def route_names(data, ids):
+    return sorted(row(data, i)["name"].split(",")[0] for i in ids or ())
+
+
+def test_telsiai_2027_names_the_town_after_some_of_its_streets(telsiai_2027):
+    data, warnings = telsiai_2027
+    # "Ryškėnų seniūnija: ..., Išdegos Pušies g., Užgirių g. 21, Telšiai" and "Viešvėnų
+    # seniūnija: ..., Mastupio g., Luokės 106A, Telšiai, ...": the town's name says whose streets
+    # they are, it isn't the whole town. Read as the whole town, it made the app offer these two
+    # village routes for every street no route names.
+    for kind in ("household", "packaging", "glass"):
+        assert set(schedule_of(data, "Telšiai", kind)) == {"streets"}
+    assert route_names(data, street_rows(data, "Telšiai", "household", "Išdegos Pušies g.")) == [
+        "Ryškėnų seniūnija: Galkančiai"
+    ]
+    assert route_names(data, street_rows(data, "Telšiai", "household", "Mastupio g.")) == [
+        "Viešvėnų seniūnija: Nakrošiškiai"
+    ]
+    # A house number makes the route one more choice for the street: Luokės g. is the Algirdo
+    # route's, its house 106A the Viešvėnų route's. No route names the rest of Užgirių g., so
+    # the town's routes are offered for it, as for a street no route names.
+    assert route_names(data, street_rows(data, "Telšiai", "household", "Luokės g.")) == [
+        "Telšių miesto Algirdo",
+        "Viešvėnų seniūnija: Nakrošiškiai",
+    ]
+    uzgiriu = route_names(data, street_rows(data, "Telšiai", "household", "Užgirių g."))
+    assert "Ryškėnų seniūnija: Galkančiai" in uzgiriu and "Telšių miesto Algirdo" in uzgiriu
+    # "Šaltinėlio 2, 4 Kveiliai": houses 2 and 4 of Šaltinėlio g. of Kveiliai, not the town's
+    # Šaltinėlio g. Kveiliai is another route's; that street is one more choice.
+    kveiliai = schedule_of(data, "Kveiliai")
+    assert route_names(data, [kveiliai["area"]]) == ["Viešvėnų seniūnija: Dargvainiai"]
+    assert route_names(data, street_rows(data, "Kveiliai", "household", "Šaltinėlio g.")) == [
+        "Viešvėnų seniūnija: Dargvainiai",
+        "Viešvėnų seniūnija: Nakrošiškiai",
+    ]
+    assert street_rows(data, "Telšiai", "household", "Šaltinėlio g.") is None
+    # The parts no settlement or street has are those of 2026 and the gardens of no place.
+    unknown = {w.rsplit(": ", 1)[1] for w in warnings if w.startswith("not a settlement")}
+    assert unknown == {"Jampolė", "Dobilas", "Draugystė", "Pavasaris", "Žemaitija"}
+
+
+def test_telsiai_streets_named_inside_others_and_misspelled(parts, telsiai_2027):
+    data, warnings = telsiai_2027
+    # "Lipskio Kalno g." isn't also Kalno g., which is the Birutės route's.
+    assert route_names(data, street_rows(data, "Telšiai", "household", "Kalno g.")) == [
+        "Telšių miesto Birutės"
+    ]
+    assert route_names(data, street_rows(data, "Telšiai", "household", "Lipskio Kalno g.")) == [
+        "Telšių miesto A. Kulviečio"
+    ]
+    # "P. Genio (38-55)" is some of Prano Genio g., not also P. Genio skg.
+    assert route_names(data, street_rows(data, "Telšiai", "household", "P. Genio skg.")) == [
+        "Telšių miesto A. Kulviečio"
+    ]
+    assert route_names(data, street_rows(data, "Telšiai", "household", "Prano Genio g.")) == [
+        "Telšių miesto A. Baranausko",
+        "Telšių miesto A. Kulviečio",
+    ]
+    # "D.Poškaus" (2026) and "D. Poškaus" (2027) are the register's D. Poškos g.
+    _, today, before = parts["telsiai"]
+    for built in (today, data):
+        route = street_rows(built, "Telšiai", "household", "D. Poškos g.")
+        assert route_names(built, route) in (
+            ["Telšių miesto A.Baranausko"],
+            ["Telšių miesto A. Baranausko"],
+        )
+    assert not any("Poškaus" in w for w in before + warnings)
+
+
+def read_route(registry_file, provider, text):
+    """What RouteList, with the rules of Telšių r., Plungės r. and Rietavo sav., reads in a row."""
+    registry = Registry.load(FIXTURES / "tratc" / registry_file)
+    reader = RouteList(Index(registry), provider, defaultdict(dict))
+    reader.precise = True
+    labels = {f"s{t.code}": t.label for s in registry.settlements for t in s.streets}
+    clauses, _ = reader.clauses(Area("household", text, provider=provider.id))
+
+    def streets(clause):
+        return (
+            "all"
+            if clause.streets is None
+            else ", ".join(sorted(labels[k] for k in clause.streets))
+        )
+
+    read = [f"{s.name}: {streets(c)}" + (" (some houses)" if c.extra else "") for s, c in clauses]
+    return sorted(read), reader.unknown
+
+
+def test_the_town_after_its_streets_and_house_numbers():
+    def read(text):
+        return read_route(REGISTRIES["telsiai"], tratc.TELSIAI.provider, text)
+
+    # The town alone is all of it.
+    assert read("Ryškėnų seniūnija: Galkančiai, Telšiai") == (
+        ["Galkančiai: all", "Telšiai: all"],
+        [],
+    )
+    # After its streets, its name; more house numbers of a street.
+    assert read("Galkančiai, Mastupio g., Luokės 106A, 108, Telšiai") == (
+        ["Galkančiai: all", "Telšiai: Luokės g. (some houses)", "Telšiai: Mastupio g."],
+        [],
+    )
+    # "4 Kveiliai": more houses of the street before, of that village.
+    assert read("Galkančiai, Šaltinėlio 2, 4 Kveiliai") == (
+        ["Galkančiai: all", "Kveiliai: Šaltinėlio g. (some houses)"],
+        [],
+    )
+    # A village without such a street: the town's street, and the part is reported.
+    assert read("Galkančiai, Šaltinėlio 2, 4 Galkančiai") == (
+        ["Galkančiai: all", "Telšiai: Šaltinėlio g. (some houses)"],
+        ["4 Galkančiai"],
+    )
+    # A range of houses, and a numbered street with a house number.
+    assert read("Galkančiai, Mastupio g. 5-7, Ramunės Sodų 1-oji g. 3, Telšiai") == (
+        [
+            "Galkančiai: all",
+            "Telšiai: Mastupio g., Ramunės Sodų 1-oji g. (some houses)",
+        ],
+        [],
+    )
+
+
+def test_plunge_streets_named_inside_others_and_after_the_town(parts):
+    # Plungės r.: "Europos parko al." isn't also Parko al.; 2027 packaging writes "Plungės m.
+    # Žilvyčių g." for Žilvičių g.; "Pakerai (Rietavo Kelio g., ...)" isn't also Pakerai's
+    # Rietavo g.
+    read = read_route(
+        REGISTRIES["plunge"],
+        OTHERS["plunge"].provider,
+        "Maceniai, Europos parko al., Plungės m. Žilvyčių g., Žilvyčių skg., "
+        "Pakerai (Rietavo Kelio g., Medingėnų Kelio g.)",
+    )
+    assert read == (
+        [
+            "Maceniai: all",
+            "Pakerai: Medingėnų Kelio g., Rietavo Kelio g.",
+            "Plungė: Europos Parko al., Žilvičių g., Žilvičių skg.",
+        ],
+        [],
+    )
+    # Nor in the eldership sections of the mixed waste file: Parko al. has the route that
+    # names it, not also the one that names Europos parko al.
+    _, data, _ = parts["plunge"]
+    (only,) = street_rows(data, "Plungė", "household", "Parko al.")
+    assert re.search(r"(?<!Europos )Parko al\.", row(data, only)["name"])
+
+
 def test_plunge_sections_lists_and_next_year(parts):
     _, data, warnings = parts["plunge"]
     # "Žemaičių Kalvarijos sen.:" is one eldership; its town and village of one name.
