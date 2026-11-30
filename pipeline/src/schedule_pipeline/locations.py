@@ -675,7 +675,10 @@ class RouteList:
         """The streets of a garden community named in the nominative after "Sodai :", in any
         settlement: "Ąžuolo Sodų 1-oji g.", ... for Ąžuolas, "Žemaičio Sodų 1-oji g." for
         Žemaitis."""
-        stem = re.sub(r"(?:tis|as|is|ys|us|a|e)$", "", fold(name).split()[-1])
+        words = fold(name).split()
+        if not words:
+            return {}
+        stem = re.sub(r"(?:tis|as|is|ys|us|a|e)$", "", words[-1])
         if len(stem) < 4:
             return {}
         pattern = re.compile(re.escape(stem) + r"\w{0,3} sod[ou]\b")

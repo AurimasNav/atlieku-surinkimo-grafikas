@@ -258,6 +258,30 @@ def test_the_whole_municipality():
     }
 
 
+def test_a_year_cell_written_metai():
+    # Birštonas from December 2026 (linked on 30 Nov 2026): the years above the months are
+    # "2026 m.", "2027 metai" and "2028 m.", and a month can have two dates ("8; 29").
+    areas = parsed("birstono-pa-2026-2028.pdf", municipality="Birštono sav.")
+    dates = {a.kind: sorted(d.isoformat() for d in a.dates) for a in areas}
+    assert dates["packaging"][:5] == [
+        "2026-12-08",
+        "2026-12-29",
+        "2027-01-12",
+        "2027-02-02",
+        "2027-02-23",
+    ]
+    assert (len(dates["packaging"]), dates["packaging"][-1]) == (24, "2028-03-14")
+    assert dates["glass"] == [
+        "2026-12-10",
+        "2027-02-04",
+        "2027-04-29",
+        "2027-06-22",
+        "2027-09-21",
+        "2027-12-16",
+        "2028-02-17",
+    ]
+
+
 def test_validity_on_the_page_limits_the_dates():
     areas = parsed("lazdiju-pa.pdf", valid_until=date(2026, 9, 30))
     assert max(d for a in areas for d in a.dates) == date(2026, 9, 27)

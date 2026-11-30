@@ -5,6 +5,7 @@ import dataclasses
 import io
 import json
 import re
+from collections import defaultdict
 from datetime import date
 from urllib.parse import unquote
 
@@ -14,6 +15,7 @@ from test_parsers import FIXTURES, fixture
 
 from schedule_pipeline import status, tratc
 from schedule_pipeline.build import ValidationError, build_dataset, merge_parts
+from schedule_pipeline.locations import Index, RouteList
 from schedule_pipeline.model import Area, ParseResult, SourceFile
 from schedule_pipeline.registry import Registry
 
@@ -742,6 +744,38 @@ def test_telsiai_villages_streets_and_gardens(parts):
     assert schedule_of(data, "Sarakai I") == schedule_of(data, "Sarakai II")
     assert schedule_of(data, "Viešvėnai I") != schedule_of(data, "Viešvėnai II")
     assert any("not a settlement or a street: household: Jampolė" in w for w in warnings)
+
+
+TELSIAI_2027 = "2027-misriu_KP_SP_26-grafikas-Telsiai.xlsx"
+
+
+def test_telsiai_2027_continues_the_routes_of_the_same_places(parts):
+    # Linked on 30 Nov 2026. The gardens' route ends with a stray slash ("..., Siraičiai)/");
+    # read as it was in 2026, it continues into 2027.
+    files, *_ = parts["telsiai"]
+    url = f"https://tratc.lt/wp-content/uploads/2026/11/{TELSIAI_2027}"
+    files = [*files, (SourceFile("household", url, TELSIAI_2027), fixture(f"tratc/{TELSIAI_2027}"))]
+    registry = Registry.load(FIXTURES / "tratc" / REGISTRIES["telsiai"])
+    data, warnings = build_dataset(files, registry, DAY, 31, tratc.source(tratc.TELSIAI))
+    for kind in ("household", "packaging", "glass"):
+        rows = [a for a in data["areas"] if a["kind"] == kind]
+        gardens = next(a for a in rows if a["name"].startswith("Sodai : Aitvaras"))
+        assert gardens["name"].endswith("Siraičiai)")
+        assert gardens["dates"][-1] > "2027"
+        # 11 of the 20 routes cover the same places in 2027. The other 9 changed theirs (Luokės
+        # sen. is two routes now); their 2027 dates wait for 1 January.
+        assert sum(a["dates"][-1] > "2027" for a in rows) == 11
+        assert sum(w.startswith(f"{kind}: the 2027 route") for w in warnings) == 10
+        assert sum(w.startswith(f"{kind}: the 2026 route") for w in warnings) == 9
+
+
+def test_a_part_without_a_name_after_sodai_is_unknown():
+    # Before the slash was taken off: "(...)/" is no "(...)" of streets, and its name is empty.
+    registry = Registry.load(FIXTURES / "tratc" / REGISTRIES["telsiai"])
+    reader = RouteList(Index(registry), tratc.TELSIAI.provider, defaultdict(dict))
+    area = Area("household", "Sodai : Aitvaras, (Austelės g., Siraičiai)/", provider="telsiai")
+    reader.clauses(area)
+    assert reader.unknown == ["(Austelės g., Siraičiai)/"]
 
 
 def test_plunge_sections_lists_and_next_year(parts):

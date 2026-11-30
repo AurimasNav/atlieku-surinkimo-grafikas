@@ -26,7 +26,9 @@ named `Kopija-Plunge-2026-grafikas-003-3.xlsx`) and 2026 food and green waste, R
 the three municipalities of that day. The 2027 food and green waste files of Plungės r. were
 linked later and downloaded on 2026-11-28: `2027-m.-indiv-bioskaidzios-grafikas-PLUNGE.xlsx`
 (private houses, 5 routes) and `2027-m.-daugiabuciai-bioskaidzios-grafikas-Plunge.xlsx`
-(apartment buildings, not read).
+(apartment buildings, not read). The Telšių r. 2027 spreadsheet,
+`2027-misriu_KP_SP_26-grafikas-Telsiai.xlsx` (mixed waste, packaging and glass), was linked later
+and downloaded on 2026-11-30.
 
 `gargzdu/` has the page of VšĮ "Gargždų švara" (Klaipėdos r.) at
 <https://www.gargzdusvara.eu/komunaliniu-atlieku-tvarkymo-grafikai/> and the 2026 spreadsheet it
@@ -78,7 +80,8 @@ KOMUNALINIŲ ATLIEKŲ SURINKIMO DRUSKININKŲ SAVIVALDYBĖS TERITORIJOJE GRAFIKAS
 `druskininku-pa.pdf` "Druskininku sav PA STKL 2026-2027 Individualus namai 2026.06.30.pdf",
 `birstono-mka.pdf` "Birstono sav 2026-2027 MA MKA gyventojai.pdf" and `birstono-pa.pdf`
 "Birstono sav 2026-2027 PA STKL gyventojai.pdf". With the Address Register extract for the six
-municipalities of the same day.
+municipalities of the same day. `birstono-pa-2026-2028.pdf` is "Birstono sav 2026-2028 PA STKL
+gyventojai.pdf", which replaced `birstono-pa.pdf` on the page on 2026-11-30, downloaded that day.
 
 `maatc/` has the schedule pages of the five municipalities of UAB "Marijampolės apskrities
 atliekų tvarkymo centras" (<https://maatc.lt/atlieku-isvezimo-grafikai/marijampoles-sav/>,
