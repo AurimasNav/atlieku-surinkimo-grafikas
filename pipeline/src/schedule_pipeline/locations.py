@@ -58,6 +58,10 @@ class Clause:
     # Streets left out of a row of the whole settlement ("Dituvos k. išskyrus Žiemos g."): they
     # get the rows that name them, or none.
     excluded: frozenset[str] = frozenset()
+    # Streets named only where the row's part of another street starts or ends ("Laisvės g.
+    # (nuo Telšių g. iki Rietavo g.)"): the row serves them only if no row names them as streets
+    # of their own.
+    bound: bool = False
 
 
 @dataclass
@@ -587,6 +591,9 @@ _STREET_HOUSES = re.compile(rf"[^()]*?[^\W\d_]\.?\s+{_HOUSE_NUMBERS_LIST}")
 # The part after such a street: more of its houses, and the place it is in ("Šaltinėlio 2,
 # 4 Kveiliai").
 _MORE_HOUSES = re.compile(rf"{_HOUSE_NUMBERS_LIST}(?:\s+(?P<place>[{_UPPER}].*))?")
+# Where a street's part of the route starts or ends: "Laisvės g. (nuo Telšių g. iki Rietavo
+# g.)", "Dariaus ir Girėno g. nuo Stoties g.".
+_RANGE_START = re.compile(r"\(?\s*\b(?:nuo|iki|link)\b", re.I)
 
 
 class RouteList:
@@ -617,6 +624,11 @@ class RouteList:
     street with house numbers is one more choice for that street next to the route of the rest
     of it (Clause.extra), as for the other readers; "4 Kveiliai" after "Šaltinėlio 2" is more
     houses of that street, of the village Kveiliai.
+
+    A street with the part of it a route serves (Plungės r. food waste: "Laisvės g. (nuo Telšių
+    g. iki Rietavo g.)", "Dariaus ir Girėno g. nuo Stoties g.") is that street; the streets the
+    part starts or ends at are the route's only if it names them as streets of their own too,
+    or if no route of the file does (Clause.bound).
     """
 
     def __init__(self, index: Index, provider: Provider, variants: dict[int, dict[str, str]]):
@@ -693,6 +705,17 @@ class RouteList:
             if fold(t.abbr).startswith(kind[:3]) and _one_off(name, fold(t.name))
         ]
         return {street_key(close[0])} if len(close) == 1 else set()
+
+    def range_of(self, part: str) -> tuple[str, set[str]]:
+        """A street named with the part of it the route serves: the text that names the street,
+        and the streets that part starts or ends at ("Laisvės g. (nuo Telšių g. iki Rietavo
+        g.)" -> "Laisvės g.", {Telšių g., Rietavo g.}). Any other part is left whole, with no
+        such streets: a range of house numbers ("Žarėnų (nuo 1 iki 45)") is read as before."""
+        match = _RANGE_START.search(part)
+        if not match or not (own := self.town_streets(part[: match.start()])):
+            return part, set()
+        bounds = self.town_streets(part[match.start() :]) - own
+        return (part[: match.start()], bounds) if bounds else (part, set())
 
     def of_its_type(self, part: str, streets: set[str]) -> set[str]:
         """Of the town's streets of one name that `part` names, those of the type it writes:
@@ -777,6 +800,7 @@ class RouteList:
         # a part may yet turn out to be a village's ("Šaltinėlio 2, 4 Kveiliai").
         street_parts: list[tuple[set[str], bool]] = []
         houses_of: dict[int, set[str]] = defaultdict(set)  # villages' streets, some houses
+        bounds: set[str] = set()  # the town's streets a part of another street starts or ends at
         before: tuple[str, set[str]] | None = None  # the part before, if a street with houses
         town_named: list[int] = []  # where `named` has the town's name alone
         # (settlements of one name, eldership named for them, streets in brackets, whether
@@ -851,8 +875,10 @@ class RouteList:
                 if not found_gardens:
                     self.unknown.append(part)
                 continue
-            streets = self.town_streets(part)
+            street, bound = self.range_of(part)
+            streets = self.town_streets(street)
             if streets:
+                bounds |= bound
                 some = self.precise and bool(_STREET_HOUSES.fullmatch(part))
                 street_parts.append((streets, some))
                 if some:
@@ -866,6 +892,7 @@ class RouteList:
             named = [n for i, n in enumerate(named) if i not in town_named]
         town_streets |= {key for keys, some in street_parts if not some for key in keys}
         houses = {key for keys, some in street_parts if some for key in keys} - town_streets
+        bounds -= town_streets | houses
         # Where most of the row is: decides between villages of the same name.
         sure = [hits[0].district for hits, *_ in named if len({s.district for s in hits}) == 1]
         common = [district for district, _ in Counter(sure).most_common()]
@@ -909,6 +936,8 @@ class RouteList:
             clauses.append((self.town, Clause(area.id, town_streets)))
         if houses:
             clauses.append((self.town, Clause(area.id, houses, extra=True)))
+        if bounds:
+            clauses.append((self.town, Clause(area.id, bounds, bound=True)))
         return clauses, False
 
     def signature(self, area: Area) -> frozenset:
@@ -1499,11 +1528,20 @@ def resolve(clauses: list[Clause], simplify: bool = False) -> dict | None:
     extras = [c for c in clauses if c.extra]
     clauses = [c for c in clauses if not c.extra]
     named = [c for c in clauses if not c.fallback]
+    bounds = [c for c in named if c.bound]
+    named = [c for c in named if not c.bound]
     whole = sorted({c.area_id for c in named if c.streets is None})
     by_street: dict[str, set[str]] = defaultdict(set)
     for c in named:
         for key in c.streets or ():
             by_street[key].add(c.area_id)
+    for c in bounds:
+        # A street a row names only where its part of another street starts or ends: that
+        # row's, unless a row names it as a street of its own ("Laisvės g. (nuo Telšių g. iki
+        # Rietavo g.)" next to "Rietavo g." in another row).
+        for key in c.streets or ():
+            if not any(key in (n.streets or ()) for n in named):
+                by_street[key].add(c.area_id)
     for c in named:
         for key in c.excluded:
             by_street.setdefault(key, set())  # so the row of the whole doesn't apply to it
