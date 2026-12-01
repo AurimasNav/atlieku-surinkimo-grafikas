@@ -126,3 +126,24 @@ def test_a_row_for_some_streets_is_not_the_row_of_the_whole_village():
     assert resolve([Clause("whole", None), Clause("part", set())]) == {"area": "whole"}
     # Alone, the partial row is still the best guess.
     assert resolve([Clause("part", set())]) == {"area": "part"}
+
+
+def test_a_street_named_only_where_a_part_of_another_starts_or_ends():
+    from schedule_pipeline.locations import Clause, resolve
+
+    # "Laisvės g. (nuo Telšių g. iki Rietavo g.)" in row "a", "Rietavo g." in row "b": Rietavo
+    # g. is row b's; Telšių g., which no row names as a street of its own, row a's.
+    clauses = [
+        Clause("a", {"laisves"}),
+        Clause("a", {"telsiu", "rietavo"}, bound=True),
+        Clause("b", {"rietavo"}),
+    ]
+    assert resolve(clauses) == {"streets": {"laisves": ["a"], "rietavo": ["b"], "telsiu": ["a"]}}
+    # Named as a street of the same row too: that row's.
+    assert resolve([Clause("a", {"telsiu"}), Clause("a", {"telsiu"}, bound=True)]) == {
+        "streets": {"telsiu": ["a"]}
+    }
+    # Where two parts meet, with no row of its own: both rows, as for the street of the parts.
+    assert resolve(
+        [Clause("a", {"rietavo"}, bound=True), Clause("b", {"rietavo"}, bound=True)]
+    ) == {"streets": {"rietavo": ["a", "b"]}}

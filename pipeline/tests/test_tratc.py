@@ -872,7 +872,12 @@ def read_route(registry_file, provider, text):
             else ", ".join(sorted(labels[k] for k in clause.streets))
         )
 
-    read = [f"{s.name}: {streets(c)}" + (" (some houses)" if c.extra else "") for s, c in clauses]
+    read = [
+        f"{s.name}: {streets(c)}"
+        + (" (some houses)" if c.extra else "")
+        + (" (where a part starts or ends)" if c.bound else "")
+        for s, c in clauses
+    ]
     return sorted(read), reader.unknown
 
 
@@ -933,6 +938,66 @@ def test_plunge_streets_named_inside_others_and_after_the_town(parts):
     _, data, _ = parts["plunge"]
     (only,) = street_rows(data, "Plungė", "household", "Parko al.")
     assert re.search(r"(?<!Europos )Parko al\.", row(data, only)["name"])
+
+
+def test_streets_where_a_part_of_another_starts_or_ends():
+    # Plungės r. food waste: a street with the part of it the route serves. The streets that
+    # part starts or ends at say where it is; they aren't streets of the route.
+    def plunge(text):
+        return read_route(REGISTRIES["plunge"], OTHERS["plunge"].provider, text)
+
+    assert plunge("Laisvės g. (nuo Telšių g. iki Rietavo g.)., Liepų g.") == (
+        [
+            "Plungė: Laisvės g., Liepų g.",
+            "Plungė: Rietavo g., Telšių g. (where a part starts or ends)",
+        ],
+        [],
+    )
+    # Without brackets; a street the route also names as its own is the route's.
+    assert plunge(
+        "Dariaus ir Girėno g. nuo Stoties g.., Birutės g. (nuo Vytauto g. iki Stoties g.)., "
+        "Vytauto g."
+    ) == (
+        [
+            "Plungė: Birutės g., Dariaus ir Girėno g., Vytauto g.",
+            "Plungė: Stoties g. (where a part starts or ends)",
+        ],
+        [],
+    )
+    # Telšių r. 2027: the same up to a crossing; a range of house numbers is the street's.
+    assert read_route(
+        REGISTRIES["telsiai"],
+        tratc.TELSIAI.provider,
+        "Telšių miesto Žarėnų (nuo 45 iki 70), P. Genio (iki sankryžos su Miško g.)",
+    ) == (
+        ["Telšiai: Miško g. (where a part starts or ends)", "Telšiai: Prano Genio g., Žarėnų g."],
+        [],
+    )
+
+
+def test_plunge_food_streets_where_a_part_of_another_starts_or_ends(parts):
+    _, data, _ = parts["plunge"]
+
+    def food(label):
+        """The street's food routes, by the first place each names."""
+        rows = street_rows(data, "Plungė", "food", label)
+        return sorted(row(data, i)["name"].split(",")[0] for i in rows)
+
+    # "Laisvės g. (nuo Rietavo g. iki A. Jucio g.)" in the route that also names "Rietavo g.";
+    # "Dariaus ir Girėno g. nuo Stoties g." in a route other than the one with "Stoties g.";
+    # "Birutės g. (nuo Stoties g. iki J. Pabrėžos g.)" in a route other than the one with "J.
+    # Pabrėžos g.". Each of those streets has the route that names it, not also the other.
+    nuo_stoties = "Dariaus ir Girėno g. nuo Stoties g.."
+    assert food("Rietavo g.") == [nuo_stoties]
+    assert food("Stoties g.") == ["Babrungo k."]
+    assert food("J. Pabrėžos g.") == ["1. Plungės m.: Aronijų skg."]
+    # No food route names A. Jucio g. as a street of its own: the route whose part of Laisvės
+    # g. ends there.
+    assert food("A. Jucio g.") == [nuo_stoties]
+    # The streets of the parts keep the routes of each part.
+    assert food("Laisvės g.") == ["Aguonų g.", nuo_stoties]
+    assert food("Dariaus ir Girėno g.") == ["Babrungo k.", nuo_stoties]
+    assert food("Telšių g.") == ["Aguonų g."]
 
 
 def test_plunge_sections_lists_and_next_year(parts):
