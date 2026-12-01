@@ -338,7 +338,10 @@ def find_files(html: str, page_url: str = PAGE_URL) -> list[ScheduleFile]:
 def select_files(files: list[ScheduleFile], today: date) -> tuple[list[ScheduleFile], list[str]]:
     """Leaves out the files that have ended ("galioja iki" a date before today) and those a
     newer one replaces: a file valid until a date, next to another of the same municipality,
-    kind and group that isn't. Each municipality must have its mixed waste and packaging files."""
+    kind and group that isn't. Each municipality must have its mixed waste and packaging files.
+
+    A replaced file keeps the same warning after its date: the newer file is read, so there is
+    nothing to do. Only a file that ended with nothing after it says so."""
     selected: list[ScheduleFile] = []
     warnings: list[str] = []
     for file in files:
@@ -348,18 +351,21 @@ def select_files(files: list[ScheduleFile], today: date) -> tuple[list[ScheduleF
             if f is not file
             and (f.municipality, f.kind, f.group) == (file.municipality, file.kind, file.group)
         ]
-        if file.valid_until and file.valid_until < today:
-            warnings.append(f"{file.file_name}: not read, it ended on {file.valid_until}")
-        elif file.valid_until and any(
-            f.valid_until is None or f.valid_until > file.valid_until for f in same
-        ):
-            newer = next(
-                f for f in same if f.valid_until is None or f.valid_until > file.valid_until
-            )
+        newer = next(
+            (
+                f
+                for f in same
+                if file.valid_until and (f.valid_until is None or f.valid_until > file.valid_until)
+            ),
+            None,
+        )
+        if newer:
             warnings.append(
                 f"{file.file_name}: not read, {newer.file_name} replaces it after "
                 f"{file.valid_until}"
             )
+        elif file.valid_until and file.valid_until < today:
+            warnings.append(f"{file.file_name}: not read, it ended on {file.valid_until}")
         else:
             selected.append(file)
     missing = [
