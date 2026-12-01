@@ -143,7 +143,22 @@ def test_files_a_newer_one_replaces_are_left_out():
     ]
     chosen, warnings = aratc.select_files(page_files(), date(2026, 12, 1))
     assert {f.file_name for f in chosen} == set(COPIES)
-    assert warnings[0] == "Alytaus r 2026-2027 PA STKL.pdf: not read, it ended on 2026-11-30"
+    # After its date the replaced file's warning stays as it was: the newer file is read, so
+    # nothing is new for the monitoring.
+    assert warnings == aratc.select_files(page_files(), TODAY)[1]
+
+
+def test_a_file_that_ended_with_nothing_after_it_is_reported():
+    food = "Lazdiju r 2026-2027 MA individualus 2026-06-30.pdf"
+    files = [
+        replace(f, valid_until=date(2026, 11, 30)) if f.file_name == food else f
+        for f in page_files()
+    ]
+    chosen, warnings = aratc.select_files(files, date(2026, 11, 30))
+    assert food in {f.file_name for f in chosen}
+    chosen, warnings = aratc.select_files(files, date(2026, 12, 1))
+    assert food not in {f.file_name for f in chosen}
+    assert f"{food}: not read, it ended on 2026-11-30" in warnings
 
 
 def test_each_municipality_needs_its_files():
