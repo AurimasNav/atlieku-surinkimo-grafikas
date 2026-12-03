@@ -244,10 +244,10 @@ def test_the_towns_streets(built):
     vytauto = street_rows(data, "Ariogala", "household", "Vytauto g.")
     assert [row(data, r)["dates"][0] for r in vytauto] == ["2026-01-07", "2026-01-14"]
     # No route has the whole street ("Bažnyčios g. (nuo Kosmonautų g. iki Vilniaus g.)", "(nuo
-    # Vilniaus g. iki Žvyryno g.)"): its parts' routes and the town's other one.
+    # Vilniaus g. iki Žvyryno g.)"): the routes of its parts.
     baznycios = street_rows(data, "Raseiniai", "household", "Bažnyčios g.")
-    parts = [r for r in baznycios if "Bažnyčios g. (nuo" in row(data, r)["name"]]
-    assert len(baznycios) == 3 and len(parts) == 2
+    assert len(baznycios) == 2
+    assert all("Bažnyčios g. (nuo" in row(data, r)["name"] for r in baznycios)
     # The streets of the 2026-01-05 file: December "10;31".
     aguonu = street_rows(data, "Raseiniai", "household", "Aguonų g.")
     assert row(data, aguonu[0])["dates"][-2:] == ["2026-12-10", "2026-12-31"]
@@ -257,6 +257,18 @@ def test_the_towns_streets(built):
         assert all(schedule.get("streets", {}).values()), waste
     # Viduklė, a small town: its route.
     assert place(data, "Viduklė")["schedule"]["household"]["area"]
+
+
+def test_a_street_where_another_streets_part_ends(built):
+    # "Maironio g. (atkarpa nuo Žemaičių g. iki Darbininkų g.)": that part of Maironio g. No
+    # route of packaging or glass names Darbininkų g. as a street of its own, so it has this
+    # route (it had none: the app offered every route of the town).
+    _, data, _ = built
+    for waste in ("packaging", "glass"):
+        (only,) = street_rows(data, "Raseiniai", waste, "Darbininkų g.")
+        assert "Maironio g. (atkarpa nuo Žemaičių g. iki Darbininkų g.)" in row(data, only)["name"]
+        # Maironio g.: this part's route and the other route that names it.
+        assert only in street_rows(data, "Raseiniai", waste, "Maironio g.")
 
 
 def test_garden_communities_arent_read_as_the_sodu_street(built):

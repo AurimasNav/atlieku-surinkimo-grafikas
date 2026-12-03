@@ -219,6 +219,7 @@ class Places(SectionRoutes):
 
     # build_locations: no settlement's unnamed streets are "no pickup".
     towns_by_street: set[int] = set()
+    item = _ITEM
 
     def __init__(self, index: Index, provider: Provider, variants: dict[int, dict[str, str]]):
         self.index = index
@@ -267,8 +268,10 @@ class Places(SectionRoutes):
 
     def street_runs(self, text: str) -> str:
         """ "Sinagogų-Mikėno-...-Pirties gatvės" -> "Rokiškio m., Sinagogų g., Mikėno g., ...".
-        A street named with its part ("Aušros g (nuo Respubl. G. iki Ąžuolų g.)", "Jūžintų (už
-        geležinkelio)") is the street: the routes that name it are its choices."""
+        A street named with its part is the street: the routes that name it are its choices;
+        the streets where the part starts or ends stay in its bracket for street_parts ("Aušros
+        g (nuo Respubl. G. iki Ąžuolų g.)" -> "Aušros g. (nuo Respubl. G. iki Ąžuolų g.)"),
+        anything else in it goes ("Jūžintų (už geležinkelio)" -> "Jūžintų g.")."""
         town = self.main_town
         if town is None:
             return text
@@ -276,11 +279,12 @@ class Places(SectionRoutes):
         def streets(match: re.Match[str]) -> str:
             pieces = []
             for piece in _dashes(match["run"]):
+                ends = [m[0] for m in re.finditer(r"\(\s*(?i:nuo|iki|link)\b[^()]*\)", piece)]
                 piece = re.sub(r"\s*\([^()]*\)", "", piece).strip()
                 piece = re.sub(r"\s(g|skg|sk|aklg|tak|al|a)$", r" \1.", piece)
                 if not _TYPED.search(piece):
                     piece += " g."
-                pieces.append(piece)
+                pieces.append(" ".join([piece, *ends]))
             return f"{town.genitive} m., " + ", ".join(pieces)
 
         return _STREETS_RUN.sub(streets, text)
@@ -527,14 +531,9 @@ class Places(SectionRoutes):
                 if not targets and self.town is not _NO_TOWN:
                     town = next((s for s in stops if s.settlement is self.town), None)
                     targets = [town or _Stop(self.town)]
-                loose = bool(kind or houses)
-                found = [(t, self.streets(t.settlement, head, name, kind, loose)) for t in targets]
-                if any(keys for _, keys in found):
-                    last = [(t, keys) for t, keys in found if keys]
-                    for target, keys in last:
-                        target.add(keys, houses)
-                        if target not in stops:
-                            stops.append(target)
+                found = self.street_parts(targets, part, head, name, kind, houses)
+                if any(keys for _, keys, *_ in found):
+                    last = self.add_streets(found, stops)
                     continue
                 if kind == "g" and not targets:
                     # "Raudonėnų g." for the village Raudonėnai; not in a list of streets.
