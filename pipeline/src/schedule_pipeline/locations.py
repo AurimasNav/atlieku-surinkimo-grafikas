@@ -62,6 +62,9 @@ class Clause:
     # (nuo Telšių g. iki Rietavo g.)"): the row serves them only if no row names them as streets
     # of their own.
     bound: bool = False
+    # A part of the settlement named in words ("nuo Klaipėdos pusės iki Pervalkos g."): a street
+    # it leaves out is in the settlement's other parts, unless a row names it.
+    part: bool = False
 
 
 @dataclass
@@ -1104,14 +1107,31 @@ class SettlementRows:
             # ends is in it or not: "(neįskaitant Pervalkos g.)", "nuo Pervalkos g. (įskaitant)".
             left_out: set[str] = set()
             named: set[str] = set()
+            some: set[str] = set()  # streets of which the part includes only some houses
+            reported = len(self.unknown)
             for match in _INCLUDING.finditer(spec):
                 written = match["streets"].strip() or _BOUNDARY.split(match["before"])[-1]
-                keys = self.street(written, settlement)
-                (left_out if match["not"] else named).update(keys)
-            if not (left_out or named) and _INCLUDING.search(spec):
+                for item in re.split(r"[,;]", written):
+                    houses = bool(_SOME_HOUSES.search(item))
+                    keys, _ = self.streets(item, settlement, where)
+                    if not match["not"]:
+                        (some if houses else named).update(keys)
+                    elif not houses:
+                        # Only some houses left out ("Pervalkos g. 2-10"): the street stays.
+                        left_out |= keys
+            if (
+                _INCLUDING.search(spec)
+                and len(self.unknown) == reported
+                and not (left_out or named or some or _SOME_HOUSES.search(spec))
+            ):
                 self.unknown.append(f"{where}: {spec[:60]}")
-            whole = Clause(area.id, None, extra=shared, excluded=frozenset(left_out - named))
-            return [whole] + ([Clause(area.id, named, extra=shared)] if named else [])
+            left = frozenset(left_out - named)
+            whole = Clause(area.id, None, extra=shared, excluded=left, part=True)
+            return (
+                [whole]
+                + ([Clause(area.id, named, extra=shared)] if named else [])
+                + ([Clause(area.id, some - named, extra=True)] if some - named else [])
+            )
         text = _HOUSES_LEFT_OUT.sub(" ", _RANGE_BRACKET.sub(" ", spec))
         before, after = text, None
         if match := _EXCEPT.search(text):
@@ -1562,6 +1582,13 @@ def resolve(clauses: list[Clause], simplify: bool = False) -> dict | None:
     for c in named:
         for key in c.excluded:
             by_street.setdefault(key, set())  # so the row of the whole doesn't apply to it
+    for c in named:
+        for key in c.excluded if c.part else ():
+            # "nuo Klaipėdos pusės iki Pervalkos g. (neįskaitant Pervalkos g.)": the other parts.
+            if not by_street[key]:
+                by_street[key] = {
+                    n.area_id for n in named if n.streets is None and key not in n.excluded
+                }
     fallback = sorted({c.area_id for c in clauses if c.fallback})
     # Rows limited to streets we couldn't recognise: better than nothing if no other row applies.
     unknown = sorted({c.area_id for c in named if c.streets is not None and not c.streets})

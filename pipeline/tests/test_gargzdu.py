@@ -313,6 +313,7 @@ def test_a_street_where_a_part_named_in_words_ends():
                 "all" if c.streets is None else sorted(labels[k] for k in c.streets),
                 sorted(labels[k] for k in c.excluded),
             )
+            + (("some houses",) if c.extra else ())
             for _, c in clauses
         ], reader.unknown
 
@@ -336,8 +337,56 @@ def test_a_street_where_a_part_named_in_words_ends():
     # A street the village doesn't have is reported; the part is still all of the village.
     assert read("Derceklių k. - nuo Klaipėdos pusės iki Lauko g. (neįskaitant Lauko g.)") == (
         [("all", [])],
-        ["Derceklių k.: nuo Klaipėdos pusės iki Lauko g. (neįskaitant Lauko g.)"],
+        ["Derceklių k.: Lauko g"],
     )
+    assert read(
+        "Derceklių k. - nuo Klaipėdos pusės iki Nidos g. (neįskaitant Nidos g., Lauko g.)"
+    ) == (
+        [("all", ["Nidos g."])],
+        ["Derceklių k.: Lauko g"],
+    )
+    assert read("Derceklių k. - nuo Klaipėdos pusės (įskaitant) iki Pervalkos g.") == (
+        [("all", [])],
+        ["Derceklių k.: nuo Klaipėdos pusės (įskaitant) iki Pervalkos g."],
+    )
+    # Only some houses: left out, the street stays in the part; included, the part is one more
+    # choice for that street.
+    assert read(
+        "Derceklių k. - nuo Klaipėdos pusės iki Pervalkos g. (neįskaitant Pervalkos g. 2-10)"
+    ) == (
+        [("all", [])],
+        [],
+    )
+    assert read("Derceklių k. - nuo Pervalkos g. (įskaitant Pervalkos g. 2-10) link Priekulės") == (
+        [("all", []), (["Pervalkos g."], [], "some houses")],
+        [],
+    )
+
+
+def test_a_street_one_part_leaves_out_is_in_the_others():
+    from schedule_pipeline.locations import Clause, resolve
+
+    # "nuo ... iki Pervalkos g. (neįskaitant Pervalkos g.)" and "nuo Pervalkos g. link
+    # Priekulės": Pervalkos g. is in the other part, even if it doesn't say so.
+    a = Clause("a", None, excluded=frozenset({"pervalkos"}), part=True)
+    assert resolve([a, Clause("b", None, part=True)]) == {
+        "streets": {"pervalkos": ["b"]},
+        "candidates": ["a", "b"],
+    }
+    # It says so: the same.
+    assert resolve([a, Clause("b", None, part=True), Clause("b", {"pervalkos"})]) == {
+        "streets": {"pervalkos": ["b"]},
+        "candidates": ["a", "b"],
+    }
+    # No other part: none, as the row says.
+    assert resolve([a]) == {"streets": {"pervalkos": []}, "area": "a"}
+    # A row of the rest of the village ("Dituvos k. (išskyrus Žiemos g.)") leaves the street to
+    # the rows that name it, or none.
+    rest = Clause("a", None, excluded=frozenset({"ziemos"}))
+    assert resolve([rest, Clause("b", None)]) == {
+        "streets": {"ziemos": []},
+        "candidates": ["a", "b"],
+    }
 
 
 def test_shared_containers_are_one_more_choice(part):
