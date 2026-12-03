@@ -267,7 +267,8 @@ def test_a_street_where_another_streets_part_ends(built):
     for waste in ("packaging", "glass"):
         (only,) = street_rows(data, "Raseiniai", waste, "Darbininkų g.")
         assert "Maironio g. (atkarpa nuo Žemaičių g. iki Darbininkų g.)" in row(data, only)["name"]
-        assert street_rows(data, "Raseiniai", waste, "Maironio g.") == [only]
+        # Maironio g.: this part's route and the other route that names it.
+        assert only in street_rows(data, "Raseiniai", waste, "Maironio g.")
 
 
 def test_garden_communities_arent_read_as_the_sodu_street(built):
