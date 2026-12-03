@@ -964,6 +964,13 @@ _RANGE_BRACKET = re.compile(r"\([^()]*\b(?:nuo|iki)\b[^()]*\)", re.I)
 # "J. Basanavičiaus g. ( Išskyrus Basanavičiaus g. 68, ...)": a few houses left out; the
 # street stays in the row.
 _HOUSES_LEFT_OUT = re.compile(r"\(\s*i[sš]+kyrus\b[^()]*\d[^()]*\)", re.I)
+# Whether the street where a part named in words ends is in it: "nuo Klaipėdos pusės iki
+# Pervalkos g. (neįskaitant Pervalkos g.)", "nuo Pervalkos g. (įskaitant Pervalkos g.) link
+# Priekulės" (2026), "nuo Pervalkos g. (įskaitant) į Klaipėdos m. pusę" (2025: the street before).
+_INCLUDING = re.compile(
+    r"(?P<before>[^()]*)\(\s*(?P<not>ne\s*)?[iį]skaitant\b(?P<streets>[^()]*)\)", re.I
+)
+_BOUNDARY = re.compile(r"\b(?:nuo|iki|link)\b", re.I)
 # "Gedimino g. 17", "Smilgų g. poriniai namai": some houses of the street.
 _SOME_HOUSES = re.compile(r"\b(?:g|pl|al|skg|sk|aklg|tak|kel)\s*\.?\s*\d|porin", re.I)
 # Street types as the schedule writes them (folded) and as the register abbreviates them.
@@ -1093,8 +1100,18 @@ class SettlementRows:
         """What one row says about `settlement`, from the text after its name."""
         where = f"{settlement.genitive} {settlement.abbr}"
         if fold(spec).startswith("nuo "):
-            # "nuo Klaipėdos pusės iki Pervalkos g.": a part named in words.
-            return [Clause(area.id, None, extra=shared)]
+            # "nuo Klaipėdos pusės iki Pervalkos g.": a part named in words. The street where it
+            # ends is in it or not: "(neįskaitant Pervalkos g.)", "nuo Pervalkos g. (įskaitant)".
+            left_out: set[str] = set()
+            named: set[str] = set()
+            for match in _INCLUDING.finditer(spec):
+                written = match["streets"].strip() or _BOUNDARY.split(match["before"])[-1]
+                keys = self.street(written, settlement)
+                (left_out if match["not"] else named).update(keys)
+            if not (left_out or named) and _INCLUDING.search(spec):
+                self.unknown.append(f"{where}: {spec[:60]}")
+            whole = Clause(area.id, None, extra=shared, excluded=frozenset(left_out - named))
+            return [whole] + ([Clause(area.id, named, extra=shared)] if named else [])
         text = _HOUSES_LEFT_OUT.sub(" ", _RANGE_BRACKET.sub(" ", spec))
         before, after = text, None
         if match := _EXCEPT.search(text):

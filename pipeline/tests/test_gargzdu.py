@@ -2,6 +2,7 @@
 
 import io
 import json
+from collections import defaultdict
 from datetime import date
 
 import openpyxl
@@ -10,7 +11,7 @@ from test_parsers import FIXTURES, fixture
 
 from schedule_pipeline import gargzdu, status
 from schedule_pipeline.build import ValidationError, build_dataset, merge_parts
-from schedule_pipeline.locations import variant_key
+from schedule_pipeline.locations import Index, SettlementRows, variant_key
 from schedule_pipeline.model import Area, ParseResult, SourceFile
 from schedule_pipeline.registry import Registry
 
@@ -288,8 +289,55 @@ def test_parts_named_in_words_are_candidates(part):
         "Kalotės k. - senoji Kalotė",
     ]
     # "nuo ... iki Pervalkos g.": a part of the village, not Pervalkos g.
-    dercekliai = place(data, "Dercekliai")["schedule"]["household"]
-    assert len(dercekliai["candidates"]) == 2
+    dercekliai = place(data, "Dercekliai")
+    keys = streets(dercekliai)
+    for kind in ("household", "packaging", "green"):
+        schedule = dercekliai["schedule"][kind]
+        assert len(schedule["candidates"]) == 2
+        # "(neįskaitant Pervalkos g.)" / "(įskaitant Pervalkos g.)": Pervalkos g. is only in the
+        # part that includes it. The file doesn't say where the other streets are: both parts.
+        assert rows(data, schedule["streets"][keys["Pervalkos g."]]) == [
+            "Derceklių k. - nuo Pervalkos g. (įskaitant Pervalkos g.) link Priekulės"
+        ]
+        assert list(schedule["streets"]) == [keys["Pervalkos g."]]
+
+
+def test_a_street_where_a_part_named_in_words_ends():
+    reader = SettlementRows(Index(REGISTRY), gargzdu.PROVIDER, defaultdict(dict))
+    labels = {f"s{t.code}": t.label for s in REGISTRY.settlements for t in s.streets}
+
+    def read(text):
+        clauses, _ = reader.clauses(Area("household", text, provider="klaipedos"))
+        return [
+            (
+                "all" if c.streets is None else sorted(labels[k] for k in c.streets),
+                sorted(labels[k] for k in c.excluded),
+            )
+            for _, c in clauses
+        ], reader.unknown
+
+    # 2026: the street in the brackets.
+    assert read(
+        "Derceklių k. - nuo Klaipėdos pusės iki Pervalkos g. (neįskaitant Pervalkos g.)"
+    ) == ([("all", ["Pervalkos g."])], [])
+    assert read("Derceklių k. - nuo Pervalkos g. (įskaitant Pervalkos g.) link Priekulės") == (
+        [("all", []), (["Pervalkos g."], [])],
+        [],
+    )
+    # 2025: the street before the brackets.
+    assert read("Derceklių k. (nuo Pervalkos g. (įskaitant) į Klaipėdos m. pusę)") == (
+        [("all", []), (["Pervalkos g."], [])],
+        [],
+    )
+    assert read("Derceklių k. (nuo Pervalkos g. (neįskaitant) į Priekulės m. pusę)") == (
+        [("all", ["Pervalkos g."])],
+        [],
+    )
+    # A street the village doesn't have is reported; the part is still all of the village.
+    assert read("Derceklių k. - nuo Klaipėdos pusės iki Lauko g. (neįskaitant Lauko g.)") == (
+        [("all", [])],
+        ["Derceklių k.: nuo Klaipėdos pusės iki Lauko g. (neįskaitant Lauko g.)"],
+    )
 
 
 def test_shared_containers_are_one_more_choice(part):
