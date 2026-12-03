@@ -263,9 +263,12 @@ def _name_words(name: str) -> tuple[str, list[str]]:
 def is_bulky(name: str) -> bool:
     """Bulky waste ("stambiagabaritės", "didelių gabaritų", "DGA") is collected by registration
     and isn't read. Any word starting "stambi": Rietavo sav. 2027 is
-    "2027-stambiagariciu-atlieku-grafikas-Rietavas.xlsx"."""
+    "2027-stambiagariciu-atlieku-grafikas-Rietavas.xlsx". A name or title that also names a kind
+    we read ("2028-MKA-ir-dideliu-gabaritu-grafikas.xlsx", a mixed waste title with a note on
+    bulky waste) is that kind's."""
     _, words = _name_words(name)
-    return "dga" in words or any(w.startswith("stambi") or "gabarit" in w for w in words)
+    bulky = "dga" in words or any(w.startswith("stambi") or "gabarit" in w for w in words)
+    return bulky and _by_name(name) is None
 
 
 def for_apartment_blocks(name: str) -> bool:
@@ -292,7 +295,8 @@ def _by_name(name: str) -> Kind | None:
     folded, words = _name_words(name)
     if "pakuo" in folded or "stikl" in folded:
         return "packaging"
-    if "bio" in folded or "maist" in folded:
+    # "bioskaidžių", "biologiškai"; not inside a word ("stambios").
+    if any(w.startswith("bio") for w in words) or "maist" in folded:
         return "food"
     if "misri" in folded or "mka" in words:
         return "household"
@@ -352,22 +356,31 @@ def classify_content(content: bytes) -> Kind | None:
 def bulky_content(content: bytes) -> bool:
     """Bulky waste under a name that doesn't say so, by a sheet's name and the title above its
     table ("Rietavo raj. DGA": "RIETAVO SAVIVALDYBĖS DIDELIŲ GABARITŲ SURINKIMO GRAFIKAS",
-    rounds in two months only, so no row of 6 months), naming no other kind."""
+    rounds in April and September), naming no other kind. Not a file with a table of 6 months
+    or more on any sheet: that is a schedule whose title classify_content couldn't name, and it
+    must not go unnoticed."""
     try:
         workbook = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
     except (zipfile.BadZipFile, KeyError, ValueError, OSError):  # not a spreadsheet
         return False
-    for sheet in workbook.worksheets:
-        if sheet.sheet_state != "visible":
-            continue
-        title = [sheet.title]
-        for row in _visible_rows(sheet)[:8]:
+    sheets = [
+        (sheet.title, _visible_rows(sheet))
+        for sheet in workbook.worksheets
+        if sheet.sheet_state == "visible"
+    ]
+    if any(
+        _month_row([[clean_text(c) for c in row] for row in rows]) is not None for _, rows in sheets
+    ):
+        return False
+    for name, rows in sheets:
+        title = [name]
+        for row in rows[:8]:
             cells = [clean_text(c) for c in row if c is not None]
             if any("marsrut" in fold(c) for c in cells):  # the table's header
                 break
             title += cells
         text = " ".join(title)
-        if is_bulky(text) and _by_name(text) is None:
+        if is_bulky(text):
             return True
     return False
 

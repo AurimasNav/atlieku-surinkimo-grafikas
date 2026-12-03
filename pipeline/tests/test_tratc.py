@@ -690,6 +690,23 @@ def test_an_apartment_buildings_file_alone_is_reported(monkeypatch):
 RIETAVAS_BULKY_2027 = "2027-stambiagariciu-atlieku-grafikas-Rietavas.xlsx"
 
 
+def edited(name, sheet, title=None, note=None, bulky_sheet=False):
+    """A fixture spreadsheet with its first sheet renamed, its title (A1) replaced, a note (A2)
+    above the table, or a bulky waste sheet added."""
+    workbook = openpyxl.load_workbook(io.BytesIO(fixture(f"tratc/{name}")))
+    first = workbook.worksheets[0]
+    first.title = sheet
+    if title:
+        first["A1"] = title
+    if note:
+        first["A2"] = note
+    if bulky_sheet:
+        workbook.create_sheet("Rietavo raj. DGA")["A1"] = "DIDELIŲ GABARITŲ ATLIEKŲ GRAFIKAS"
+    out = io.BytesIO()
+    workbook.save(out)
+    return out.getvalue()
+
+
 def test_bulky_waste_is_left_out_misspelt_or_by_its_title(monkeypatch):
     # Rietavo sav. 2027, linked on 3 Dec 2026: "stambiagariciu" for "stambiagabariciu".
     assert tratc.is_bulky(RIETAVAS_BULKY_2027)
@@ -704,6 +721,28 @@ def test_bulky_waste_is_left_out_misspelt_or_by_its_title(monkeypatch):
     for name in ("Rietavo-MKA-2026-Grafikas-2.xlsx", "Kopija-Rietavas-2026-grafikas.xlsx"):
         assert not tratc.bulky_content(fixture(f"tratc/{name}"))
     assert not tratc.bulky_content(b"<html>Not found</html>")
+
+    # A name or title that names a kind we read stays that kind's, bulky waste or not.
+    assert tratc.classify("2028-MKA-ir-dideliu-gabaritu-grafikas.xlsx") == "household"
+    assert tratc.classify("2028-pakuociu-stiklo-ir-stambiuju-grafikas.xlsx") == "packaging"
+    assert tratc.classify("2028-stambios-atliekos.xlsx") is None  # "bio" only starting a word
+    assert tratc.left_out("2028-stambios-atliekos.xlsx")
+    note = edited(
+        "Rietavo-MKA-2026-Grafikas-2.xlsx",
+        sheet="2027",
+        note="Didelių gabaritų atliekos surenkamos pagal registraciją",
+    )
+    assert tratc.classify_content(note) == "household"
+    assert not tratc.bulky_content(note)
+    # A schedule whose title names no kind, next to a bulky waste sheet: reported, not left out.
+    untitled = edited(
+        "Rietavo-MKA-2026-Grafikas-2.xlsx",
+        sheet="2026",
+        title="RIETAVO SAVIVALDYBĖS GYVENTOJŲ ATLIEKŲ SURINKIMO GRAFIKAS 2026 M.",
+        bulky_sheet=True,
+    )
+    assert tratc.classify_content(untitled) is None
+    assert not tratc.bulky_content(untitled)
 
     rietavas = OTHERS["rietavas"]
     nameless = "Kopija-Rietavas-2027.xlsx"
