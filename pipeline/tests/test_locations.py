@@ -132,6 +132,12 @@ def test_a_street_written_without_its_initial_but_with_its_type():
     # Without a type, or not `loose`, it says nothing.
     assert streets_in("Laisvės g., Jucio", town, loose=True) == set()
     assert streets_in("Jucio skg.", town) == set()
+    # Nor after another initial: "P. Jucio skg." isn't A. Jucio skg.
+    assert streets_in("Laisvės g., P. Jucio skg.", town, loose=True) == set()
+    person = Street(3, "P. Jucio", "g.")
+    two = Settlement(9, "Plungė", "Plungės", "m.", "Plungės miesto", [lane, person])
+    assert streets_in("P. Jucio skg.", two, loose=True) == {street_key(person)}
+    assert streets_in("Plungės m. - Jucio skg.", two, loose=True) == {street_key(lane)}
     # Two streets of that type end with it: neither.
     other = Street(3, "P. Jucio", "skg.")
     both = Settlement(9, "Plungė", "Plungės", "m.", "Plungės miesto", [lane, street, other])
