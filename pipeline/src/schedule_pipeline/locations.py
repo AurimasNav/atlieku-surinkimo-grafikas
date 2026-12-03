@@ -60,7 +60,7 @@ class Clause:
     excluded: frozenset[str] = frozenset()
     # Streets named only where the row's part of another street starts or ends ("Laisvės g.
     # (nuo Telšių g. iki Rietavo g.)"): the row serves them only if no row names them as streets
-    # of their own.
+    # of their own, nor has the whole settlement.
     bound: bool = False
     # A part of the settlement named in words ("nuo Klaipėdos pusės iki Pervalkos g."): a street
     # it leaves out is in the settlement's other parts, unless a row names it.
@@ -1704,9 +1704,14 @@ def resolve(clauses: list[Clause], simplify: bool = False) -> dict | None:
     for c in bounds:
         # A street a row names only where its part of another street starts or ends: that
         # row's, unless a row names it as a street of its own ("Laisvės g. (nuo Telšių g. iki
-        # Rietavo g.)" next to "Rietavo g." in another row).
+        # Rietavo g.)" next to "Rietavo g." in another row) or has the whole settlement
+        # ("Papušynės k. Žalioji g. 1-17 (nuo Vizbutų g. iki Šilalės g.)" next to a row of
+        # all of Papušynė, which has Šilalės g. too).
         for key in c.streets or ():
-            if not any(key in (n.streets or ()) for n in named):
+            if not any(
+                key in (n.streets or ()) or (n.streets is None and key not in n.excluded)
+                for n in named
+            ):
                 by_street[key].add(c.area_id)
     for c in named:
         for key in c.excluded:

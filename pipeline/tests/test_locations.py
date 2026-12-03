@@ -177,3 +177,16 @@ def test_a_street_named_only_where_a_part_of_another_starts_or_ends():
     assert resolve(
         [Clause("a", {"rietavo"}, bound=True), Clause("b", {"rietavo"}, bound=True)]
     ) == {"streets": {"rietavo": ["a", "b"]}}
+    # A row of the whole settlement has it too: not the row that names it only as a bound
+    # ("Papušynės k. Žalioji g. 1-17 (nuo Vizbutų g. iki Šilalės g.)" next to all of Papušynė).
+    assert resolve(
+        [Clause("a", {"zalioji"}), Clause("a", {"silales"}, bound=True), Clause("b", None)]
+    ) == {"area": "b", "streets": {"zalioji": ["a"]}}
+    # ... unless that row leaves it out.
+    assert resolve(
+        [
+            Clause("a", {"zalioji"}),
+            Clause("a", {"silales"}, bound=True),
+            Clause("b", None, frozenset({"silales"})),
+        ]
+    ) == {"area": "b", "streets": {"silales": ["a"], "zalioji": ["a"]}}
