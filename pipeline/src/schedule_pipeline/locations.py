@@ -176,25 +176,48 @@ def streets_in(text: str, settlement: Settlement, loose: bool = False) -> set[st
 
     `loose` (Nemėžio's lists) also accepts several initials ("A. L. Bekiu" is "Augusto
     Liudviko Bekiu"), the surname alone when no other street ends with it ("Morkūno g."), and
-    numbered streets in one go ("Tulpės 1,2,3,4-oji")."""
+    numbered streets in one go ("Tulpės 1,2,3,4-oji"). With its type, the surname alone is also
+    the one street of that type that ends with it ("Jucio skg." is A. Jucio skg. next to A.
+    Jucio g.), unless a street is called by the surname alone or the text writes another
+    initial before it ("P. Jucio skg.")."""
     folded = f" {fold(text)} "
+    items: list[str] = []
     last_words: dict[str, int] = defaultdict(int)
+    of_type: dict[tuple[str, str], int] = defaultdict(int)  # (last word, type) -> streets
     for street in settlement.streets:
-        last_words[fold(street.name).split()[-1]] += 1
+        last = fold(street.name).split()[-1]
+        last_words[last] += 1
+        of_type[last, _street_type(street)] += 1
+    names = {fold(t.name) for t in settlement.streets}
 
-    def mentioned(name: str) -> bool:
-        words = fold(name).split()
+    def mentioned(street: Street) -> bool:
+        words = fold(street.name).split()
         forms = [words]
+        typed: list[str] = []  # the surname with its type, not after an initial
         if len(words) > 1:
             forms += [[w[0] for w in words[:k]] + words[k:] for k in range(1, len(words))]
             if not loose:
                 forms = forms[:2]
             elif all(w.isalpha() for w in words) and len(words[-1]) >= 5:
+                kind = _street_type(street)
                 if last_words[words[-1]] == 1:
                     forms.append(words[-1:])
-        return any(f" {' '.join(form)} " in folded for form in forms)
+                elif of_type[words[-1], kind] == 1 and words[-1] not in names:
+                    typed = [
+                        f"{words[-1]} {spelling}"
+                        for spelling, same in _STREET_TYPES.items()
+                        if same == kind
+                    ]
+        if any(f" {' '.join(form)} " in folded for form in forms):
+            return True
+        if typed and not items:
+            # Each item of a list folded on its own, so that a street's type before a comma
+            # ("Laisvės g., Jucio skg.") can't pass for an initial.
+            parts = re.split(r"[,;()]|\s[-–]\s", text)
+            items.append(f" {' | '.join(fold(part) for part in parts)} ")
+        return any(re.search(rf"(?<! [a-z]) {form} ", items[0]) for form in typed)
 
-    found = {street_key(t) for t in settlement.streets if mentioned(t.name)}
+    found = {street_key(t) for t in settlement.streets if mentioned(t)}
     if loose:
         for stem, numbers in re.findall(r" ([a-z]+) ((?:\d+ )+)i?oji ", folded):
             wanted = set(numbers.split())
