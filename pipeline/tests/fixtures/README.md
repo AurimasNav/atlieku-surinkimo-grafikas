@@ -28,7 +28,8 @@ linked later and downloaded on 2026-11-28: `2027-m.-indiv-bioskaidzios-grafikas-
 (private houses, 5 routes) and `2027-m.-daugiabuciai-bioskaidzios-grafikas-Plunge.xlsx`
 (apartment buildings, not read). The Telšių r. 2027 spreadsheet,
 `2027-misriu_KP_SP_26-grafikas-Telsiai.xlsx` (mixed waste, packaging and glass), was linked later
-and downloaded on 2026-11-30.
+and downloaded on 2026-11-30. `2027-stambiagariciu-atlieku-grafikas-Rietavas.xlsx` is Rietavo
+sav.'s 2027 bulky waste schedule (not read), its name misspelt, downloaded on 2026-12-03.
 
 `gargzdu/` has the page of VšĮ "Gargždų švara" (Klaipėdos r.) at
 <https://www.gargzdusvara.eu/komunaliniu-atlieku-tvarkymo-grafikai/> and the 2026 spreadsheet it
