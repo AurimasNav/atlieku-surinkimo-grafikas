@@ -261,9 +261,11 @@ def _name_words(name: str) -> tuple[str, list[str]]:
 
 
 def is_bulky(name: str) -> bool:
-    """Bulky waste ("stambiagabaritės", "DGA") is collected by registration and isn't read."""
-    folded, words = _name_words(name)
-    return "stambiagabar" in folded or "dga" in words
+    """Bulky waste ("stambiagabaritės", "didelių gabaritų", "DGA") is collected by registration
+    and isn't read. Any word starting "stambi": Rietavo sav. 2027 is
+    "2027-stambiagariciu-atlieku-grafikas-Rietavas.xlsx"."""
+    _, words = _name_words(name)
+    return "dga" in words or any(w.startswith("stambi") or "gabarit" in w for w in words)
 
 
 def for_apartment_blocks(name: str) -> bool:
@@ -347,6 +349,29 @@ def classify_content(content: bytes) -> Kind | None:
     return None
 
 
+def bulky_content(content: bytes) -> bool:
+    """Bulky waste under a name that doesn't say so, by a sheet's name and the title above its
+    table ("Rietavo raj. DGA": "RIETAVO SAVIVALDYBĖS DIDELIŲ GABARITŲ SURINKIMO GRAFIKAS",
+    rounds in two months only, so no row of 6 months), naming no other kind."""
+    try:
+        workbook = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
+    except (zipfile.BadZipFile, KeyError, ValueError, OSError):  # not a spreadsheet
+        return False
+    for sheet in workbook.worksheets:
+        if sheet.sheet_state != "visible":
+            continue
+        title = [sheet.title]
+        for row in _visible_rows(sheet)[:8]:
+            cells = [clean_text(c) for c in row if c is not None]
+            if any("marsrut" in fold(c) for c in cells):  # the table's header
+                break
+            title += cells
+        text = " ".join(title)
+        if is_bulky(text) and _by_name(text) is None:
+            return True
+    return False
+
+
 def _uploaded(file: SourceFile) -> str:
     """ "2026/09" from ".../uploads/2026/09/name.xlsx": when the file was put on the site."""
     match = re.search(r"/uploads/(\d{4}/\d{2})/", file.url)
@@ -398,9 +423,10 @@ def download(
         if kind is None and not left_out(name):
             # A name that doesn't tell ("Kopija-Plunge-2026-grafikas-003-3.xlsx"): the title
             # of its table does. A new way of naming the files must not go unnoticed.
+            # Bulky waste whose name doesn't say so is left out by its title.
             fetched[url] = http.get(url, timeout=60)
             kind = classify_content(fetched[url])
-            if kind is None:
+            if kind is None and not bulky_content(fetched[url]):
                 warnings.append(f"{name}: a spreadsheet of no kind we know; not read")
         if kind is not None:
             files.append(SourceFile(kind=kind, url=url, file_name=name))
