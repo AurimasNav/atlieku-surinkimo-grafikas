@@ -119,6 +119,36 @@ def test_street_written_with_an_initial():
     }
 
 
+def test_a_street_written_without_its_initial_but_with_its_type():
+    from schedule_pipeline.locations import street_key, streets_in
+    from schedule_pipeline.registry import Settlement, Street
+
+    lane, street = Street(1, "A. Jucio", "skg."), Street(2, "A. Jucio", "g.")
+    town = Settlement(9, "Plungė", "Plungės", "m.", "Plungės miesto", [lane, street])
+    # Two streets end with "Jucio": its type says which ("Jucio skg." is A. Jucio skg.).
+    assert streets_in("Laisvės g., Jucio skg.", town, loose=True) == {street_key(lane)}
+    assert streets_in("Jucio g.", town, loose=True) == {street_key(street)}
+    assert streets_in("Jucio sk.", town, loose=True) == {street_key(lane)}
+    # Without a type, or not `loose`, it says nothing.
+    assert streets_in("Laisvės g., Jucio", town, loose=True) == set()
+    assert streets_in("Jucio skg.", town) == set()
+    # Nor after another initial: "P. Jucio skg." isn't A. Jucio skg.
+    assert streets_in("Laisvės g., P. Jucio skg.", town, loose=True) == set()
+    person = Street(3, "P. Jucio", "g.")
+    two = Settlement(9, "Plungė", "Plungės", "m.", "Plungės miesto", [lane, person])
+    assert streets_in("P. Jucio skg.", two, loose=True) == {street_key(person)}
+    assert streets_in("Plungės m. - Jucio skg.", two, loose=True) == {street_key(lane)}
+    # Two streets of that type end with it: neither.
+    other = Street(3, "P. Jucio", "skg.")
+    both = Settlement(9, "Plungė", "Plungės", "m.", "Plungės miesto", [lane, street, other])
+    assert streets_in("Jucio skg.", both, loose=True) == set()
+    # With a street called by the surname alone, its type doesn't pick another street: that
+    # street, as before.
+    plain = Street(4, "Jucio", "g.")
+    named = Settlement(9, "Plungė", "Plungės", "m.", "Plungės miesto", [lane, plain])
+    assert streets_in("Jucio skg.", named, loose=True) == {street_key(plain)}
+
+
 def test_a_row_for_some_streets_is_not_the_row_of_the_whole_village():
     from schedule_pipeline.locations import Clause, resolve
 
