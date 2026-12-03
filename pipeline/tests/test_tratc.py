@@ -1130,6 +1130,15 @@ def test_plunge_food_streets_where_a_part_of_another_starts_or_ends(parts):
     assert food("Telšių g.") == ["Aguonų g."]
 
 
+def test_plunge_food_a_street_written_without_its_initial(parts):
+    # "Jucio skg." in the route of "Dariaus ir Girėno g. nuo Stoties g.": Plungė has A. Jucio
+    # skg. and A. Jucio g., and only one of them is a lane.
+    _, data, warnings = parts["plunge"]
+    (only,) = street_rows(data, "Plungė", "food", "A. Jucio skg.")
+    assert row(data, only)["name"].startswith("Dariaus ir Girėno g. nuo Stoties g.")
+    assert "not a settlement or a street: food: Jucio skg" not in warnings
+
+
 def test_plunge_sections_lists_and_next_year(parts):
     _, data, warnings = parts["plunge"]
     # "Žemaičių Kalvarijos sen.:" is one eldership; its town and village of one name.
