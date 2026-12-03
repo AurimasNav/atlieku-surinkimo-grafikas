@@ -385,6 +385,11 @@ def test_months_out_of_order_fail():
         ),
         ("Byliškės, Byliškių sodų bendrijos", "Byliškės, Byliškių k."),
         ("Alytaus km.: Takniškių g.(Nuo Alytaus m. iki viaduko)", "Alytaus k., Takniškių g. 0"),
+        # A part between two streets stays, for Routes.section (test_a_part_of_a_town_street).
+        (
+            "Druskininkų miestas: Vytauto g. (nuo Ąžuolo g. iki Taikos g.)",
+            "Druskininkų m., Vytauto g. (nuo Ąžuolo g. iki Taikos g.)",
+        ),
         (
             "Navickai (Navickų g. 2, 15); Gintaro g., Rasos g), Rutka",
             "Navickai (Navickų g. 2, 15); Gintaro g., Rasos g, Rutka",
@@ -401,6 +406,41 @@ def test_months_out_of_order_fail():
 )
 def test_spellings(written, read):
     assert aratc.normalize(written) == read
+
+
+def read_row(text, district="Druskininkų sav."):
+    """Each settlement's streets Routes reads in a row, as test_tratc.read_route shows them."""
+    reader = aratc.Routes(Index(REGISTRY), aratc.PROVIDER, defaultdict(dict))
+    labels = {f"s{t.code}": t.label for s in REGISTRY.settlements for t in s.streets}
+    clauses, _ = reader.clauses(Area("household", text, district=district))
+    return sorted(
+        f"{s.name}: "
+        + ("all" if c.streets is None else ", ".join(sorted(labels[k] for k in c.streets)))
+        + (" (some houses)" if c.extra else "")
+        + (" (where a part starts or ends)" if c.bound else "")
+        for s, c in clauses
+    )
+
+
+def test_a_part_of_a_town_street():
+    # A town street with the part of it the route serves, between two streets: that street,
+    # and the streets where the part starts or ends (Clause.bound), read as SectionRoutes reads
+    # them (locations.street_range); not some houses of the street. Marijampolė's Vytauto g.
+    # (test_maatc) and Raseiniai's Maironio g. (test_raseiniai) are written so.
+    bound = " (where a part starts or ends)"
+    assert read_row("Druskininkų miestas: Vytauto g. (nuo Ąžuolo g. iki Taikos g.), Ąžuolo g.") == [
+        f"Druskininkai: Taikos g.{bound}",
+        "Druskininkai: Vytauto g., Ąžuolo g.",
+    ]
+    assert read_row("Druskininkų miestas: Gardino g. (iki Taikos g.)") == [
+        "Druskininkai: Gardino g.",
+        f"Druskininkai: Taikos g.{bound}",
+    ]
+    # A part by its houses or by anything but a street: some houses of it, as before.
+    for part in ("(nuo 1 iki 20)", "(Nuo Alytaus m. iki viaduko)", "(nuo Ąžuolo iki tilto)"):
+        assert read_row(f"Druskininkų miestas: Vytauto g. {part}") == [
+            "Druskininkai: Vytauto g. (some houses)"
+        ]
 
 
 def test_town_elderships():

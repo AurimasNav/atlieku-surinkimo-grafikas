@@ -774,22 +774,25 @@ def reader(key):
     ("text", "written"),
     [
         # A part of the town, a village written so, the brackets of which houses (also one
-        # left unclosed), a full stop after a bracket.
+        # left unclosed), a full stop after a bracket. Of a street's bracket, only where its part
+        # starts or ends stays, for SectionRoutes.street_parts (test_a_part_of_a_town_street).
         (
             "Senamiestis I. Aušros g., D. Poškos g. (lyginiai 24-44, nelyginiai 23-51 (nuo "
             "Vytauto g. iki Gedimino g.)), J. Tumo-Vaižganto g. (lyginiai 72-110, nelyginiai "
             "77-101 (nuo Vytauto g. iki Gedimino g.), K. Donelaičio g. Taurai. Alėjos g. "
             "Tauragės m. (Tarailiai). Akacijų g.",
-            "Tauragės m., Aušros g., D. Poškos g. , J. Tumo-Vaižganto g. , K. Donelaičio g. Taurų "
-            "k., Alėjos g. Tauragės m. (Tarailiai) Akacijų g.",
+            "Tauragės m., Aušros g., D. Poškos g. (nuo Vytauto g. iki Gedimino g.), J. "
+            "Tumo-Vaižganto g. (nuo Vytauto g. iki Gedimino g.), K. Donelaičio g. Taurų k., "
+            "Alėjos g. Tauragės m. (Tarailiai) Akacijų g.",
         ),
         # The packaging file: the route's number, houses from one to another, "sk.", "takas".
         (
             "(1) Tauragės m. T. Ivanausko sk., T. Ivanausko g. 52-95 (nuo Šilalės g. iki "
             "Veterinarijos g.), V. Kudirkos g. 37 (46)-64, Šilalės g. 61A,B,C,D, 63 A,B,C, 85; "
             "Mitaujos takas, Kundročių k. (tik 5, 5A, 6, 7). fPožerūnų k.",
-            "Tauragės m. T. Ivanausko skg., T. Ivanausko g., V. Kudirkos g., Šilalės g. 61A, "
-            "63A, 85; Mitaujos tak., Kundročių k. Požerūnų k.",
+            "Tauragės m. T. Ivanausko skg., T. Ivanausko g.(nuo Šilalės g. iki Veterinarijos "
+            "g.), V. Kudirkos g., Šilalės g. 61A, 63A, 85; Mitaujos tak., Kundročių k. Požerūnų "
+            "k.",
         ),
         (
             "1.Maršrutas. Žygaičių seniūnija. Padrūtupių k Drūtaviškių k., Joniškės kolektyviniai "
@@ -800,6 +803,48 @@ def reader(key):
 )
 def test_spellings_of_taurages_r(text, written):
     assert reader("taurage").written(text) == written
+
+
+def read_row(text):
+    """Each settlement's streets Tauragės r.'s reader reads in a row."""
+    registry = Registry.load(FIXTURES / "taurage" / OTHER_REGISTRIES["taurage"])
+    labels = {f"s{t.code}": t.label for s in registry.settlements for t in s.streets}
+    clauses, _ = reader("taurage").clauses(Area("food", text, provider="taurage"))
+    return sorted(
+        f"{s.name}: "
+        + ("all" if c.streets is None else ", ".join(sorted(labels[k] for k in c.streets)))
+        + (" (some houses)" if c.extra else "")
+        + (" (where a part starts or ends)" if c.bound else "")
+        for s, c in clauses
+    )
+
+
+def test_a_part_of_a_town_street():
+    # The town's food file: which houses of a street, and between which streets they are, in
+    # a bracket in the bracket. The street is the route's, as before (not some houses: "1-35"
+    # isn't a house number of it); the streets where its part starts or ends are bounds
+    # (Clause.bound), as SectionRoutes reads them.
+    bound = " (where a part starts or ends)"
+    assert read_row(
+        "Senamiestis I. Aušros g., J. Tumo-Vaižganto g. (lyginiai 2-30, nelyginiai 1-35 (nuo "
+        "Vymerio g. iki Stoties g.)), K. Donelaičio g."
+    ) == [
+        "Tauragė: Aušros g., J. Tumo-Vaižganto g., K. Donelaičio g.",
+        f"Tauragė: Stoties g., Vymerio g.{bound}",
+    ]
+    # Left unclosed, from a river, on a "kelias"; a street the route names is its own.
+    assert read_row(
+        "Senamiestis I. Tremtinių kelias (nelyginiai 1-15A (nuo Vytauto g. iki Stoties g.), "
+        "Prezidento g. (nelyginiai 1-23 (nuo Jūros upės iki Vytauto g.)), Stoties g."
+    ) == [
+        "Tauragė: Prezidento g., Stoties g., Tremtinių kel.",
+        f"Tauragė: Vytauto g.{bound}",
+    ]
+    # Which houses only, or after a village: as before.
+    assert read_row("Senamiestis I. Aušros g. (lyginiai 2-30), Kundročių k. (nuo Aušros g.)") == [
+        "Kundročiai: all",
+        "Tauragė: Aušros g.",
+    ]
 
 
 def test_spellings_of_silales_r_and_pagegiai():

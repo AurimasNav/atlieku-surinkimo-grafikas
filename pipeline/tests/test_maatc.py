@@ -362,7 +362,7 @@ def test_a_town_street_no_route_names_is_left_to_the_app(parts, key, town, stree
 def test_marijampole(parts):
     _, data, warnings = parts["marijampole"]
     # The town in another eldership's section: "MOKOLŲ SEN.: ... MARIJAMPOLĖS M.: Vytauto g.
-    # (nuo Geležinkelio g. iki Vingio g.)", one more choice for that street.
+    # (nuo Geležinkelio g. iki Vingio g.)", that part of the street.
     vytauto = street_rows(data, "Marijampolė", "household", "Vytauto g.")
     assert any(row(data, r)["name"].startswith("MOKOLŲ SEN.: Kumelionių k.") for r in vytauto)
     # "Panoramos g. (Liepynų k.)" in the town's list is Liepynai's street.
@@ -420,6 +420,25 @@ def test_kalvarija_and_kazlu_ruda(parts):
     assert jure["name"] == "KAZLŲ RŪDOS SEN.: Jūrės mstl., Čečetų k."
     # "Limarkų k. (tik 4 ir 5)" and "(išskyrus 4 ir 5)": the app asks.
     assert len(schedule_of(kazluruda, "Limarkai")["candidates"]) == 2
+
+
+def test_marijampole_a_street_where_another_streets_part_ends(parts):
+    # "MOKOLŲ SEN.: ... MARIJAMPOLĖS M.: Vytauto g. (nuo Geležinkelio g. iki Vingio g.)": that
+    # part of Vytauto g. No route names Vingio g. as a street of its own, so it has this route
+    # (it had none: the app offered every route of the town).
+    _, data, _ = parts["marijampole"]
+    for waste in ("household", "packaging", "glass"):
+        (only,) = street_rows(data, "Marijampolė", waste, "Vingio g.")
+        assert row(data, only)["name"].startswith("MOKOLŲ SEN.: Kumelionių k.")
+        # Vytauto g.: the three routes that name a part of it, not every route of the town.
+        vytauto = street_rows(data, "Marijampolė", waste, "Vytauto g.")
+        assert len(vytauto) == 3 and only in vytauto
+        # Geležinkelio g., where that part starts, has the routes that name it.
+        assert only not in street_rows(data, "Marijampolė", waste, "Geležinkelio g.")
+    # "Tarpučių g. (nuo Šermukšnių g. iki Ajerų g. ir tik Tarpučių g. 70A).": Tarpučių g., not
+    # also Tarpučių skg., which another route names.
+    (lane,) = street_rows(data, "Marijampolė", "household", "Tarpučių skg.")
+    assert row(data, lane)["name"].startswith("MARIJAMPOLĖS M.: A. Tatarės g.")
 
 
 def test_kalvarija_a_street_where_another_streets_part_ends(parts):

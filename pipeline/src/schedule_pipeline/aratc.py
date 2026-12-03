@@ -47,6 +47,7 @@ import json
 import re
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date
 from html.parser import HTMLParser
@@ -827,8 +828,23 @@ _VILLAGES_BUT = re.compile(
     re.U,
 )
 _STREET_TYPE_WORD = r"(?:g|al|pl|skg|aklg|tak|takas|a)"
+# A part of a street, after its name: "M. K. Čiurlionio g. (nuo 119 iki 175)".
+_RANGE_OF_HOUSES = re.compile(rf"\b({_STREET_TYPE_WORD})\.?\s*\(\s*(?i:nuo)\b[^()]*\)")
+# One that names a street where it starts or ends: "(nuo Geležinkelio g. iki Vingio g.)".
+_NAMES_A_STREET = re.compile(rf"\([^()]*\b{_STREET_TYPE_WORD}\.")
+
+
+def _some_houses(match: re.Match[str]) -> str:
+    """A part of a street (_RANGE_OF_HOUSES) as some of its houses, "0"; one between two
+    streets, of a street not in a bracket, stays as it is, for Routes.section."""
+    before = match.string[: match.start()]
+    if _NAMES_A_STREET.search(match[0]) and before.count("(") <= before.count(")"):
+        return match[0]
+    return f"{match[1]}. 0"
+
+
 # The publisher's spellings, as SectionRoutes reads them.
-_FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
+_FIXES: tuple[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]], ...] = (
     # "N. Ūtos sen.", "N.Ūtos".
     (re.compile(r"\bN\.\s*Ūtos\b"), "Naujosios Ūtos"),
     # Types in capitals or in words: "VARĖNOS M.:", "MERKINĖS MSTL.", "Valančiūnių K.", "Daugų
@@ -854,7 +870,9 @@ _FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(rf"(?<=\w)-\s+(?=[{_UPPER}])"), ", "),
     # A part of a street ("M. K. Čiurlionio g. (nuo 119 iki 175)", "Takniškių g.(Nuo Alytaus m.
     # iki viaduko)", "Kunigiškių g. nuo 1 iki 36"): some of its houses, as a house number would.
-    (re.compile(rf"\b({_STREET_TYPE_WORD})\.?\s*\(\s*(?i:nuo)\b[^()]*\)"), r"\1. 0"),
+    # One between two streets ("Vytauto g. (nuo Geležinkelio g. iki Vingio g.)") stays as it is,
+    # for Routes.section.
+    (_RANGE_OF_HOUSES, _some_houses),
     (re.compile(rf"\b({_STREET_TYPE_WORD})\.\s+nuo\s+\d+\s*\w?\s+iki\s+\d+\s*\w?"), r"\1. 0"),
     # "(be Jurginų g.)": but; "( tik Jurginų g.)": only.
     (re.compile(r"\(\s*be\s+"), "(išskyrus "),
@@ -869,7 +887,9 @@ _FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b(k|m|mstl|vs)\.\s*(?:[:-]\s*)?(?:tik\s+)?(?=[^\s\d,;:()⟪.-])"), r"\1., "),
     (re.compile(rf"(?<=\w):\s+(?=[{_UPPER}])"), ", "),
 )
-_STREET_PART = re.compile(rf"^.*\b{_STREET_TYPE_WORD}\.?(?:\s*\d+\s*\w?)?$")
+_STREET_PART = re.compile(
+    rf"^.*\b{_STREET_TYPE_WORD}\.?(?:\s*\d+\s*\w?)?(?:\s*\(\s*(?i:nuo)\b[^()]*\))?$"
+)
 _OPEN = "⟪"  # a bracket the fixes open, without its end
 _NO_TOWN = Settlement(code=0, name="", genitive="", abbr="m.", district="\0")
 
@@ -1017,6 +1037,9 @@ class Routes(SectionRoutes):
         last: list[tuple[_Stop, set[str]]] = []  # the last street, for house numbers after it
         where = f"{district} sen." if district else self.municipality.label
         for part in _section_parts(text):
+            # "Vytauto g. (nuo Geležinkelio g. iki Vingio g.)": that part of the street
+            # (street_parts); failing that, some of its houses, as a range of numbers.
+            written, part = part, _RANGE_OF_HOUSES.sub(r"\1. 0", part)
             head, _, rest = part.partition("(")
             spec = rest.rsplit(")", 1)[0] if rest else None
             head = head.strip(" ,;:")
@@ -1039,14 +1062,9 @@ class Routes(SectionRoutes):
                 if not targets and district == self.town.district:
                     town = next((s for s in stops if s.settlement is self.town), None)
                     targets = [town or _Stop(self.town)]
-                loose = bool(kind or houses)
-                found = [(t, self.streets(t.settlement, head, name, kind, loose)) for t in targets]
-                if any(keys for _, keys in found):
-                    last = [(t, keys) for t, keys in found if keys]
-                    for target, keys in last:
-                        target.add(keys, houses)
-                        if target not in stops:
-                            stops.append(target)
+                found = self.street_parts(targets, part, head, name, kind, houses, written)
+                if any(keys for _, keys, *_ in found):
+                    last = self.add_streets(found, stops)
                     continue
                 if kind == "g":
                     # "Raudonėnų g." for the village Raudonėnai.

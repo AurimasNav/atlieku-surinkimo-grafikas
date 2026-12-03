@@ -702,6 +702,41 @@ def test_dashed_lists_of_villages_and_streets(parts):
     assert area_of(data, place(data, "Obelių Priemiestis"))["name"].startswith("Antanašės-")
 
 
+def read_row(text):
+    """Each settlement's streets Rokiškio r.'s reader reads in a row."""
+    reader = pratc.Places(
+        pratc.Index(registry(pratc.ROKISKIS)), pratc.ROKISKIS.provider, defaultdict(dict)
+    )
+    labels = {f"s{t.code}": t.label for s in reader.index.registry.settlements for t in s.streets}
+    clauses, _ = reader.clauses(Area("household", text, provider="rokiskis"))
+    return sorted(
+        f"{s.name}: "
+        + ("all" if c.streets is None else ", ".join(sorted(labels[k] for k in c.streets)))
+        + (" (some houses)" if c.extra else "")
+        + (" (where a part starts or ends)" if c.bound else "")
+        for s, c in clauses
+    )
+
+
+def test_a_part_of_a_town_street():
+    # A street with the part of it a route serves, in a list of the town's streets or in its
+    # section: the street, and the streets where its part starts or ends (Clause.bound), as
+    # SectionRoutes reads them. "Respubl. G." isn't read as a street.
+    bound = " (where a part starts or ends)"
+    assert read_row("Riomerio-Aušros g (nuo Respubl. G. iki Ąžuolų g.)-Jūžintų gatvės") == [
+        "Rokiškis: Aušros g., Jūžintų g., M. Riomerio g.",
+        f"Rokiškis: Ąžuolų g.{bound}",
+    ]
+    assert read_row(
+        "Rokiškio miesto sen.: Rokiškio m. - Aušros g. (nuo Respublikos g. iki Ąžuolų g.), "
+        "Respublikos g."
+    ) == ["Rokiškis: Aušros g., Respublikos g.", f"Rokiškis: Ąžuolų g.{bound}"]
+    # Anything else in the bracket goes, as before: "Jūžintų (už geležinkelio)".
+    assert read_row("Jūžintų (už geležinkelio)-Aušros gatvės") == [
+        "Rokiškis: Aušros g., Jūžintų g."
+    ]
+
+
 def test_an_eldership_after_a_settlement_tells_which(parts):
     _, data, _ = parts["rokiskis"]
     # "Obeliai- Pandėlio sen.-Buivėnai": the village of Pandėlio sen., not the town.

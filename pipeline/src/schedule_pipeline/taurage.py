@@ -833,12 +833,23 @@ _RANGE = re.compile(r"\(\s*(?:lyginiai|nelyginiai|nuo|\d)", re.I)
 # What follows a bracket that should have been closed: "(lyginiai 72-110, nelyginiai 77-101
 # (nuo Vytauto g. iki Gedimino g.), K. Donelaičio g. ...".
 _NEXT_PART = re.compile(rf"\s*,\s*[{_UPPER}]")
+# In such a bracket, where the route's part of the street starts or ends, if it names a street:
+# "nuo Vytauto g. iki Gedimino g.", "nuo Jūros upės iki Vytauto g." (from the river).
+_ENDS = re.compile(r"\b(?:nuo|iki|link)\b[^()]*", re.I)
+_STREET_WORD = r"(?:\b(?:g|pl|al|skg|tak|kel)\.|\bkel\w*\b)"
+# The part of the text a bracket follows is a street: "..., J. Tumo-Vaižganto g. ", "T.
+# Ivanausko g. 52-95 ".
+_AFTER_STREET = re.compile(rf"(?:^|[,;])[^,;()]*{_STREET_WORD}[^,;()]*$")
 
 
 def _without_ranges(text: str) -> str:
     """The text without the brackets that say which houses of a street a route has (the street
     is in each route that has some), also when the file leaves one unclosed, and without
-    brackets closed that were never opened."""
+    brackets closed that were never opened. Of a street's bracket, only where the route's part
+    of the street starts or ends stays, as a bracket of its own, if it names a street, as
+    SectionRoutes.street_parts reads it: "J. Tumo-Vaižganto g. (lyginiai 2-30, nelyginiai 1-35
+    (nuo Vymerio g. iki Stoties g.))" is "J. Tumo-Vaižganto g. (nuo Vymerio g. iki Stoties
+    g.)"."""
     kept: list[str] = []
     i = 0
     while i < len(text):
@@ -846,12 +857,16 @@ def _without_ranges(text: str) -> str:
             kept.append(text[i])
             i += 1
             continue
+        start = i
         depth, i = 1, i + 1
         while i < len(text) and depth:
             depth += {"(": 1, ")": -1}.get(text[i], 0)
             i += 1
             if text[i - 1] == ")" and depth and _NEXT_PART.match(text, i):
                 break
+        ends = [m[0].strip() for m in _ENDS.finditer(text, start, i)]
+        if ends and re.search(_STREET_WORD, ends[-1]) and _AFTER_STREET.search("".join(kept)):
+            kept.append(f"({ends[-1]})")
     depth, result = 0, []
     for ch in kept:
         if ch == ")" and depth == 0:
@@ -993,16 +1008,14 @@ class Routes(SectionRoutes):
                 if not targets and district in ("", self.town.district):
                     town = next((s for s in stops if s.settlement is self.town), None)
                     targets = [town or _Stop(self.town)]
-                loose = bool(kind or houses)
-                found = [(t, self.streets(t.settlement, head, name, kind, loose)) for t in targets]
-                if not any(keys for _, keys in found) and (kind or houses):
-                    found = self.neighbour(targets, stops, head, name, kind)
-                if any(keys for _, keys in found):
-                    last = [(t, keys) for t, keys in found if keys]
-                    for target, keys in last:
-                        target.add(keys, houses)
-                        if target not in stops:
-                            stops.append(target)
+                found = self.street_parts(targets, part, head, name, kind, houses)
+                if not any(keys for _, keys, *_ in found) and (kind or houses):
+                    found = [
+                        (stop, keys, houses, set())
+                        for stop, keys in self.neighbour(targets, stops, head, name, kind)
+                    ]
+                if any(keys for _, keys, *_ in found):
+                    last = self.add_streets(found, stops)
                     continue
                 if (kind or houses) and targets:
                     self.unknown += [

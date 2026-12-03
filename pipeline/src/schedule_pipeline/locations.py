@@ -1368,6 +1368,9 @@ class SectionRoutes:
     # Set by MixedRoutes (Telšių RATC): a street named only inside a longer one's name isn't
     # read ("Europos parko al." isn't also Parko al.). The other readers keep theirs as it was.
     precise = False
+    # A settlement or a street with its type and house numbers: a reader of its own may know
+    # more types (pratc.Places).
+    item = _SECTION_ITEM
 
     def __init__(self, index: Index, provider: Provider, variants: dict[int, dict[str, str]]):
         self.index = index
@@ -1469,6 +1472,55 @@ class SectionRoutes:
         text, bounds = street_range(part, streets_of)
         return text.strip(" ,;:"), bounds
 
+    def street_parts(
+        self,
+        targets: list[_Stop],
+        part: str,
+        head: str,
+        name: str,
+        kind: str | None,
+        houses: bool,
+        ranged: str | None = None,
+    ) -> list[tuple[_Stop, set[str], bool, set[str]]]:
+        """What a street of a section says about each settlement it may be of (`targets`): the
+        streets (`head`, its `name`, `kind` and whether `houses` follow, as the reader reads the
+        part), whether only some houses of them, and the streets where the route's part of them
+        starts or ends (street_range, Clause.bound): "Dariaus ir Girėno g. nuo Stoties g." is
+        Dariaus ir Girėno g., with Stoties g. a bound; a range of house numbers ("Stoties g. nuo
+        5 iki 20") is read as the reader reads the part. `ranged`: the part as the file writes
+        it, where the reader has written its range otherwise (aratc.Routes).
+
+        The readers of sections with a copy of `section` of their own share this, so a street's
+        range is read the same way whichever reader reads its file."""
+        loose = bool(kind or houses)
+        found = []
+        for target in targets:
+            street, bounds = self.ranged(target.settlement, ranged or part)
+            item = self.item.fullmatch(street) if bounds else None
+            if item:
+                some = bool(item["houses"])
+                keys = self.streets(target.settlement, street, item["name"], item["type"], True)
+            else:
+                some, bounds = houses, set()
+                keys = self.streets(target.settlement, head, name, kind, loose)
+            found.append((target, keys, some, bounds))
+        return found
+
+    @staticmethod
+    def add_streets(
+        found: list[tuple[_Stop, set[str], bool, set[str]]], stops: list[_Stop]
+    ) -> list[tuple[_Stop, set[str]]]:
+        """Gives each settlement the streets street_parts found of it (and puts it in `stops`).
+        The streets found, for house numbers after them."""
+        for target, keys, some, bounds in found:
+            if not keys:
+                continue
+            target.add(keys, some)
+            target.bounds |= bounds
+            if target not in stops:
+                stops.append(target)
+        return [(target, keys) for target, keys, *_ in found if keys]
+
     def clauses(self, area: Area) -> tuple[list[tuple[Settlement, Clause]], bool]:
         self.unknown = []
         self.kind = area.kind
@@ -1530,30 +1582,9 @@ class SectionRoutes:
                     town = next((s for s in stops if s.settlement is self.town), None)
                     targets = [town or _Stop(self.town)]
                 # Only a name written as a street is matched loosely.
-                loose = bool(kind or houses)
-                found = []
-                for target in targets:
-                    street, bounds = self.ranged(target.settlement, part)
-                    item = _SECTION_ITEM.fullmatch(street) if bounds else None
-                    if item:
-                        # "Dariaus ir Girėno g. nuo Stoties g.": the street before "nuo".
-                        some = bool(item["houses"])
-                        keys = self.streets(
-                            target.settlement, street, item["name"], item["type"], True
-                        )
-                    else:
-                        some, bounds = houses, set()
-                        keys = self.streets(target.settlement, head, name, kind, loose)
-                    found.append((target, keys, some, bounds))
+                found = self.street_parts(targets, part, head, name, kind, houses)
                 if any(keys for _, keys, *_ in found):
-                    last = [(t, keys) for t, keys, *_ in found if keys]
-                    for target, keys, some, bounds in found:
-                        if not keys:
-                            continue
-                        target.add(keys, some)
-                        target.bounds |= bounds
-                        if target not in stops:
-                            stops.append(target)
+                    last = self.add_streets(found, stops)
                     continue
                 if kind == "g":
                     # "Raudonėnų g." for the village Raudonėnai.
