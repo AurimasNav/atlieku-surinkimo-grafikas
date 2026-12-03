@@ -687,6 +687,90 @@ def test_an_apartment_buildings_file_alone_is_reported(monkeypatch):
     ]
 
 
+RIETAVAS_BULKY_2027 = "2027-stambiagariciu-atlieku-grafikas-Rietavas.xlsx"
+
+
+def edited(name, sheet, title=None, note=None, bulky_sheet=False):
+    """A fixture spreadsheet with its first sheet renamed, its title (A1) replaced, a note (A2)
+    above the table, or a bulky waste sheet added."""
+    workbook = openpyxl.load_workbook(io.BytesIO(fixture(f"tratc/{name}")))
+    first = workbook.worksheets[0]
+    first.title = sheet
+    if title:
+        first["A1"] = title
+    if note:
+        first["A2"] = note
+    if bulky_sheet:
+        workbook.create_sheet("Rietavo raj. DGA")["A1"] = "DIDELIŲ GABARITŲ ATLIEKŲ GRAFIKAS"
+    out = io.BytesIO()
+    workbook.save(out)
+    return out.getvalue()
+
+
+def test_bulky_waste_is_left_out_misspelt_or_by_its_title(monkeypatch):
+    # Rietavo sav. 2027, linked on 3 Dec 2026: "stambiagariciu" for "stambiagabariciu".
+    assert tratc.is_bulky(RIETAVAS_BULKY_2027)
+    assert tratc.is_bulky("2028-dideliu-gabaritu-atlieku-grafikas.xlsx")
+    for name in (HOUSEHOLD_2027, FOOD_2027, PACKAGING_2026, PLUNGE_FOOD_2027):
+        assert not tratc.is_bulky(name)
+    # Its table has two months (April and September), so no title for classify_content; its
+    # sheet ("Rietavo raj. DGA") and the text above the table say bulky waste.
+    content = fixture(f"tratc/{RIETAVAS_BULKY_2027}")
+    assert tratc.classify_content(content) is None
+    assert tratc.bulky_content(content)
+    for name in ("Rietavo-MKA-2026-Grafikas-2.xlsx", "Kopija-Rietavas-2026-grafikas.xlsx"):
+        assert not tratc.bulky_content(fixture(f"tratc/{name}"))
+    assert not tratc.bulky_content(b"<html>Not found</html>")
+
+    # A name or title that names a kind we read stays that kind's, bulky waste or not.
+    assert tratc.classify("2028-MKA-ir-dideliu-gabaritu-grafikas.xlsx") == "household"
+    assert tratc.classify("2028-pakuociu-stiklo-ir-stambiuju-grafikas.xlsx") == "packaging"
+    assert tratc.classify("2028-stambios-atliekos.xlsx") is None  # "bio" only starting a word
+    assert tratc.left_out("2028-stambios-atliekos.xlsx")
+    note = edited(
+        "Rietavo-MKA-2026-Grafikas-2.xlsx",
+        sheet="2027",
+        note="Didelių gabaritų atliekos surenkamos pagal registraciją",
+    )
+    assert tratc.classify_content(note) == "household"
+    assert not tratc.bulky_content(note)
+    # A schedule whose title names no kind, next to a bulky waste sheet: reported, not left out.
+    untitled = edited(
+        "Rietavo-MKA-2026-Grafikas-2.xlsx",
+        sheet="2026",
+        title="RIETAVO SAVIVALDYBĖS GYVENTOJŲ ATLIEKŲ SURINKIMO GRAFIKAS 2026 M.",
+        bulky_sheet=True,
+    )
+    assert tratc.classify_content(untitled) is None
+    assert not tratc.bulky_content(untitled)
+
+    rietavas = OTHERS["rietavas"]
+    nameless = "Kopija-Rietavas-2027.xlsx"
+    links = "".join(
+        f'<a href="https://tratc.lt/wp-content/uploads/2026/12/{name}">xlsx</a>'
+        for name in (RIETAVAS_BULKY_2027, nameless)
+    )
+    page = fixture("tratc/page-rietavas.html") + links.encode()
+    asked = []
+
+    def get(url, timeout=0):
+        asked.append(url)
+        if url == rietavas.provider.url:
+            return page
+        return fixture(f"tratc/{RIETAVAS_BULKY_2027}") if url.endswith(nameless) else serve(url)
+
+    monkeypatch.setattr(tratc.http, "get", get)
+    files, warnings = tratc.download(rietavas, DAY, 31)
+    # Neither is read nor reported; the misspelt name isn't even downloaded.
+    assert warnings == []
+    assert sorted(f.file_name for f, _ in files) == [
+        "2027-pakuociu-stiklo-grafikas-RIETAVAS.xlsx",
+        "Kopija-Rietavas-2026-grafikas.xlsx",
+        "Rietavo-MKA-2026-Grafikas-2.xlsx",
+    ]
+    assert not any(RIETAVAS_BULKY_2027 in url for url in asked)
+
+
 def test_a_second_line_of_a_row():
     # Plungės r. 2026: a second date of January or February in the line below ("3" over "23"),
     # the route's other cells merged. Those months are hidden: the file is for March-December.
