@@ -173,25 +173,38 @@ def streets_in(text: str, settlement: Settlement, loose: bool = False) -> set[st
 
     `loose` (Nemėžio's lists) also accepts several initials ("A. L. Bekiu" is "Augusto
     Liudviko Bekiu"), the surname alone when no other street ends with it ("Morkūno g."), and
-    numbered streets in one go ("Tulpės 1,2,3,4-oji")."""
+    numbered streets in one go ("Tulpės 1,2,3,4-oji"). With its type, the surname alone is also
+    the one street of that type that ends with it ("Jucio skg." is A. Jucio skg. next to A.
+    Jucio g.), unless a street is called by the surname alone."""
     folded = f" {fold(text)} "
     last_words: dict[str, int] = defaultdict(int)
+    of_type: dict[tuple[str, str], int] = defaultdict(int)  # (last word, type) -> streets
     for street in settlement.streets:
-        last_words[fold(street.name).split()[-1]] += 1
+        last = fold(street.name).split()[-1]
+        last_words[last] += 1
+        of_type[last, _street_type(street)] += 1
+    names = {fold(t.name) for t in settlement.streets}
 
-    def mentioned(name: str) -> bool:
-        words = fold(name).split()
+    def mentioned(street: Street) -> bool:
+        words = fold(street.name).split()
         forms = [words]
         if len(words) > 1:
             forms += [[w[0] for w in words[:k]] + words[k:] for k in range(1, len(words))]
             if not loose:
                 forms = forms[:2]
             elif all(w.isalpha() for w in words) and len(words[-1]) >= 5:
+                kind = _street_type(street)
                 if last_words[words[-1]] == 1:
                     forms.append(words[-1:])
+                elif of_type[words[-1], kind] == 1 and words[-1] not in names:
+                    forms += [
+                        [words[-1], spelling]
+                        for spelling, same in _STREET_TYPES.items()
+                        if same == kind
+                    ]
         return any(f" {' '.join(form)} " in folded for form in forms)
 
-    found = {street_key(t) for t in settlement.streets if mentioned(t.name)}
+    found = {street_key(t) for t in settlement.streets if mentioned(t)}
     if loose:
         for stem, numbers in re.findall(r" ([a-z]+) ((?:\d+ )+)i?oji ", folded):
             wanted = set(numbers.split())
