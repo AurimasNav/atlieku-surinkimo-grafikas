@@ -15,7 +15,7 @@ from test_parsers import FIXTURES, fixture
 
 from schedule_pipeline import status, tratc
 from schedule_pipeline.build import ValidationError, build_dataset, merge_parts
-from schedule_pipeline.locations import Index, RouteList
+from schedule_pipeline.locations import Index, RouteList, SectionRoutes
 from schedule_pipeline.model import Area, ParseResult, SourceFile
 from schedule_pipeline.registry import Registry
 
@@ -941,11 +941,12 @@ def test_telsiai_streets_named_inside_others_and_misspelled(parts, telsiai_2027)
     assert not any("Poškaus" in w for w in before + warnings)
 
 
-def read_route(registry_file, provider, text):
-    """What RouteList, with the rules of Telšių r., Plungės r. and Rietavo sav., reads in a row."""
+def read_route(registry_file, provider, text, reader=RouteList, precise=True):
+    """What RouteList (or SectionRoutes), with the rules of Telšių r., Plungės r. and Rietavo
+    sav. (`precise`), reads in a row."""
     registry = Registry.load(FIXTURES / "tratc" / registry_file)
-    reader = RouteList(Index(registry), provider, defaultdict(dict))
-    reader.precise = True
+    reader = reader(Index(registry), provider, defaultdict(dict))
+    reader.precise = precise
     labels = {f"s{t.code}": t.label for s in registry.settlements for t in s.streets}
     clauses, _ = reader.clauses(Area("household", text, provider=provider.id))
 
@@ -1057,6 +1058,51 @@ def test_streets_where_a_part_of_another_starts_or_ends():
         ["Telšiai: Miško g. (where a part starts or ends)", "Telšiai: Prano Genio g., Žarėnų g."],
         [],
     )
+
+
+def test_a_part_of_a_street_in_a_village_s_brackets_and_in_sections():
+    # The same reading in a village's brackets and in the eldership sections of the mixed waste
+    # files (SectionRoutes, which other providers' readers build on too). No TRATC file has
+    # such a text yet; Kalvarijos sav.'s has one (test_maatc).
+    def plunge(text, reader=RouteList, precise=True):
+        return read_route(REGISTRIES["plunge"], OTHERS["plunge"].provider, text, reader, precise)
+
+    bound = " (where a part starts or ends)"
+    assert plunge("Paežerė, Pakerai (Rietavo g. (nuo Rietavo Kelio g. iki Skalsos g.))") == (
+        ["Paežerė: all", f"Pakerai: Rietavo Kelio g., Skalsos g.{bound}", "Pakerai: Rietavo g."],
+        [],
+    )
+    # A street the bracket also names as its own is the route's.
+    assert plunge("Pakerai (Skalsos g. (nuo Rietavo g. iki Medingėnų g.), Rietavo g.)") == (
+        [f"Pakerai: Medingėnų g.{bound}", "Pakerai: Rietavo g., Skalsos g."],
+        [],
+    )
+    # A range of house numbers is the street's, as before.
+    assert plunge("Pakerai (Skalsos g. (nuo 1 iki 45))") == (["Pakerai: Skalsos g."], [])
+    for precise in (True, False):
+        assert plunge(
+            "Plungės miesto sen.: Plungės m. - Dariaus ir Girėno g. nuo Stoties g., Liepų g.",
+            SectionRoutes,
+            precise,
+        ) == (
+            ["Plungė: Dariaus ir Girėno g., Liepų g.", f"Plungė: Stoties g.{bound}"],
+            [],
+        )
+    sections = [
+        (
+            "Plungės miesto sen.: Laisvės g. (nuo Telšių g. iki Rietavo g.), Rietavo g.",
+            ["Plungė: Laisvės g., Rietavo g.", f"Plungė: Telšių g.{bound}"],
+        ),
+        (
+            "Babrungo sen.: Pakerai (Rietavo g. (nuo Rietavo Kelio g. iki Skalsos g.))",
+            [f"Pakerai: Rietavo Kelio g., Skalsos g.{bound}", "Pakerai: Rietavo g."],
+        ),
+        # Some houses: no street after "nuo", as before.
+        ("Plungės miesto sen.: Stoties g. nuo 5 iki 20", ["Plungė: Stoties g. (some houses)"]),
+        ("Plungės miesto sen.: Stoties g. (nuo 5 iki 20)", ["Plungė: Stoties g."]),
+    ]
+    for text, expected in sections:
+        assert plunge(text, SectionRoutes) == (expected, [])
 
 
 def test_plunge_food_streets_where_a_part_of_another_starts_or_ends(parts):

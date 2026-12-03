@@ -422,6 +422,18 @@ def test_kalvarija_and_kazlu_ruda(parts):
     assert len(schedule_of(kazluruda, "Limarkai")["candidates"]) == 2
 
 
+def test_kalvarija_a_street_where_another_streets_part_ends(parts):
+    # "KALVARIJOS SEN.: ..., Santakos k. (tik Vienkiemių g. iki Vilties g.)": Vienkiemių g. up
+    # to Vilties g. The town's route names Vilties g. itself ("Santakos k. (tik Žiedo g.,
+    # Ramybės g., Vilties g., ...)"), so Vilties g. has that route only.
+    _, kalvarija, _ = parts["kalvarija"]
+    for waste in ("household", "packaging", "glass"):
+        (only,) = street_rows(kalvarija, "Santaka", waste, "Vilties g.")
+        assert row(kalvarija, only)["name"].startswith("KALVARIJOS M.:")
+        vienkiemiu = street_rows(kalvarija, "Santaka", waste, "Vienkiemių g.")
+        assert any(row(kalvarija, i)["name"].startswith("KALVARIJOS SEN.:") for i in vienkiemiu)
+
+
 def test_sakiai(parts):
     _, data, warnings = parts["sakiai"]
     # "Kudirkos Naumiesčio sen.:", an eldership of two words; Ekonovus' packaging and glass.

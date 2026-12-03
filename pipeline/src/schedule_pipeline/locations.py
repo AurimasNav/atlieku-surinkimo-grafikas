@@ -596,6 +596,19 @@ _MORE_HOUSES = re.compile(rf"{_HOUSE_NUMBERS_LIST}(?:\s+(?P<place>[{_UPPER}].*))
 _RANGE_START = re.compile(r"\(?\s*\b(?:nuo|iki|link)\b", re.I)
 
 
+def street_range(part: str, streets_of) -> tuple[str, set[str]]:
+    """A street named with the part of it a route serves: the text that names the street, and the
+    streets that part starts or ends at ("Laisvės g. (nuo Telšių g. iki Rietavo g.)" ->
+    "Laisvės g.", {Telšių g., Rietavo g.}). `streets_of(text)` is the streets a text names. Any
+    other part is left whole, with no such streets: a range of house numbers ("Žarėnų (nuo 1 iki
+    45)") is read as before."""
+    match = _RANGE_START.search(part)
+    if not match or not (own := streets_of(part[: match.start()])):
+        return part, set()
+    bounds = streets_of(part[match.start() :]) - own
+    return (part[: match.start()], bounds) if bounds else (part, set())
+
+
 class RouteList:
     """Reads one row of a schedule whose rows are routes of a whole municipality, with no
     eldership column:
@@ -628,7 +641,8 @@ class RouteList:
     A street with the part of it a route serves (Plungės r. food waste: "Laisvės g. (nuo Telšių
     g. iki Rietavo g.)", "Dariaus ir Girėno g. nuo Stoties g.") is that street; the streets the
     part starts or ends at are the route's only if it names them as streets of their own too,
-    or if no route of the file does (Clause.bound).
+    or if no route of the file does (Clause.bound). The same in a village's brackets: "Dišliai
+    (Draugystės g. (nuo Pušyno g. iki Šilo g.))".
     """
 
     def __init__(self, index: Index, provider: Provider, variants: dict[int, dict[str, str]]):
@@ -707,15 +721,29 @@ class RouteList:
         return {street_key(close[0])} if len(close) == 1 else set()
 
     def range_of(self, part: str) -> tuple[str, set[str]]:
-        """A street named with the part of it the route serves: the text that names the street,
-        and the streets that part starts or ends at ("Laisvės g. (nuo Telšių g. iki Rietavo
-        g.)" -> "Laisvės g.", {Telšių g., Rietavo g.}). Any other part is left whole, with no
-        such streets: a range of house numbers ("Žarėnų (nuo 1 iki 45)") is read as before."""
-        match = _RANGE_START.search(part)
-        if not match or not (own := self.town_streets(part[: match.start()])):
-            return part, set()
-        bounds = self.town_streets(part[match.start() :]) - own
-        return (part[: match.start()], bounds) if bounds else (part, set())
+        """A street of the town named with the part of it the route serves (street_range)."""
+        return street_range(part, self.town_streets)
+
+    def village_streets(self, spec: str, settlement: Settlement) -> tuple[set[str], set[str]]:
+        """The streets of a village a bracket names, and those where a part of one of them
+        starts or ends (street_range): "Dišliai (Draugystės g. (nuo Pušyno g. iki Šilo g.))"."""
+
+        def streets_of(text: str) -> set[str]:
+            found = streets_in(text, settlement, loose=True)
+            if found and self.precise:
+                # "Pakerai (Rietavo Kelio g., ...)" isn't also Pakerai's Rietavo g.
+                found = not_inside_longer(text, found, settlement)
+            return found
+
+        parts, bounds = [], set()
+        for part in split_places(spec):
+            street, bound = street_range(part, streets_of)
+            parts.append(street)
+            bounds |= bound
+        if not bounds:
+            return streets_of(spec), set()
+        streets = streets_of(", ".join(parts))
+        return streets, bounds - streets
 
     def of_its_type(self, part: str, streets: set[str]) -> set[str]:
         """Of the town's streets of one name that `part` names, those of the type it writes:
@@ -913,17 +941,19 @@ class RouteList:
                 else:
                     fallback = True
             for settlement in hits:
-                streets = streets_in(spec, settlement, loose=True) if spec else None
-                if streets and self.precise:
-                    # "Pakerai (Rietavo Kelio g., ...)" isn't also Pakerai's Rietavo g.
-                    streets = not_inside_longer(spec, streets, settlement)
                 if self.precise and spec and _EXCEPT.match(spec.strip()):
                     # "Pakerai (išskyrus Skalsos g.)": the rest of the village.
-                    left_out = frozenset(streets or ())
+                    streets = streets_in(spec, settlement, loose=True)
+                    left_out = frozenset(not_inside_longer(spec, streets, settlement))
                     clause = Clause(area.id, None, fallback=fallback, excluded=left_out)
                     clauses.append((settlement, clause))
                     continue
+                streets, ends = self.village_streets(spec, settlement) if spec else (None, set())
                 clauses.append((settlement, Clause(area.id, streets or None, fallback=fallback)))
+                if ends:
+                    # "Dišliai (Draugystės g. (nuo Pušyno g. iki Šilo g.))": Pušyno g., Šilo g.
+                    clause = Clause(area.id, ends, fallback=fallback, bound=True)
+                    clauses.append((settlement, clause))
         by_code = {s.code: s for s in self.index.registry.settlements}
         whole = {s.code for s, c in clauses if c.streets is None}
         for code, keys in streets_of.items():
@@ -1222,6 +1252,8 @@ class _Stop:
     streets: set[str] | None = None  # None: the whole settlement
     houses: set[str] = field(default_factory=set)  # streets of which only some houses
     excluded: set[str] = field(default_factory=set)
+    # Streets where the route's part of another street starts or ends (street_range).
+    bounds: set[str] = field(default_factory=set)
 
     def add(self, keys: set[str], houses: bool) -> None:
         if not keys:
@@ -1240,6 +1272,8 @@ class _Stop:
         result = [Clause(area_id, set(self.streets))] if self.streets else []
         if houses := self.houses - self.streets:
             result.append(Clause(area_id, houses, extra=True))
+        if bounds := self.bounds - self.streets - self.houses:
+            result.append(Clause(area_id, bounds, bound=True))
         # Only streets we don't recognise: some of the settlement, not the whole.
         return result or [Clause(area_id, set())]
 
@@ -1260,8 +1294,11 @@ class SectionRoutes:
     the only ones of the route; with house numbers, the route is one more choice for that street
     next to the route of the rest of it; "išskyrus" leaves streets to the routes that name them
     (only some houses left out: the street stays). Streets named before any settlement in the
-    town's section are the town's. A bracket without a street ("Naukaimio k. (Vadžgirys)") tells
-    villages of one name apart, which the eldership already does, or `Provider.aliases`.
+    town's section are the town's. A street with the part of it the route serves ("Dariaus ir
+    Girėno g. nuo Stoties g.", "Santakos k. (tik Vienkiemių g. iki Vilties g.)") is that street;
+    the streets the part starts or ends at are bounds, as for RouteList (Clause.bound). A
+    bracket without a street ("Naukaimio k. (Vadžgirys)") tells villages of one name apart,
+    which the eldership already does, or `Provider.aliases`.
 
     A village the row puts in another eldership ("Viešvilės sen.: Kazikėnų k.", of Smalininkų
     sen.) is the only one of that name, if no row of its kind names it in its own eldership
@@ -1358,6 +1395,20 @@ class SectionRoutes:
         }
         return close if len(close) == 1 else set()
 
+    def ranged(self, settlement: Settlement, part: str) -> tuple[str, set[str]]:
+        """A street of `settlement` named with the part of it the route serves (street_range):
+        "Dariaus ir Girėno g. nuo Stoties g." is Dariaus ir Girėno g.; Stoties g. gets the route
+        only if no route of its kind names it as a street of its own (Clause.bound)."""
+
+        def streets_of(text: str) -> set[str]:
+            found = typed_streets(text, settlement)
+            if found and self.precise:
+                found = not_inside_longer(text, found, settlement)
+            return found
+
+        text, bounds = street_range(part, streets_of)
+        return text.strip(" ,;:"), bounds
+
     def clauses(self, area: Area) -> tuple[list[tuple[Settlement, Clause]], bool]:
         self.unknown = []
         self.kind = area.kind
@@ -1420,11 +1471,27 @@ class SectionRoutes:
                     targets = [town or _Stop(self.town)]
                 # Only a name written as a street is matched loosely.
                 loose = bool(kind or houses)
-                found = [(t, self.streets(t.settlement, head, name, kind, loose)) for t in targets]
-                if any(keys for _, keys in found):
-                    last = [(t, keys) for t, keys in found if keys]
-                    for target, keys in last:
-                        target.add(keys, houses)
+                found = []
+                for target in targets:
+                    street, bounds = self.ranged(target.settlement, part)
+                    item = _SECTION_ITEM.fullmatch(street) if bounds else None
+                    if item:
+                        # "Dariaus ir Girėno g. nuo Stoties g.": the street before "nuo".
+                        some = bool(item["houses"])
+                        keys = self.streets(
+                            target.settlement, street, item["name"], item["type"], True
+                        )
+                    else:
+                        some, bounds = houses, set()
+                        keys = self.streets(target.settlement, head, name, kind, loose)
+                    found.append((target, keys, some, bounds))
+                if any(keys for _, keys, *_ in found):
+                    last = [(t, keys) for t, keys, *_ in found if keys]
+                    for target, keys, some, bounds in found:
+                        if not keys:
+                            continue
+                        target.add(keys, some)
+                        target.bounds |= bounds
                         if target not in stops:
                             stops.append(target)
                     continue
@@ -1457,7 +1524,14 @@ class SectionRoutes:
             houses = bool(match["houses"])
             last = []
             for stop in stops:
-                keys = self.streets(stop.settlement, part, match["name"], match["type"])
+                street, item, bounds = part, match, set()
+                if not excluding:
+                    # "Draugystės g. (nuo Pušyno g. iki Šilo g.)": the street before "nuo".
+                    street, bounds = self.ranged(stop.settlement, part)
+                    item = _SECTION_ITEM.fullmatch(street) if bounds else None
+                    if not item:
+                        street, item, bounds = part, match, set()
+                keys = self.streets(stop.settlement, street, item["name"], item["type"])
                 if not keys:
                     where = f"{stop.settlement.genitive} {stop.settlement.abbr}"
                     self.unknown.append(f"{where}: {part[:60]}")
@@ -1465,7 +1539,8 @@ class SectionRoutes:
                     # Only some houses left out: the rest of the street stays in the route.
                     stop.excluded |= set() if houses else keys
                 else:
-                    stop.add(keys, houses)
+                    stop.add(keys, bool(item["houses"]))
+                    stop.bounds |= bounds
                     last.append((stop, keys))
 
     def signature(self, area: Area) -> frozenset:
