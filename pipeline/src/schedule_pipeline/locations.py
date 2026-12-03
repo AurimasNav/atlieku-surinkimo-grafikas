@@ -62,6 +62,9 @@ class Clause:
     # (nuo Telšių g. iki Rietavo g.)"): the row serves them only if no row names them as streets
     # of their own.
     bound: bool = False
+    # A part of the settlement named in words ("nuo Klaipėdos pusės iki Pervalkos g."): a street
+    # it leaves out is in the settlement's other parts, unless a row names it.
+    part: bool = False
 
 
 @dataclass
@@ -987,6 +990,13 @@ _RANGE_BRACKET = re.compile(r"\([^()]*\b(?:nuo|iki)\b[^()]*\)", re.I)
 # "J. Basanavičiaus g. ( Išskyrus Basanavičiaus g. 68, ...)": a few houses left out; the
 # street stays in the row.
 _HOUSES_LEFT_OUT = re.compile(r"\(\s*i[sš]+kyrus\b[^()]*\d[^()]*\)", re.I)
+# Whether the street where a part named in words ends is in it: "nuo Klaipėdos pusės iki
+# Pervalkos g. (neįskaitant Pervalkos g.)", "nuo Pervalkos g. (įskaitant Pervalkos g.) link
+# Priekulės" (2026), "nuo Pervalkos g. (įskaitant) į Klaipėdos m. pusę" (2025: the street before).
+_INCLUDING = re.compile(
+    r"(?P<before>[^()]*)\(\s*(?P<not>ne\s*)?[iį]skaitant\b(?P<streets>[^()]*)\)", re.I
+)
+_BOUNDARY = re.compile(r"\b(?:nuo|iki|link)\b", re.I)
 # "Gedimino g. 17", "Smilgų g. poriniai namai": some houses of the street.
 _SOME_HOUSES = re.compile(r"\b(?:g|pl|al|skg|sk|aklg|tak|kel)\s*\.?\s*\d|porin", re.I)
 # Street types as the schedule writes them (folded) and as the register abbreviates them.
@@ -1116,8 +1126,35 @@ class SettlementRows:
         """What one row says about `settlement`, from the text after its name."""
         where = f"{settlement.genitive} {settlement.abbr}"
         if fold(spec).startswith("nuo "):
-            # "nuo Klaipėdos pusės iki Pervalkos g.": a part named in words.
-            return [Clause(area.id, None, extra=shared)]
+            # "nuo Klaipėdos pusės iki Pervalkos g.": a part named in words. The street where it
+            # ends is in it or not: "(neįskaitant Pervalkos g.)", "nuo Pervalkos g. (įskaitant)".
+            left_out: set[str] = set()
+            named: set[str] = set()
+            some: set[str] = set()  # streets of which the part includes only some houses
+            reported = len(self.unknown)
+            for match in _INCLUDING.finditer(spec):
+                written = match["streets"].strip() or _BOUNDARY.split(match["before"])[-1]
+                for item in re.split(r"[,;]", written):
+                    houses = bool(_SOME_HOUSES.search(item))
+                    keys, _ = self.streets(item, settlement, where)
+                    if not match["not"]:
+                        (some if houses else named).update(keys)
+                    elif not houses:
+                        # Only some houses left out ("Pervalkos g. 2-10"): the street stays.
+                        left_out |= keys
+            if (
+                _INCLUDING.search(spec)
+                and len(self.unknown) == reported
+                and not (left_out or named or some or _SOME_HOUSES.search(spec))
+            ):
+                self.unknown.append(f"{where}: {spec[:60]}")
+            left = frozenset(left_out - named)
+            whole = Clause(area.id, None, extra=shared, excluded=left, part=True)
+            return (
+                [whole]
+                + ([Clause(area.id, named, extra=shared)] if named else [])
+                + ([Clause(area.id, some - named, extra=True)] if some - named else [])
+            )
         text = _HOUSES_LEFT_OUT.sub(" ", _RANGE_BRACKET.sub(" ", spec))
         before, after = text, None
         if match := _EXCEPT.search(text):
@@ -1568,6 +1605,13 @@ def resolve(clauses: list[Clause], simplify: bool = False) -> dict | None:
     for c in named:
         for key in c.excluded:
             by_street.setdefault(key, set())  # so the row of the whole doesn't apply to it
+    for c in named:
+        for key in c.excluded if c.part else ():
+            # "nuo Klaipėdos pusės iki Pervalkos g. (neįskaitant Pervalkos g.)": the other parts.
+            if not by_street[key]:
+                by_street[key] = {
+                    n.area_id for n in named if n.streets is None and key not in n.excluded
+                }
     fallback = sorted({c.area_id for c in clauses if c.fallback})
     # Rows limited to streets we couldn't recognise: better than nothing if no other row applies.
     unknown = sorted({c.area_id for c in named if c.streets is not None and not c.streets})
