@@ -845,8 +845,8 @@ _AFTER_STREET = re.compile(rf"(?:^|[,;])[^,;()]*{_STREET_WORD}[^,;()]*$")
 def _without_ranges(text: str) -> str:
     """The text without the brackets that say which houses of a street a route has (the street
     is in each route that has some), also when the file leaves one unclosed, and without
-    brackets closed that were never opened. Of a street's bracket, only where the route's part
-    of the street starts or ends stays, as a bracket of its own, if it names a street, as
+    brackets closed that were never opened. Of a street's bracket, only where the route's parts
+    of the street start or end stays, as a bracket of its own, if it names a street, as
     SectionRoutes.street_parts reads it: "J. Tumo-Vaižganto g. (lyginiai 2-30, nelyginiai 1-35
     (nuo Vymerio g. iki Stoties g.))" is "J. Tumo-Vaižganto g. (nuo Vymerio g. iki Stoties
     g.)"."""
@@ -864,9 +864,13 @@ def _without_ranges(text: str) -> str:
             i += 1
             if text[i - 1] == ")" and depth and _NEXT_PART.match(text, i):
                 break
-        ends = [m[0].strip() for m in _ENDS.finditer(text, start, i)]
-        if ends and re.search(_STREET_WORD, ends[-1]) and _AFTER_STREET.search("".join(kept)):
-            kept.append(f"({ends[-1]})")
+        # Never closed: only what comes before its first ")" is the street's; the rest of the
+        # text is the next streets'.
+        end = text.find(")", start + 1, i) if depth else -1
+        ends = [m[0].strip() for m in _ENDS.finditer(text, start, i if end < 0 else end)]
+        ends = [e for e in ends if re.search(_STREET_WORD, e)]
+        if ends and _AFTER_STREET.search("".join(kept)):
+            kept.append(f"({', '.join(ends)})")
     depth, result = 0, []
     for ch in kept:
         if ch == ")" and depth == 0:

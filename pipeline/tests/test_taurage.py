@@ -845,6 +845,23 @@ def test_a_part_of_a_town_street():
         "Kundročiai: all",
         "Tauragė: Aušros g.",
     ]
+    # Two parts in one bracket: the ends of both.
+    assert read_row(
+        "Senamiestis I. J. Tumo-Vaižganto g. (lyginiai 2-30 (nuo Vymerio g. iki Stoties g.), "
+        "nelyginiai 1-35 (nuo Vytauto g. iki Prezidento g.))"
+    ) == [
+        "Tauragė: J. Tumo-Vaižganto g.",
+        f"Tauragė: Prezidento g., Stoties g., Vymerio g., Vytauto g.{bound}",
+    ]
+    # Left unclosed to the end: only the ends before its first ")", not the next street's (the
+    # text after it stays inside the bracket and is left out, as before).
+    assert read_row(
+        "Senamiestis I. Aušros g. (lyginiai 2-30 (nuo Vymerio g. iki Stoties g.) K. Donelaičio g. "
+        "(nuo Vytauto g. iki Prezidento g.)"
+    ) == [
+        "Tauragė: Aušros g.",
+        f"Tauragė: Stoties g., Vymerio g.{bound}",
+    ]
 
 
 def test_spellings_of_silales_r_and_pagegiai():

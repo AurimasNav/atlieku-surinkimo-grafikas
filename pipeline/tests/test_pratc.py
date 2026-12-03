@@ -723,10 +723,14 @@ def test_a_part_of_a_town_street():
     # section: the street, and the streets where its part starts or ends (Clause.bound), as
     # SectionRoutes reads them. "Respubl. G." isn't read as a street.
     bound = " (where a part starts or ends)"
-    assert read_row("Riomerio-Aušros g (nuo Respubl. G. iki Ąžuolų g.)-Jūžintų gatvės") == [
-        "Rokiškis: Aušros g., Jūžintų g., M. Riomerio g.",
-        f"Rokiškis: Ąžuolų g.{bound}",
-    ]
+    for text in (
+        "Riomerio-Aušros g (nuo Respubl. G. iki Ąžuolų g.)-Jūžintų gatvės",
+        "Riomerio-Aušros g (Nuo Respubl. G. iki Ąžuolų g.)-Jūžintų gatvės",
+    ):
+        assert read_row(text) == [
+            "Rokiškis: Aušros g., Jūžintų g., M. Riomerio g.",
+            f"Rokiškis: Ąžuolų g.{bound}",
+        ]
     assert read_row(
         "Rokiškio miesto sen.: Rokiškio m. - Aušros g. (nuo Respublikos g. iki Ąžuolų g.), "
         "Respublikos g."

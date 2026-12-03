@@ -279,7 +279,7 @@ class Places(SectionRoutes):
         def streets(match: re.Match[str]) -> str:
             pieces = []
             for piece in _dashes(match["run"]):
-                ends = [m[0] for m in re.finditer(r"\(\s*(?:nuo|iki|link)\b[^()]*\)", piece)]
+                ends = [m[0] for m in re.finditer(r"\(\s*(?i:nuo|iki|link)\b[^()]*\)", piece)]
                 piece = re.sub(r"\s*\([^()]*\)", "", piece).strip()
                 piece = re.sub(r"\s(g|skg|sk|aklg|tak|al|a)$", r" \1.", piece)
                 if not _TYPED.search(piece):
