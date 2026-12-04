@@ -263,9 +263,13 @@ the same day.
 (<https://www.zarasai.lt/veiklos-sritys/aplinkos-apsauga/atlieku-tvarkymas/269>) and
 `pakuotes-2026.pdf`, the packaging and glass PDF it links
 ("pakuociu-ir-antriniu-zaliavu-isvezimo-is-ind.-valdu-grafikas_2026.pdf"), downloaded on
-2026-11-22, with the Address Register extract for Zarasų r. of the same day. The mixed waste scan
-("misriu.pdf", 1.4 MB of images) isn't kept: `test_zarasai` reads the committed transcription in
-`pipeline/data/rules-zarasu-r.json` with the hash of a few test bytes in place of the scan's.
+2026-11-22, with the Address Register extract for Zarasų r. of the same day.
+`page-2026-12-04.html` is the same page on 2026-12-04 (line endings made LF, its reCAPTCHA key
+left out as in the site copy), when it linked the 2027 files too, and `pakuotes-2027.pdf` the 2027
+packaging and glass PDF it links ("grafikaspakuotes_2027nr.2.pdf"). The mixed waste scans
+("misriu.pdf" and "1.-misrios.pdf", 1.4 MB of images each) aren't kept: `test_zarasai` reads the
+committed transcriptions in `pipeline/data/rules-zarasu-r-2026.json` and `-2027.json` with the
+hashes of a few test bytes in place of the scans'.
 
 `kaisiadorys/` has the schedules page of SĮ „Kaišiadorių paslaugos“
 (<https://www.kaisiadoriupaslaugos.lt/kaisiadoriu-atlieku-isvezimo-grafikai/>, line endings made

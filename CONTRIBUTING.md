@@ -174,21 +174,24 @@ and the list differ.
 3. Fix the parser. Keep it strict: an unrecognised cell should raise an error rather than be
    skipped silently, so mistakes never reach users.
 
-**When Zarasų r. publishes a new mixed waste scan.** Its mixed waste schedule is a scanned
-image of rules ("2-ą ir paskutinį mėnesio pirmadienį – Zarasų sen. Šaltupės g. …"), so it was
-transcribed by hand into `pipeline/data/rules-zarasu-r.json`, with the scan's address and
-SHA-256. When the page links a scan with another hash (the daily refresh of the site copies
-takes it into `pipeline/data/schedules-zarasu-r/`, as zarasai.lt refuses GitHub's runners), the
-daily build fails with "the published scan changed (new hash …); re-transcribe
-pipeline/data/rules-zarasu-r.json", the site keeps yesterday's Zarasų r. data and
-`ScheduleDataStale` fires the next day (docs/monitoring.md). To transcribe it again:
+**When Zarasų r. publishes a new mixed waste scan.** Its mixed waste schedules are scanned
+images of rules ("2-ą ir paskutinį mėnesio pirmadienį – Zarasų sen. Šaltupės g. …"), so each is
+transcribed by hand into its own `pipeline/data/rules-zarasu-r-<year>.json`, with the scan's
+address and SHA-256 (2026's and 2027's are there). When the page links a scan no transcription
+has the hash of (next year's, or a corrected one; the daily refresh of the site copies takes it
+into `pipeline/data/schedules-zarasu-r/`, as zarasai.lt refuses GitHub's runners), the daily
+build fails with "the published scan … changed or is new (hash …); transcribe it in
+pipeline/data/rules-zarasu-r-<year>.json", the site keeps yesterday's Zarasų r. data and
+`ScheduleDataStale` fires the next day (docs/monitoring.md). To transcribe it:
 
 1. Take the scan from the copy, `pipeline/data/schedules-zarasu-r/` (or download the one the
    "Komunalinės atliekos" row of
-   <https://www.zarasai.lt/veiklos-sritys/aplinkos-apsauga/atlieku-tvarkymas/269> links) and
-   check that its SHA-256 (`sha256sum misriu.pdf`, or `Get-FileHash` in PowerShell) is the hash
-   in the error.
-2. Its pages are images: open it in a PDF viewer, zoomed in. In the JSON, set `url`, `sha256`
+   <https://www.zarasai.lt/veiklos-sritys/aplinkos-apsauga/atlieku-tvarkymas/269> links by the
+   day it applies from) and check that its SHA-256 (`sha256sum misriu.pdf`, or `Get-FileHash`
+   in PowerShell) is the hash in the error.
+2. Its pages are images: open it in a PDF viewer, zoomed in. Start from the transcription of
+   the scan it follows (a new file for next year's; for a corrected scan, the file of the one it
+   replaces, as the page no longer links that one). In the JSON, set `url`, `sha256`
    (lower case), the date it was approved (above the title) and `transcribed`, and write one
    entry in `rules` per paragraph, in the scan's order: `rule` is its words as printed ("1-ą ir
    3-ą mėnesio antradienį", "PIRMAS MĖN. PIRMADIENIS"), `weekday` and `weeks` what they mean
@@ -202,8 +205,11 @@ pipeline/data/rules-zarasu-r.json", the site keeps yesterday's Zarasų r. data a
    again (a misread letter, or the publisher's spelling: then an alias in `zarasai.PROVIDER`).
    The build is strict: words of a rule it doesn't understand, a weekday or weeks that don't
    match them, or a place of no known kind fail it.
-4. `uv run pytest tests/test_zarasai.py` pins places and counts of the old scan: update them
+4. `uv run pytest tests/test_zarasai.py` pins places and counts of the scans: update them
    to what the new one says, then open a PR. The day it is merged, the site gets the new rules.
+   A scan applies from the day its link names until the day before the next one starts; next
+   year's routes that cover the places of one of this year's continue it, the others wait for
+   their year with a build warning (acknowledge those in `pipeline/known-warnings.json`).
 
 **Panevėžio r.'s mixed waste: re-transcribing its notes.** Panevėžio RATC publishes it as a
 Word document (.doc) of routes, some with notes in free words under them ("Vietoje 2026m.
