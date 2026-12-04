@@ -23,16 +23,16 @@ the month it is emptied on, then its places after each eldership, printed in bol
     2-ą ir paskutinį mėnesio pirmadienį – Zarasų sen. Šaltupės g. nuo 66 nr. iki 70 nr., ...
     PIRMAS MĖN. PIRMADIENIS     Imbrado sen. Avilių mstl., ... Dusetų sen. Antazavės mstl., ...
 
-Each scan is transcribed in pipeline/data/rules-zarasu-r-<year>.json (RULES_DIR, RULES_GLOB)
-with its address and SHA-256. Every day the build downloads the scans the page links and looks
-up each one's transcription by its hash. The rules become dates (Rule, with svara.Rule's nth
-weekday of the month) from `--keep-days` ago (or the day the scan applies from) to the day before
-the next scan applies, the last one to HORIZON_DAYS ahead: rules don't end, so mixed waste never
-runs out. A scan no transcription has (a new or a changed one) fails the build ("the published
-scan … changed or is new (hash …); transcribe it in pipeline/data/rules-zarasu-r-<year>.json")
-and the workflow keeps yesterday's folder, so ScheduleDataStale tells the owner to transcribe it
-(CONTRIBUTING.md). The scans say nothing about holidays: a pickup on a public holiday stays where
-its rule puts it.
+Each scan is transcribed in pipeline/data/rules-zarasu-r-<day>.json (RULES_DIR, RULES_GLOB;
+<day> the one its link names) with its address and SHA-256. Every day the build downloads the
+scans the page links and looks up each one's transcription by its hash. The rules become dates
+(Rule, with svara.Rule's nth weekday of the month) from `--keep-days` ago (or the day the scan
+applies from) to the day before the next scan applies, the last one to HORIZON_DAYS ahead: rules
+don't end, so mixed waste never runs out. A scan no transcription has (a new or a changed one)
+fails the build ("the published scan … changed or is new (hash …); transcribe it in
+pipeline/data/rules-zarasu-r-<day>.json") and the workflow keeps yesterday's folder, so
+ScheduleDataStale tells the owner to transcribe it (CONTRIBUTING.md). The scans say nothing
+about holidays: a pickup on a public holiday stays where its rule puts it.
 
 **Packaging and glass** are one table of six schedules ("1 grafikas" to "6 grafikas"), each a
 row of a day a month for packaging (the blue containers) and one for glass (the green ones, "-"
@@ -58,9 +58,9 @@ town's routes list the streets of its private houses, a street with some of its 
 street, as sirvintos.Routes reads Širvintos'. A settlement with another in brackets ("Dusetų m.
 (Padustėlio k.) Vytauto Striogos g. 1, 2, ...", 2027: a part of a village the register now has
 in the town) names streets of either: each street goes to those of the two that have it, some
-houses being one more choice in both. No street gets "no pickup": the shared containers
-of apartment buildings have a file of their own, and a street no route names is left to the
-app, which offers the town's routes.
+houses being one more choice in both; one neither has is reported. No street gets "no
+pickup": the shared containers of apartment buildings have a file of their own, and a street no
+route names is left to the app, which offers the town's routes.
 
 Writes <out>/schedule.json and <out>/addresses.json in the format of the Vilniaus r. files.
 Run: python -m schedule_pipeline.zarasai --out ../site/zarasu-r
@@ -97,11 +97,11 @@ LABEL = "Zarasų r."
 # The elderships of the municipality (register names); Zarasai is in Zarasų sen., Dusetos in
 # Dusetų sen.
 ELDERSHIPS = frozenset({"Dusetų", "Imbrado", "Salako", "Turmanto", "Zarasų"})
-# The transcriptions of the mixed waste scans, one file per scan (rules-zarasu-r-2026.json,
-# rules-zarasu-r-2027.json), found by their SHA-256.
+# The transcriptions of the mixed waste scans, a file per scan named by the day its link says
+# it applies from (rules-zarasu-r-2026-01-01.json), found by the scan's SHA-256.
 RULES_DIR = snapshot.DATA_DIR
 RULES_GLOB = "rules-zarasu-r-*.json"
-RULES_PATH = "pipeline/data/rules-zarasu-r-<year>.json"
+RULES_PATH = "pipeline/data/rules-zarasu-r-<day>.json"
 # The rules' dates are calculated this far ahead (about 13 months), from `--keep-days` ago.
 HORIZON_DAYS = 400
 # The rows of the page's table that are read, by the start of their first cell (folded).
@@ -416,10 +416,14 @@ class Routes(aratc.Routes):
     ) -> list[int | None]:
         """The settlements a street of `owner` goes to: one in brackets after another
         ("Dusetų m. (Padustėlio k.) Alyvų g.") shares its streets with it, so each of the two
-        that has the street (or, if neither has it, the one in brackets, which reports it)."""
+        that has the street. One neither has is reported and goes to neither: the pair is only
+        its streets, never a whole settlement."""
         if owner is None or owner == _TOWN or found[owner].kind != "part":
             return [owner]
-        return [i for i in (owner - 1, owner) if self._has(named[i], text)] or [owner]
+        having = [i for i in (owner - 1, owner) if self._has(named[i], text)]
+        if not having:
+            self.unknown.append(f"{found[owner].text}: {text}")
+        return having
 
     def _section(self, eldership: str, places: list[str]) -> str:
         """One eldership's places, as aratc.Routes reads them (see the class)."""
@@ -611,6 +615,20 @@ def select_files(files: list[ScheduleFile], today: date, keep_days: int) -> list
     return selected
 
 
+def same_day(files: list[ScheduleFile]) -> list[str]:
+    """Warnings for files of one kind that apply from the same day: select_files reads the one
+    linked last (a correction), and these say which ones it left out."""
+    notes = []
+    for i, file in enumerate(files):
+        later = [f for f in files[i + 1 :] if (f.kind, f.since) == (file.kind, file.since)]
+        if later:
+            notes.append(
+                f"{file.file_name}: not read, {later[-1].file_name} applies from the same day "
+                f"({file.since}) and is linked after it"
+            )
+    return notes
+
+
 def _get(url: str) -> bytes:
     # With the project's own user agent (http.USER_AGENT). zarasai.lt answers GitHub's runners
     # 403; it serves a machine in Lithuania.
@@ -628,11 +646,13 @@ _RECAPTCHA_KEY = re.compile(rb"\b6L[0-9A-Za-z_-]{38}")
 
 def _fetch(
     today: date, keep_days: int, get: Callable[[str], bytes]
-) -> tuple[bytes, list[ScheduleFile], dict[str, bytes]]:
-    """The page, the files the build reads from it (select_files) and their contents by URL."""
+) -> tuple[bytes, list[ScheduleFile], dict[str, bytes], list[str]]:
+    """The page, the files the build reads from it (select_files), their contents by URL, and
+    the warnings of same_day."""
     html = get(PAGE_URL)
-    files = select_files(find_files(html.decode("utf-8", errors="replace")), today, keep_days)
-    return html, files, {f.url: get(f.url) for f in files}
+    linked = find_files(html.decode("utf-8", errors="replace"))
+    files = select_files(linked, today, keep_days)
+    return html, files, {f.url: get(f.url) for f in files}, same_day(linked)
 
 
 def download(today: date, keep_days: int) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
@@ -640,15 +660,15 @@ def download(today: date, keep_days: int) -> tuple[list[tuple[SourceFile, bytes]
     there is a copy (COPY_DIR), the copy's, with a warning that says how old it is, as
     sirvintos.download does."""
     try:
-        _, files, contents = _fetch(today, keep_days, _get)
-        return [(f, contents[f.url]) for f in files], []
+        _, files, contents, notes = _fetch(today, keep_days, _get)
+        return [(f, contents[f.url]) for f in files], notes
     except OSError as error:
         if not (COPY_DIR / snapshot.SITE_COPY_INDEX).exists():
             raise
-        _, files, contents = _fetch(today, keep_days, partial(snapshot.site_copy, COPY_DIR))
+        _, files, contents, notes = _fetch(today, keep_days, partial(snapshot.site_copy, COPY_DIR))
         note = snapshot.site_copy_note(PAGE_URL, error, COPY_DIR, today)
         print(note, file=sys.stderr)
-        return [(f, contents[f.url]) for f in files], [note]
+        return [(f, contents[f.url]) for f in files], [note, *notes]
 
 
 def save_copy(folder: Path | None = None, today: date | None = None) -> bool:
@@ -657,7 +677,7 @@ def save_copy(folder: Path | None = None, today: date | None = None) -> bool:
     so a new scan or packaging file comes within a day. False if the files were those of the
     copy already there, which is then left as it is."""
     today = today or snapshot.utc_today()
-    html, files, contents = _fetch(today, 31, _get)
+    html, files, contents, _ = _fetch(today, 31, _get)
     html = _RECAPTCHA_KEY.sub(b"6L_REDACTED", html)
     saved = [(f.url, contents[f.url]) for f in files]
     return snapshot.save_site_copy(folder or COPY_DIR, PAGE_URL, html, saved, today)
@@ -674,7 +694,7 @@ def parse_mixed(source: SourceFile, content: bytes) -> ParseResult:
     rules = transcriptions().get(digest)
     if rules is None:
         since = getattr(source, "since", None)
-        path = RULES_PATH.replace("<year>", str(since.year)) if since else RULES_PATH
+        path = RULES_PATH.replace("<day>", since.isoformat()) if since else RULES_PATH
         raise build.ValidationError(
             f"the published scan {source.file_name} changed or is new (hash {digest}); "
             f"transcribe it in {path}"

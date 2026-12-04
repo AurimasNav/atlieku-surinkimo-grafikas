@@ -268,7 +268,7 @@ the same day.
 left out as in the site copy), when it linked the 2027 files too, and `pakuotes-2027.pdf` the 2027
 packaging and glass PDF it links ("grafikaspakuotes_2027nr.2.pdf"). The mixed waste scans
 ("misriu.pdf" and "1.-misrios.pdf", 1.4 MB of images each) aren't kept: `test_zarasai` reads the
-committed transcriptions in `pipeline/data/rules-zarasu-r-2026.json` and `-2027.json` with the
+committed transcriptions in `pipeline/data/rules-zarasu-r-2026-01-01.json` and `-2027-01-01.json` with the
 hashes of a few test bytes in place of the scans'.
 
 `kaisiadorys/` has the schedules page of SĮ „Kaišiadorių paslaugos“

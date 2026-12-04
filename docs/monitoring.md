@@ -351,7 +351,7 @@ file, or a new sheet of rules, reaches the site within a day of being posted.
 `zarasai` is Zarasų r., from the municipality's page: mixed waste is a scanned image of rules
 ("2-ą ir paskutinį mėnesio pirmadienį", the second and the last Monday of the month, and the
 places of each route), which can't be read as text. Each scan is transcribed once into its
-own `pipeline/data/rules-zarasu-r-<year>.json`, with its address and SHA-256. The page links a
+own `pipeline/data/rules-zarasu-r-<day>.json`, with its address and SHA-256. The page links a
 file per year ("Nuo 2026-01-01; Nuo 2027-01-01"); each applies until the day before the next one
 of its kind, and is read until a month after that. Every day the build downloads the scans the
 page links and looks up each one's transcription by its hash: the rules become dates from a
@@ -360,7 +360,7 @@ about 13 months ahead, so the mixed waste schedule never runs out and `ScheduleD
 doesn't watch it. Next year's routes that cover the same places as one of this year's continue
 it; the others wait for their year with a build warning. If a scan has no transcription (a new
 or a changed one), or the page links none, the build fails ("the published scan … changed or is
-new (hash …); transcribe it in pipeline/data/rules-zarasu-r-<year>.json") and yesterday's
+new (hash …); transcribe it in pipeline/data/rules-zarasu-r-<day>.json") and yesterday's
 `zarasu-r/` is kept, so `ScheduleDataStale` fires for `zarasai` the next day: transcribe the new
 scan (CONTRIBUTING.md) and merge the PR.
 Packaging and glass come from a text PDF, a year at a time, read as usual. Both are one part,

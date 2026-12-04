@@ -176,12 +176,12 @@ and the list differ.
 
 **When Zarasų r. publishes a new mixed waste scan.** Its mixed waste schedules are scanned
 images of rules ("2-ą ir paskutinį mėnesio pirmadienį – Zarasų sen. Šaltupės g. …"), so each is
-transcribed by hand into its own `pipeline/data/rules-zarasu-r-<year>.json`, with the scan's
-address and SHA-256 (2026's and 2027's are there). When the page links a scan no transcription
+transcribed by hand into its own `pipeline/data/rules-zarasu-r-<day>.json` (`<day>` the one its
+link says it applies from), with the scan's address and SHA-256 (2026's and 2027's are there). When the page links a scan no transcription
 has the hash of (next year's, or a corrected one; the daily refresh of the site copies takes it
 into `pipeline/data/schedules-zarasu-r/`, as zarasai.lt refuses GitHub's runners), the daily
 build fails with "the published scan … changed or is new (hash …); transcribe it in
-pipeline/data/rules-zarasu-r-<year>.json", the site keeps yesterday's Zarasų r. data and
+pipeline/data/rules-zarasu-r-<day>.json", the site keeps yesterday's Zarasų r. data and
 `ScheduleDataStale` fires the next day (docs/monitoring.md). To transcribe it:
 
 1. Take the scan from the copy, `pipeline/data/schedules-zarasu-r/` (or download the one the
@@ -189,9 +189,10 @@ pipeline/data/rules-zarasu-r-<year>.json", the site keeps yesterday's Zarasų r.
    <https://www.zarasai.lt/veiklos-sritys/aplinkos-apsauga/atlieku-tvarkymas/269> links by the
    day it applies from) and check that its SHA-256 (`sha256sum misriu.pdf`, or `Get-FileHash`
    in PowerShell) is the hash in the error.
-2. Its pages are images: open it in a PDF viewer, zoomed in. Start from the transcription of
-   the scan it follows (a new file for next year's; for a corrected scan, the file of the one it
-   replaces, as the page no longer links that one). In the JSON, set `url`, `sha256`
+2. Its pages are images: open it in a PDF viewer, zoomed in. Copy the transcription of the
+   scan it follows into the file the error names, and keep the older files while the page links
+   their scans (each is read until a month after the next one starts). A corrected scan linked
+   from the same day replaces the old one's file. In the JSON, set `url`, `sha256`
    (lower case), the date it was approved (above the title) and `transcribed`, and write one
    entry in `rules` per paragraph, in the scan's order: `rule` is its words as printed ("1-ą ir
    3-ą mėnesio antradienį", "PIRMAS MĖN. PIRMADIENIS"), `weekday` and `weeks` what they mean

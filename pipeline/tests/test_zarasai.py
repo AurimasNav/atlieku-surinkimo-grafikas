@@ -37,7 +37,7 @@ def scan(tmp_path, monkeypatch):
     folder = tmp_path / "rules"
     folder.mkdir()
     for year, content in ((2026, SCAN), (2027, SCAN_2027)):
-        name = f"rules-zarasu-r-{year}.json"
+        name = f"rules-zarasu-r-{year}-01-01.json"
         data = json.loads((zarasai.RULES_DIR / name).read_text(encoding="utf-8"))
         data["sha256"] = hashlib.sha256(content).hexdigest()
         (folder / name).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -215,6 +215,12 @@ def test_each_file_applies_until_the_next_of_its_kind():
     corrected = replace(scan, url=f"{UPLOADS}2026/12/misriu-2.pdf", file_name="misriu-2.pdf")
     selected = zarasai.select_files([scan, corrected, packaging], date(2026, 12, 4), 31)
     assert [f.file_name for f in selected] == ["misriu-2.pdf", packaging.file_name]
+    # ... which the build says (same_day: a warning of download()).
+    assert zarasai.same_day([scan, corrected, packaging, scan_2027]) == [
+        "misriu.pdf: not read, misriu-2.pdf applies from the same day (2026-01-01) and is "
+        "linked after it"
+    ]
+    assert zarasai.same_day(files) == []
     # A file linked before a later one of its kind stays: the page's order doesn't matter.
     selected = zarasai.select_files([scan_2027, scan, packaging], date(2026, 12, 4), 31)
     assert [f.file_name for f in selected] == ["misriu.pdf", "1.-misrios.pdf", packaging.file_name]
@@ -296,7 +302,7 @@ def test_the_nth_and_the_last_weekday_of_the_month():
 
 
 def committed(year):
-    return zarasai.load_rules(zarasai.RULES_DIR / f"rules-zarasu-r-{year}.json")
+    return zarasai.load_rules(zarasai.RULES_DIR / f"rules-zarasu-r-{year}-01-01.json")
 
 
 def test_the_transcription():
@@ -338,14 +344,18 @@ def test_the_2027_transcription():
 
 
 def test_two_transcriptions_of_one_scan_fail(tmp_path):
-    for name in ("rules-zarasu-r-2026.json", "rules-zarasu-r-2026-again.json"):
-        (tmp_path / name).write_bytes((zarasai.RULES_DIR / "rules-zarasu-r-2026.json").read_bytes())
+    for name in ("rules-zarasu-r-2026-01-01.json", "rules-zarasu-r-2026-01-01-again.json"):
+        (tmp_path / name).write_bytes(
+            (zarasai.RULES_DIR / "rules-zarasu-r-2026-01-01.json").read_bytes()
+        )
     with pytest.raises(ValueError, match="a second transcription of"):
         zarasai.transcriptions(sorted(tmp_path.iterdir()))
 
 
 def edited(tmp_path, change):
-    data = json.loads((zarasai.RULES_DIR / "rules-zarasu-r-2026.json").read_text(encoding="utf-8"))
+    data = json.loads(
+        (zarasai.RULES_DIR / "rules-zarasu-r-2026-01-01.json").read_text(encoding="utf-8")
+    )
     change(data["rules"][0])
     path = tmp_path / "rules.json"
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -467,7 +477,7 @@ def test_a_changed_scan_fails_with_its_new_hash(scan):
     digest = hashlib.sha256(other).hexdigest()
     message = (
         f"the published scan misriu.pdf changed or is new (hash {digest}); "
-        "transcribe it in pipeline/data/rules-zarasu-r-2026.json"
+        "transcribe it in pipeline/data/rules-zarasu-r-2026-01-01.json"
     )
     with pytest.raises(ValidationError) as error:
         zarasai.parse_file(file, other)
@@ -699,6 +709,34 @@ def test_names_written_otherwise(part):
     assert starting(aviliai, "Kaimai ir miesteliai: Julijanavos k.")
 
 
+@pytest.mark.parametrize(
+    ("places", "settlements"),
+    [
+        # A street neither settlement has is reported; the other streets stay.
+        (
+            "Dusetų m. (Padustėlio k.) Alyvų g., Nebūtų g., Kraštų k.",
+            {"Dusetos": ["Alyvų"], "Kraštai": None},
+        ),
+        # Never the whole settlement in brackets, nor the whole one before it.
+        ("Dusetų m. (Užtiltės k.) Nebūtų g. 12, 14, Kraštų k.", {"Kraštai": None}),
+    ],
+)
+def test_a_settlement_in_brackets_is_only_its_streets(places, settlements):
+    reader = zarasai.Routes(zarasai.Index(REGISTRY), zarasai.PROVIDER, {})
+    area = zarasai.Area("household", f"Dusetų sen. {places}", zarasai.LABEL, dates=set())
+    clauses, _ = reader.clauses(area)
+    found = {}
+    for settlement, clause in clauses:
+        streets = sorted(
+            name
+            for code in clause.streets or []
+            for name in [next(x.name for x in settlement.streets if f"s{x.code}" == code)]
+        )
+        found[settlement.name] = streets or None
+    assert found == settlements
+    assert any("Nebūtų g." in u for u in reader.unknown)
+
+
 def test_a_packaging_village_of_a_name_several_elderships_have(part):
     """The packaging file names no elderships: its "Sniegiškių k.", with Dimitriškės, Štadviliai
     and Gružtai, is Zarasų sen.'s, not Dusetų sen.'s or Salako sen.'s."""
@@ -902,7 +940,9 @@ def test_a_changed_scan_writes_nothing(scan, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(build, "live_or_snapshot", lambda name, live, snap: (snap()[0], None))
     assert zarasai.main(["--out", str(tmp_path)]) == 1
     assert not (tmp_path / "schedule.json").exists()
-    assert "transcribe it in pipeline/data/rules-zarasu-r-2026.json" in capsys.readouterr().err
+    assert (
+        "transcribe it in pipeline/data/rules-zarasu-r-2026-01-01.json" in capsys.readouterr().err
+    )
 
 
 def test_pages_without_the_files_fail(tmp_path, monkeypatch):
