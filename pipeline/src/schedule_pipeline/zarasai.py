@@ -2,17 +2,20 @@
 individual containers of the whole municipality: mixed waste, emptied by UAB „Zarasų būstas“,
 and packaging and glass, by UAB „Zarasų komunalininkas“.
 
-The page has a table of the kinds of waste, each with its schedule linked by the day it
-applies from:
+The page has a table of the kinds of waste, each with its schedules linked by the day they
+apply from:
 
     Atliekų rūšis                                         Išvežimo grafikas
-    Komunalinės atliekos                                  Nuo 2026-01-01      a scan
-    Antrinės žaliavos (stiklas, plastikas, popierius)     Nuo 2026-01-01      a PDF made in Word
-    Maisto atliekos                                       Nuo 2026-01-01      a scan (not read)
+    Komunalinės atliekos                                  Nuo 2026-01-01; Nuo 2027-01-01   scans
+    Antrinės žaliavos (stiklas, plastikas, popierius)     Nuo 2026-01-01; Nuo 2027-01-01   PDFs
+    Maisto atliekos                                       Nuo 2026-01-01; Nuo 2027-01-01   not read
 
-The files are found by these texts. Not read: food waste (a scanned table of dates for streets
-of Zarasai and for Dusetos and Užtiltė), the shared containers ("Kolektyvinio naudojimo
-konteinerių išvežimo grafikai"), textiles, cooking oil and bulky waste.
+The files are found by these texts. A file applies from the day its link names until the day
+before the next file of its kind starts (select_files); one whose period ended more than
+`--keep-days` ago isn't read. Next year's routes continue this year's that cover the same places
+(tratc.combine); the others wait until their year starts. Not read: food waste (a scanned table
+of dates for streets of Zarasai and for Dusetos), the shared containers ("Kolektyvinio
+naudojimo konteinerių išvežimo grafikai"), textiles, cooking oil and bulky waste.
 
 **Mixed waste** is a scan of three pages without text: a paragraph per route, the weekdays of
 the month it is emptied on, then its places after each eldership, printed in bold:
@@ -20,13 +23,15 @@ the month it is emptied on, then its places after each eldership, printed in bol
     2-ą ir paskutinį mėnesio pirmadienį – Zarasų sen. Šaltupės g. nuo 66 nr. iki 70 nr., ...
     PIRMAS MĖN. PIRMADIENIS     Imbrado sen. Avilių mstl., ... Dusetų sen. Antazavės mstl., ...
 
-It is transcribed in pipeline/data/rules-zarasu-r.json (RULES_FILE) with the scan's address and
-SHA-256. Every day the build downloads the scan the page links and compares its hash. While it is
-the same, the rules become dates (Rule, with svara.Rule's nth weekday of the month) from
-`--keep-days` ago to HORIZON_DAYS ahead: rules don't end, so mixed waste never runs out. If the
-scan changed, the build fails ("the published scan changed (new hash …); re-transcribe
-pipeline/data/rules-zarasu-r.json") and the workflow keeps yesterday's folder, so
-ScheduleDataStale tells the owner to transcribe it again (CONTRIBUTING.md). The scan says nothing
+Each scan is transcribed in pipeline/data/rules-zarasu-r-<day>.json (RULES_DIR, RULES_GLOB;
+<day> the one its link names) with its address and SHA-256. Every day the build downloads the
+scans the page links and looks up each one's transcription by its hash. The rules become dates
+(Rule, with svara.Rule's nth weekday of the month) from `--keep-days` ago (or the day the scan
+applies from) to the day before the next scan applies, the last one to HORIZON_DAYS ahead: rules
+don't end, so mixed waste never runs out. A scan no transcription has (a new or a changed one)
+fails the build ("the published scan … changed or is new (hash …); transcribe it in
+pipeline/data/rules-zarasu-r-<day>.json") and the workflow keeps yesterday's folder, so
+ScheduleDataStale tells the owner to transcribe it (CONTRIBUTING.md). The scans say nothing
 about holidays: a pickup on a public holiday stays where its rule puts it.
 
 **Packaging and glass** are one table of six schedules ("1 grafikas" to "6 grafikas"), each a
@@ -36,7 +41,8 @@ k., ..."). A file a year, made in December (the 2026 one on 29 December 2025).
 
 Both companies are one provider, the publisher, as for Širvintų r.: the app takes a settlement's
 schedules from one location, so two providers can't share the municipality's settlements. A
-changed scan therefore holds back a new packaging file too, until the scan is transcribed again.
+scan without its transcription therefore holds back a new packaging file too, until it is
+transcribed.
 
 zarasai.lt answers GitHub's runners 403. Where it doesn't answer, the page and its files are read
 from their copy in pipeline/data/schedules-zarasu-r/ (COPY_DIR, save_copy, refreshed daily from a
@@ -49,9 +55,12 @@ streets ("Užtiltės k. Vasaknų g. 12, 14, ...": some houses, one more choice f
 to the village's other route), and the streets of the eldership's town (Zarasai, Dusetos): the
 town's routes list the streets of its private houses, a street with some of its houses
 ("Aušros g. 7, 8, 10, ...", "Vilniaus g. nuo Salos g. iki Vytauto g. sankryžos") being that
-street, as sirvintos.Routes reads Širvintos'. No street gets "no pickup": the shared containers
-of apartment buildings have a file of their own, and a street no route names is left to the
-app, which offers the town's routes.
+street, as sirvintos.Routes reads Širvintos'. A settlement with another in brackets ("Dusetų m.
+(Padustėlio k.) Vytauto Striogos g. 1, 2, ...", 2027: a part of a village the register now has
+in the town) names streets of either: each street goes to those of the two that have it, some
+houses being one more choice in both; one neither has is reported. No street gets "no
+pickup": the shared containers of apartment buildings have a file of their own, and a street no
+route names is left to the app, which offers the town's routes.
 
 Writes <out>/schedule.json and <out>/addresses.json in the format of the Vilniaus r. files.
 Run: python -m schedule_pipeline.zarasai --out ../site/zarasu-r
@@ -76,7 +85,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 import pdfplumber
 
-from . import aratc, build, http, maatc, raseiniai, snapshot, svara
+from . import aratc, build, http, maatc, raseiniai, snapshot, svara, tratc
 from .dates import WEEKDAY_NAMES, month_end
 from .locations import _SECTION_ITEM, Index
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
@@ -88,9 +97,11 @@ LABEL = "Zarasų r."
 # The elderships of the municipality (register names); Zarasai is in Zarasų sen., Dusetos in
 # Dusetų sen.
 ELDERSHIPS = frozenset({"Dusetų", "Imbrado", "Salako", "Turmanto", "Zarasų"})
-# The transcription of the mixed waste scan.
-RULES_FILE = snapshot.DATA_DIR / "rules-zarasu-r.json"
-RULES_PATH = "pipeline/data/rules-zarasu-r.json"
+# The transcriptions of the mixed waste scans, a file per scan named by the day its link says
+# it applies from (rules-zarasu-r-2026-01-01.json), found by the scan's SHA-256.
+RULES_DIR = snapshot.DATA_DIR
+RULES_GLOB = "rules-zarasu-r-*.json"
+RULES_PATH = "pipeline/data/rules-zarasu-r-<day>.json"
 # The rules' dates are calculated this far ahead (about 13 months), from `--keep-days` ago.
 HORIZON_DAYS = 400
 # The rows of the page's table that are read, by the start of their first cell (folded).
@@ -155,18 +166,21 @@ def parse_rule(text: str) -> Rule | None:
 
 _UPPER = "A-ZĄČĘĖĮŠŲŪŽ"
 _WORD = rf"[{_UPPER}][\wąčęėįšųūž-]*"
-# A settlement: "Padustėlio k.", "Apkartų I k.", "Avilių mstl.", "Veselavos k" (without its dot),
-# and what follows it in the same place: its street, its houses, or a place after a missing
-# comma ("Kartašovkos vs. Suvieko k.").
-_PLACE = re.compile(
-    rf"(?P<place>{_WORD}(?:\s+{_WORD})?(?:\s+I{{1,3}})?\s+(?:k|vs|mstl|m)\b\.?)(?:\s+(?P<rest>.+))?"
-)
+# A settlement: "Padustėlio k.", "Apkartų I k.", "Avilių mstl.", "Veselavos k" (without its dot).
+_SETTLEMENT = rf"{_WORD}(?:\s+{_WORD})?(?:\s+I{{1,3}})?\s+(?:k|vs|mstl|m)\b\.?"
+# A settlement and what follows it in the same place: its street, its houses, a place after a
+# missing comma ("Kartašovkos vs. Suvieko k."), or another settlement in brackets and its
+# streets ("Dusetų m. (Padustėlio k.) Alyvų g.").
+_PLACE = re.compile(rf"(?P<place>{_SETTLEMENT})(?:\s+(?P<rest>.+))?")
+_BRACKET = re.compile(rf"\((?P<place>{_SETTLEMENT})\)\s+(?P<rest>.+)")
 # A street: "Šaltupės g.", "K. Būgos g.", "Dariaus ir Girėno g.", "Suvieko kel.", and what follows.
 _STREET = re.compile(rf"(?P<street>[{_UPPER}][^,]*?\s(?:g|skg|kel|al|pl|a)\.)(?:\s+(?P<rest>.+))?")
 # Some houses: "7, 8, 10, 10A", "nuo 66 nr. iki 70 nr.", "6, 8, 10, 12 nr. ir nuo 17 nr. iki 47
-# nr.", "1, 2, 3, 4, 5, 7, 9, 11 ir 15 nr.".
+# nr.", "1, 2, 3, 4, 5, 7, 9, 11 ir 15 nr.", "15,16." (a full stop after them, 2027).
 _HOUSE = r"\d+[A-Z]?(?:\s*nr\.)?"
-_HOUSES = re.compile(rf"(?:nuo\s+)?{_HOUSE}(?:(?:\s*,\s*|\s+ir\s+(?:nuo\s+)?|\s+iki\s+){_HOUSE})*")
+_HOUSES = re.compile(
+    rf"(?:nuo\s+)?{_HOUSE}(?:(?:\s*,\s*|\s+ir\s+(?:nuo\s+)?|\s+iki\s+){_HOUSE})*\.?"
+)
 # A part of a street: "nuo Salos g. iki Vytauto g. sankryžos".
 _BETWEEN = re.compile(r"nuo\s+[^,]+?\s(?:g|skg)\.\s+iki\s+[^,]+?\s(?:g|skg)\.\s+sankryžos")
 # "Kauno g. išskyrus nurodytus ketvirtadienį ir pirmadienį": the street but the houses the
@@ -178,9 +192,10 @@ _SECTIONS = re.compile(rf"\b({'|'.join(sorted(ELDERSHIPS))}) sen\. ")
 
 
 class _Token(NamedTuple):
-    """A settlement ("place") or a street of a rule's places. A street's `houses`: only some of
-    its houses; `attached`: written after its settlement without a comma ("Vencavų k. Vencavo
-    g. 13")."""
+    """A settlement ("place"), a settlement in brackets after another ("part": "Dusetų m.
+    (Padustėlio k.)", the streets after it are either's) or a street of a rule's places. A
+    street's `houses`: only some of its houses; `attached`: written after its settlement without
+    a comma ("Vencavų k. Vencavo g. 13")."""
 
     kind: str
     text: str
@@ -196,16 +211,23 @@ def _street(text: str, attached: bool) -> _Token:
     return _Token("street", found["street"], bool(rest) and not _EXCEPT.fullmatch(rest), attached)
 
 
+def _dotted(settlement: str) -> str:
+    return settlement if settlement.endswith(".") else f"{settlement}."
+
+
 def tokens(place: str) -> list[_Token]:
-    """The settlements and streets of one place of a rule (rules-zarasu-r.json): "Padustėlio k.
-    Vytauto Striogos g. 1, 2, ...", "Likančių k. 1, 2" (houses of a village without streets: the
-    village), "Kauno g. nuo 44 nr. iki 90 nr.". Places of no known kind raise ValueError."""
+    """The settlements and streets of one place of a rule (rules-zarasu-r-*.json): "Padustėlio
+    k. Vytauto Striogos g. 1, 2, ...", "Likančių k. 1, 2" (houses of a village without streets:
+    the village), "Kauno g. nuo 44 nr. iki 90 nr.", "Dusetų m. (Padustėlio k.) Alyvų g." (a
+    settlement in brackets, then a street). Places of no known kind raise ValueError."""
     if found := _PLACE.fullmatch(place):
-        settlement = found["place"]
-        head = [_Token("place", settlement if settlement.endswith(".") else f"{settlement}.")]
+        head = [_Token("place", _dotted(found["place"]))]
         rest = found["rest"]
         if rest is None or _HOUSES.fullmatch(rest):
             return head
+        if bracket := _BRACKET.fullmatch(rest):
+            part = _Token("part", _dotted(bracket["place"]))
+            return [*head, part, _street(bracket["rest"], attached=True)]
         if _PLACE.fullmatch(rest):
             return head + tokens(rest)
         return [*head, _street(rest, attached=True)]
@@ -243,17 +265,23 @@ _TOP_KEYS = {"url", "sha256", "title", "approved", "transcribed", "notes", "rule
 _RULE_KEYS = {"rule", "weekday", "weeks", "places"}
 
 
-def load_rules(path: Path | None = None) -> Transcription:
-    """The transcription of the mixed waste scan. Strict: other keys, a rule in other words or
+def rules_files() -> list[Path]:
+    """The transcriptions of the mixed waste scans (RULES_GLOB in RULES_DIR)."""
+    return sorted(RULES_DIR.glob(RULES_GLOB))
+
+
+def load_rules(path: Path) -> Transcription:
+    """The transcription of one mixed waste scan. Strict: other keys, a rule in other words or
     whose words aren't its weekday and weeks, an eldership the municipality doesn't have, places
     of no known kind, a place that would be read as two, and two rules of the same places raise
     ValueError."""
-    data = json.loads((path or RULES_FILE).read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    name = f"pipeline/data/{path.name}"
     if set(data) - _TOP_KEYS or not re.fullmatch(r"[0-9a-f]{64}", data["sha256"]):
-        raise ValueError(f"{RULES_PATH}: keys {sorted(data)}, sha256 {data.get('sha256')!r}")
+        raise ValueError(f"{name}: keys {sorted(data)}, sha256 {data.get('sha256')!r}")
     rules: list[MixedRule] = []
     for entry in data["rules"]:
-        where = f"{RULES_PATH}: {entry.get('rule')!r}"
+        where = f"{name}: {entry.get('rule')!r}"
         if set(entry) != _RULE_KEYS:
             raise ValueError(f"{where}: keys {sorted(entry)}")
         rule = parse_rule(entry["rule"])
@@ -276,8 +304,20 @@ def load_rules(path: Path | None = None) -> Transcription:
             texts.append(f"{eldership} sen. {', '.join(places)}")
         rules.append(MixedRule(entry["rule"], rule, " ".join(texts)))
     if len({r.name for r in rules}) != len(rules):
-        raise ValueError(f"{RULES_PATH}: two rules of the same places")
+        raise ValueError(f"{name}: two rules of the same places")
     return Transcription(data["url"], data["sha256"], tuple(rules))
+
+
+def transcriptions(paths: list[Path] | None = None) -> dict[str, Transcription]:
+    """The transcriptions of the scans (rules_files()), by the scan's SHA-256. Each is checked
+    (load_rules); two of the same scan raise ValueError."""
+    found: dict[str, Transcription] = {}
+    for path in rules_files() if paths is None else paths:
+        rules = load_rules(path)
+        if rules.sha256 in found:
+            raise ValueError(f"pipeline/data/{path.name}: a second transcription of {rules.url}")
+        found[rules.sha256] = rules
+    return found
 
 
 # --- the places ------------------------------------------------------------------
@@ -286,6 +326,8 @@ def load_rules(path: Path | None = None) -> Transcription:
 _FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
     # "Avilių.mstl." (packaging).
     (re.compile(r"(?<=\w)\.(?=mstl\.)"), " "),
+    # "Rokėnų k.,Gipėnų k." (packaging, 2027): no space after the comma.
+    (re.compile(rf",(?=[{_UPPER}])"), ", "),
 )
 # The owner of a street of the eldership's town (Routes._section).
 _TOWN = -1
@@ -369,10 +411,24 @@ class Routes(aratc.Routes):
             self.streets(s, street, found["name"], found["type"]) for s in settlements
         )
 
+    def _owners(
+        self, found: list[_Token], named: dict[int, list[Settlement]], owner: int | None, text: str
+    ) -> list[int | None]:
+        """The settlements a street of `owner` goes to: one in brackets after another
+        ("Dusetų m. (Padustėlio k.) Alyvų g.") shares its streets with it, so each of the two
+        that has the street. One neither has is reported and goes to neither: the pair is only
+        its streets, never a whole settlement."""
+        if owner is None or owner == _TOWN or found[owner].kind != "part":
+            return [owner]
+        having = [i for i in (owner - 1, owner) if self._has(named[i], text)]
+        if not having:
+            self.unknown.append(f"{found[owner].text}: {text}")
+        return having
+
     def _section(self, eldership: str, places: list[str]) -> str:
         """One eldership's places, as aratc.Routes reads them (see the class)."""
         found = [t for place in places for t in tokens(place)]
-        named = {i: self._named(t, eldership) for i, t in enumerate(found) if t.kind == "place"}
+        named = {i: self._named(t, eldership) for i, t in enumerate(found) if t.kind != "street"}
         town = [
             s
             for s in self.places[self.municipality.label]
@@ -382,7 +438,7 @@ class Routes(aratc.Routes):
         owners: dict[int, int | None] = {}
         before: int | None = None
         for i, token in enumerate(found):
-            if token.kind == "place":
+            if token.kind != "street":
                 before = i
                 continue
             after = next((j for j in named if j > i), None)
@@ -399,12 +455,18 @@ class Routes(aratc.Routes):
         streets: dict[int | None, list[str]] = {i: [] for i in [*named, _TOWN, None]}
         for i, owner in owners.items():
             token = found[i]
-            village = token.houses and owner not in (_TOWN, None)
-            streets[owner].append(f"{token.text} 0" if village else token.text)
+            for one in self._owners(found, named, owner, token.text):
+                village = token.houses and one not in (_TOWN, None)
+                streets[one].append(f"{token.text} 0" if village else token.text)
         parts = [f"{town[0].genitive} m. ({', '.join(streets[_TOWN])})"] if streets[_TOWN] else []
         for i in named:
             text = found[i].text
-            parts.append(f"{text} ({', '.join(streets[i])})" if streets[i] else text)
+            # A settlement with another in brackets, and that one, are only their streets there.
+            paired = found[i].kind == "part" or (i + 1 in named and found[i + 1].kind == "part")
+            if streets[i]:
+                parts.append(f"{text} ({', '.join(streets[i])})")
+            elif not paired:
+                parts.append(text)
         return f"{eldership} sen.: {', '.join(parts + streets[None])}"
 
 
@@ -445,10 +507,12 @@ MUNICIPALITY = maatc.Municipality(
 
 @dataclass
 class ScheduleFile(SourceFile):
-    """A file of the page, from the day its link names (`since`). The mixed waste scan's rules
-    give the dates from `start` to `end`."""
+    """A file of the page, from the day its link names (`since`) until the day before the next
+    file of its kind starts (`until`; None: no later file). A mixed waste scan's rules give the
+    dates from `start` to `end`."""
 
     since: date | None = None
+    until: date | None = None
     start: date | None = None
     end: date | None = None
 
@@ -486,11 +550,16 @@ class _Table(HTMLParser):
             self.link[1].append(data)
 
 
+# A link's words: the day its file applies from, with the punctuation between two links of a
+# cell around it ("Nuo 2026-01-01;", "Nuo 2027-01-01").
+_SINCE = re.compile(r"[\W_]*Nuo\s+(\d{4}-\d{2}-\d{2})[\W_]*")
+
+
 def find_files(html: str, page_url: str = PAGE_URL) -> list[ScheduleFile]:
     """The PDFs of the rows of mixed waste ("Komunalinės atliekos") and of packaging ("Antrinės
-    žaliavos (stiklas, plastikas, popierius)"), linked by the day they apply from ("Nuo
-    2026-01-01"). Strict: such a row without a link, or with a link of other words or to
-    another kind of file, raises ValueError."""
+    žaliavos (stiklas, plastikas, popierius)"), in their schedule cell (the second), each linked
+    by the day it applies from ("Nuo 2026-01-01; Nuo 2027-01-01"). Strict: such a row without a
+    link, or with a link of other words or to another kind of file, raises ValueError."""
     table = _Table()
     table.feed(html)
     files: list[ScheduleFile] = []
@@ -503,7 +572,7 @@ def find_files(html: str, page_url: str = PAGE_URL) -> list[ScheduleFile]:
         if not links:
             raise ValueError(f"the row {row[0][0]!r} links no schedule")
         for href, text in links:
-            since = re.fullmatch(r"Nuo (\d{4}-\d{2}-\d{2})", text)
+            since = _SINCE.fullmatch(text)
             url = urljoin(page_url, href)
             name = PurePosixPath(unquote(urlsplit(url).path)).name
             if not since or not name.lower().endswith(".pdf"):
@@ -513,18 +582,51 @@ def find_files(html: str, page_url: str = PAGE_URL) -> list[ScheduleFile]:
 
 
 def select_files(files: list[ScheduleFile], today: date, keep_days: int) -> list[ScheduleFile]:
-    """The mixed waste scan, with the window of its rules' dates (from `keep_days` ago, or the
-    day its link names, to HORIZON_DAYS ahead), and the packaging files (a year each). A page
-    without the scan or with two, or without a packaging file, raises ValidationError."""
-    scans = [f for f in files if f.kind == "household"]
-    if len(scans) != 1:
-        raise build.ValidationError(f"{len(scans)} mixed waste schedules on the page, not 1")
-    packaging = [f for f in files if f.kind == "packaging"]
-    if not packaging:
+    """The files to read, of each kind in the order of the day they apply from: each until the
+    day before the next one of its kind starts (`until`). Left out: a file whose period ended
+    more than `keep_days` ago, and one the next file replaces from its own first day (a
+    correction linked after it). The mixed waste scans get the window of their rules' dates:
+    from `keep_days` ago (or the day the scan applies from) to `until`, the last one to
+    HORIZON_DAYS ahead. A page without a mixed waste scan or a packaging file to read raises
+    ValidationError."""
+    cutoff = today - timedelta(days=keep_days)
+    horizon = today + timedelta(days=HORIZON_DAYS)
+    selected: list[ScheduleFile] = []
+    for kind in ROWS.values():
+        mine = sorted((f for f in files if f.kind == kind), key=lambda f: f.since or date.min)
+        for i, file in enumerate(mine):
+            after = mine[i + 1] if i + 1 < len(mine) else None
+            since = file.since or date.min
+            until = after.since - timedelta(days=1) if after and after.since else None
+            if until is not None and (until < since or until < cutoff):
+                continue
+            if kind == "household":
+                start, end = max(since, cutoff), min(until or horizon, horizon)
+                if start > end:
+                    continue  # it starts after the horizon
+                file = replace(file, until=until, start=start, end=end)
+            else:
+                file = replace(file, until=until)
+            selected.append(file)
+    if not any(f.kind == "household" for f in selected):
+        raise build.ValidationError("no mixed waste schedule on the page")
+    if not any(f.kind == "packaging" for f in selected):
         raise build.ValidationError("no packaging schedule on the page")
-    (scan,) = scans
-    start = max(scan.since or today, today - timedelta(days=keep_days))
-    return [replace(scan, start=start, end=today + timedelta(days=HORIZON_DAYS)), *packaging]
+    return selected
+
+
+def same_day(files: list[ScheduleFile]) -> list[str]:
+    """Warnings for files of one kind that apply from the same day: select_files reads the one
+    linked last (a correction), and these say which ones it left out."""
+    notes = []
+    for i, file in enumerate(files):
+        later = [f for f in files[i + 1 :] if (f.kind, f.since) == (file.kind, file.since)]
+        if later:
+            notes.append(
+                f"{file.file_name}: not read, {later[-1].file_name} applies from the same day "
+                f"({file.since}) and is linked after it"
+            )
+    return notes
 
 
 def _get(url: str) -> bytes:
@@ -544,27 +646,29 @@ _RECAPTCHA_KEY = re.compile(rb"\b6L[0-9A-Za-z_-]{38}")
 
 def _fetch(
     today: date, keep_days: int, get: Callable[[str], bytes]
-) -> tuple[bytes, list[ScheduleFile], dict[str, bytes]]:
-    """The page, the files the build reads from it (select_files) and their contents by URL."""
+) -> tuple[bytes, list[ScheduleFile], dict[str, bytes], list[str]]:
+    """The page, the files the build reads from it (select_files), their contents by URL, and
+    the warnings of same_day."""
     html = get(PAGE_URL)
-    files = select_files(find_files(html.decode("utf-8", errors="replace")), today, keep_days)
-    return html, files, {f.url: get(f.url) for f in files}
+    linked = find_files(html.decode("utf-8", errors="replace"))
+    files = select_files(linked, today, keep_days)
+    return html, files, {f.url: get(f.url) for f in files}, same_day(linked)
 
 
 def download(today: date, keep_days: int) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
-    """The scan and the packaging files from the page or, where the site doesn't answer and
+    """The scans and the packaging files from the page or, where the site doesn't answer and
     there is a copy (COPY_DIR), the copy's, with a warning that says how old it is, as
     sirvintos.download does."""
     try:
-        _, files, contents = _fetch(today, keep_days, _get)
-        return [(f, contents[f.url]) for f in files], []
+        _, files, contents, notes = _fetch(today, keep_days, _get)
+        return [(f, contents[f.url]) for f in files], notes
     except OSError as error:
         if not (COPY_DIR / snapshot.SITE_COPY_INDEX).exists():
             raise
-        _, files, contents = _fetch(today, keep_days, partial(snapshot.site_copy, COPY_DIR))
+        _, files, contents, notes = _fetch(today, keep_days, partial(snapshot.site_copy, COPY_DIR))
         note = snapshot.site_copy_note(PAGE_URL, error, COPY_DIR, today)
         print(note, file=sys.stderr)
-        return [(f, contents[f.url]) for f in files], [note]
+        return [(f, contents[f.url]) for f in files], [note, *notes]
 
 
 def save_copy(folder: Path | None = None, today: date | None = None) -> bool:
@@ -573,7 +677,7 @@ def save_copy(folder: Path | None = None, today: date | None = None) -> bool:
     so a new scan or packaging file comes within a day. False if the files were those of the
     copy already there, which is then left as it is."""
     today = today or snapshot.utc_today()
-    html, files, contents = _fetch(today, 31, _get)
+    html, files, contents, _ = _fetch(today, 31, _get)
     html = _RECAPTCHA_KEY.sub(b"6L_REDACTED", html)
     saved = [(f.url, contents[f.url]) for f in files]
     return snapshot.save_site_copy(folder or COPY_DIR, PAGE_URL, html, saved, today)
@@ -583,14 +687,17 @@ def save_copy(folder: Path | None = None, today: date | None = None) -> bool:
 
 
 def parse_mixed(source: SourceFile, content: bytes) -> ParseResult:
-    """The rows of the transcription (load_rules), a row per rule with its dates from
-    `source.start` to `source.end`, while the scan is the one transcribed: one with another
-    hash raises ValidationError."""
-    rules = load_rules()
+    """The rows of the scan's transcription (transcriptions(), by the scan's hash), a row per
+    rule with its dates from `source.start` to `source.end` (a rule without a date in them gives
+    none). A scan no transcription has raises ValidationError."""
     digest = hashlib.sha256(content).hexdigest()
-    if digest != rules.sha256:
+    rules = transcriptions().get(digest)
+    if rules is None:
+        since = getattr(source, "since", None)
+        path = RULES_PATH.replace("<day>", since.isoformat()) if since else RULES_PATH
         raise build.ValidationError(
-            f"the published scan changed (new hash {digest}); re-transcribe {RULES_PATH}"
+            f"the published scan {source.file_name} changed or is new (hash {digest}); "
+            f"transcribe it in {path}"
         )
     start, end = getattr(source, "start", None), getattr(source, "end", None)
     if start is None or end is None:
@@ -604,10 +711,11 @@ def parse_mixed(source: SourceFile, content: bytes) -> ParseResult:
             rule.name,
             LABEL,
             weekday=WEEKDAY_NAMES[rule.rule.weekday],
-            dates=rule.rule.dates(start, end),
+            dates=dates,
             provider=PROVIDER.id,
         )
         for rule in rules.rules
+        if (dates := rule.rule.dates(start, end))
     ]
     return ParseResult(areas, warnings)
 
@@ -686,15 +794,16 @@ def _schedules(rows: list[list[str | None]], year: int, where: str) -> list[_Sch
 
 def parse_packaging(source: SourceFile, content: bytes) -> ParseResult:
     """The rows of the packaging file: a packaging and a glass row per schedule, named after its
-    addresses. Strict (see _schedules): also a title of another kind, a year other than its
-    link's, and addresses of no known form raise ValueError."""
+    addresses, with the dates from the day the file applies from (`since`) to `until` (none
+    after them: no row). Strict (see _schedules): also a title of another kind, a year other
+    than its link's, and addresses of no known form raise ValueError."""
     where = source.file_name
+    since, until = getattr(source, "since", None), getattr(source, "until", None)
     with pdfplumber.open(io.BytesIO(content)) as pdf:
         title = _TITLE.match(fold(pdf.pages[0].extract_text() or ""))
         if not title:
             raise ValueError(f"{where}: not a packaging schedule of individual houses")
         year = int(title["year"])
-        since = getattr(source, "since", None)
         if since and since.year != year:
             raise ValueError(f"{where}: a schedule of {year}, its link says from {since}")
         rows = [
@@ -709,7 +818,14 @@ def parse_packaging(source: SourceFile, content: bytes) -> ParseResult:
         found = _ADDRESSES.fullmatch(name)
         if not found or not (found["streets"] or found["villages"]):
             raise ValueError(f"{where}: addresses of no known form: {name[:60]!r}")
-        for kind, dates in schedule.dates.items():
+        for kind, all_dates in schedule.dates.items():
+            dates = {
+                d
+                for d in all_dates
+                if (since is None or d >= since) and (until is None or d <= until)
+            }
+            if not dates:
+                continue
             area = Area(kind, name, LABEL, dates=dates, provider=PROVIDER.id)
             weekdays = {d.weekday() for d in dates}
             if len(weekdays) == 1:
@@ -734,6 +850,9 @@ SOURCE = build.Source(
     MUNICIPALITY.min_areas,
     MUNICIPALITY.min_household_places,
     MUNICIPALITY.file_kinds,
+    # Next year's routes continue this year's that cover the same places; the others wait for
+    # their year, with a warning.
+    partial(tratc.combine, municipality=MUNICIPALITY),
 )
 
 
