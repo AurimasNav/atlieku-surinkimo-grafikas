@@ -800,11 +800,33 @@
     "not a settlement or a street: household: Šeimenos sen.: Vižaidų k."
   ],
   "zarasai": [
+    "glass: the # route 'Kaimai ir miesteliai: Rokėnų k., Dusetų m., Dusetų vs., Užti' has no dates for #",
+    "glass: the # route 'Kaimai ir miesteliai: Rokėnų k.,Gipėnų k., Dusetų m., Dusetų' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Dusetų sen. Antalieptės mstl., Purvynės k., Kaniūkų k., Zabi' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Dusetų sen. Antalieptės mstl., Purvynės k., Kaniūkų k., Zabi' has no dates for #",
+    "household: the # route 'Dusetų sen. Butkelių k. #, #, #, #, Jasų k. #' has no dates for #",
+    "household: the # route 'Dusetų sen. Dusetų m. (Padustėlio k.) Alyvų g., Beržų g., Pu' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Dusetų sen. Dusetų m. (Užtiltės k.) Vasaknų g. #, #, #, #' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Dusetų sen. Dusetų vs., Dusetų m. (Padustėlio k.) Vytauto St' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Dusetų sen. Dusetų vs., Padustėlio k. Vytauto Striogos g. #,' has no dates for #",
+    "household: the # route 'Dusetų sen. Kraštų k. #, Butkelių k. #, #, #, #, Jasų k. #' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Dusetų sen. Padustėlio k. Alyvų g., Beržų g., Pušų g., Šilo ' has no dates for #",
+    "household: the # route 'Dusetų sen. Užtiltės k. Vasaknų g. #, #, #, #, #, Vasak' has no dates for #",
+    "household: the # route 'Imbrado sen. Kiviškių k., Raginės k., Grybinės k., Bikūnų k.' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Imbrado sen. Kiviškių k., Raginės k., Grybinės k., Bikūnų k.' has no dates for #",
+    "household: the # route 'Imbrado sen. Zablatiškių k., Julijanavos k., Karčiomkos k., ' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Imbrado sen. Zablatiškių k., Julijanavos k., Karčiomkos k., ' has no dates for #",
+    "household: the # route 'Turmanto sen. Ilgiškės k. #, Rataniškių k., Vyšniaukos k., V' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Turmanto sen. Ilgiškės k. #, Rataniškių k., Vyšniaukos k., V' has no dates for #",
+    "household: the # route 'Turmanto sen. Smalvų k., Salos k., Santupių k., Pakalniškių ' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Turmanto sen. Smalvų k., Salos k., Santupių k., Pakalniškių ' has no dates for #",
     "not a settlement or a street: household: Dusetų sen.: Piliakalnio k.",
     "not a settlement or a street: household: Padustėlio k.: Alyvų g.",
     "not a settlement or a street: household: Padustėlio k.: Pušų g.",
     "not a settlement or a street: household: Padustėlio k.: Šilo g.",
     "not a settlement or a street: household: Zarasų sen.: Liepkalnio k.",
-    "not a settlement or a street: household: Zarasų sen.: Sarokiškio k."
+    "not a settlement or a street: household: Zarasų sen.: Sarokiškio k.",
+    "packaging: the # route 'Kaimai ir miesteliai: Rokėnų k., Dusetų m., Dusetų vs., Užti' has no dates for #",
+    "packaging: the # route 'Kaimai ir miesteliai: Rokėnų k.,Gipėnų k., Dusetų m., Dusetų' doesn't match one # route; its dates are left out until #"
   ]
 }
