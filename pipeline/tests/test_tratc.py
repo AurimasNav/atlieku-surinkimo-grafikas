@@ -554,6 +554,7 @@ def test_what_next_years_route_has_of_a_settlement():
     villages = readings(reading(fallback=True))
     assert covers(villages, villages, alone=False)
     assert not covers(villages, whole, alone=True)
+    assert not covers(whole, villages, alone=True)
 
 
 def test_what_another_route_can_take():
