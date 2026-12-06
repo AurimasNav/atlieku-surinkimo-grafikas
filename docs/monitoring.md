@@ -784,9 +784,11 @@ groups:
       # 2025), ending on 18-30 December 2026 (every schedule has glass in December), so this fires
       # from about 23 December until next year's file is read (from the copy in pipeline/data:
       # zarasai.lt refuses the runners; a week's notice leaves time to refresh it by hand if the
-      # daily refresh fails). Food waste (Zarasai and Dusetos) is a scan a year too, its last
-      # pickup on 10-11 December: next year's scan, once transcribed, continues the places it
-      # names again, so this fires a week before that if it isn't. Not its mixed waste: rules,
+      # daily refresh fails). Not its food waste (Zarasai and Dusetos), a scan a year too, its
+      # last pickup on 10-11 December: the 2026 scan went online on 2 March 2026 (approved on 23
+      # February), so a week's notice could fire for months with nothing to do, and a posted scan
+      # without its transcription is caught already (ScheduleDataNewWarnings in December, then
+      # the build stops and ScheduleDataStale fires). Not its mixed waste: rules,
       # turned into dates 13 months ahead every day; a changed scan stops the build instead, and
       # ScheduleDataStale fires.
       # Kaišiadorių r.: SĮ Kaišiadorių paslaugos publishes a year at a time. Mixed waste runs
@@ -849,7 +851,7 @@ groups:
             or
           last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="svencionys",kind="packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind=~"packaging|glass|food"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind=~"packaging|glass"}[45m]) - time() < 7 * 86400
             or
           last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind=~"household|food"}[45m]) - time() < 7 * 86400
         for: 1h

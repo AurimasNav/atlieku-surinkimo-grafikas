@@ -508,7 +508,8 @@ tests:
       # Zarasų r.'s yearly packaging.
       - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind="packaging"}'
         values: "518400x20"
-      # Zarasų r.'s yearly food waste (Zarasai and Dusetos): ends in 6 days.
+      # Zarasų r.'s yearly food waste (Zarasai and Dusetos): ends in 6 days, not watched (a late
+      # scan is nobody's to fix; an untranscribed one fails the build): no alert.
       - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind="food"}'
         values: "518400x20"
       # Ends in 30 days: no alert.
@@ -899,13 +900,6 @@ tests:
               severity: warning
             exp_annotations:
               summary: "zarasai: the packaging schedule ends within a week"
-          - exp_labels:
-              job: siuksliaveze-data
-              source: zarasai
-              kind: food
-              severity: warning
-            exp_annotations:
-              summary: "zarasai: the food schedule ends within a week"
 
   - name: Zarasų r. with a changed scan keeps yesterday's data
     interval: 15m
