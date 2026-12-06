@@ -37,7 +37,9 @@ letters only:
 The places are read by aratc.Routes, the reader of the Alytus county files, which are written in
 the same ways (sections of elderships, a town's streets, "(išskyrus ...)", "(tik ...)", "(nuo
 ... iki ...)"). Next year's files continue the routes of this year that cover the same places
-(tratc.combine).
+(tratc.combine). The centre marks its edits of a route in the text, as plain words: "PAKEITIMAS
+PRIDĖTA <section>" adds that section to the route, "PAKEITIMAS NUIMTA <section>" takes it off
+(_changes).
 
 The five municipalities are written to one <out>/schedule.json and <out>/addresses.json, a part
 (model.Provider) each, as tratc does: the app downloads one file for the region, and a
@@ -163,8 +165,10 @@ _FIXES: tuple[tuple[re.Pattern[str], object], ...] = (
     # A street's houses after a comma: "Miško g., (1, 1A, 3)", "Gedimino g., 1-18,".
     (re.compile(rf"\b({_STREET})\.\s*,\s*(?=\()"), r"\1. "),
     (re.compile(rf"\b({_STREET})\.,\s*{_HOUSES}(?=\s*[,;.]|\s*$)"), r"\1. 0"),
-    # Some houses of a street, as a house number tells aratc.Routes: one more choice for it.
-    (re.compile(rf"\b({_STREET})\.\s*\(\s*(?:tik\s+)?{_HOUSES}\s*\)\.?"), r"\1. 0"),
+    # Some houses of a street, as a house number tells aratc.Routes: one more choice for it;
+    # in a bracket or not: "Miško g. (1, 1A, 3)", "Striūpų g. Tik nr. 64, 65, 67".
+    (re.compile(rf"\b({_STREET})\.\s*\(\s*(?:(?i:tik)\s+)?{_HOUSES}\s*\)\.?"), r"\1. 0"),
+    (re.compile(rf"\b({_STREET})\.\s+(?i:tik)\s+{_HOUSES}(?=\s*[,;.)]|\s*$)"), r"\1. 0"),
     # "Ramybės g. ir Jurginų g.": two streets.
     (re.compile(rf"\b({_STREET})\.\s+ir\s+(?=[{_UPPER}])"), r"\1., "),
     # "Puskelnių k. SB.": the garden community of the village, whose addresses are its.
@@ -189,6 +193,10 @@ _FIXES: tuple[tuple[re.Pattern[str], object], ...] = (
         ),
         r"Visoje \1 sen.",
     ),
+    # A full stop after a bracket or a house number that ends the text ("..., Vilkaviškio g.
+    # (nuo 16 iki 66A lyginiai)."): the end of the list, as a section's mark would be. The text
+    # before the first mark is read with it, which makes the house number no number.
+    (re.compile(r"(\)|\d\s*[A-Za-z]?)\s*\.\s*$"), r"\1"),
 )
 
 
@@ -584,8 +592,10 @@ def download(
 
 # --- the tables ------------------------------------------------------------------
 
-# The days of a month's cell: "5", "2, 30", "2; 16; 30", "08,22"; "-" or nothing: none.
-_DAYS = re.compile(r"\d{1,2}(?:\s*[,;]\s*\d{1,2})*")
+# The days of a month's cell: "5", "2, 30", "2; 16; 30", "08,22", "1. 29" (a full stop and a
+# space for a comma); "-", "_" or nothing: none. Not "1.15", which could be a date.
+_DAYS = re.compile(r"\d{1,2}(?:\s*[,;]\s*\d{1,2}|\s*\.\s+\d{1,2})*")
+NO_DAYS = ("", "-", "–", "_")
 # Rows that aren't places: titles and notices (folded).
 NOT_PLACES = re.compile(r"\bgrafik|\bprimename\b|\bisstumti\b|\bpastatyti\b")
 # Routes of shared containers (folded), should a file of individual houses have one.
@@ -649,7 +659,7 @@ def _upright(obj: dict) -> bool:
 
 
 def _days(text: str, where: str) -> list[int]:
-    if text in ("", "-", "–"):
+    if text in NO_DAYS:
         return []
     if not _DAYS.fullmatch(text):
         raise ValueError(f"{where}: not days: {text!r}")
@@ -762,6 +772,37 @@ def _routes(source: SourceFile, content: bytes) -> list[_Route]:
     return routes
 
 
+# The centre marks its edits of a route in its text, as plain words (Marijampolės sav. 2027):
+# "... Vyšnių g. PAKEITIMAS PRIDĖTA MARIJAMPOLĖS M.: Algimanto g., ..." adds that section to the
+# route, "PAKEITIMAS NUIMTA MARIJAMPOLĖS M.: Algimanto g., ... MOKOLŲ SEN.: ..." takes it off
+# (another route has it now).
+_CHANGE = re.compile(r"\s*\bPAKEITIMAS\s+(?P<what>PRIDĖTA|NUIMTA)\b\s*:?\s*", re.I)
+# The mark a section starts with: an eldership's or a town's ("MOKOLŲ SEN.:", "KAZLŲ RŪDOS
+# SEN.:", "MARIJAMPOLĖS M.:", "M.(Šakališkių sodai):", "Šakių m.:").
+_SECTION = re.compile(
+    rf"\b{_WORD}(?:\s+{_WORD})?\s+(?i:sen\b\.?|seniūnij\w*|m\.|mstl\.)\s*(?:\([^()]*\)\s*)?:"
+)
+
+
+def _changes(text: str, where: str) -> tuple[str, list[str]]:
+    """A route's places with the centre's marks of its edits applied: an added section stays
+    without the mark, a removed one goes (up to the next section's mark). A removal mark that
+    isn't followed by a section's mark is read as an addition, with a warning: what it takes off
+    isn't clear, and a street left on a route gives one more choice, not a wrong one."""
+    warnings: list[str] = []
+    while match := _CHANGE.search(text):
+        rest = text[match.end() :]
+        head = _SECTION.match(rest)
+        if match["what"].upper() == "NUIMTA" and head:
+            following = _SECTION.search(rest, head.end())
+            rest = rest[following.start() :] if following else ""
+        elif match["what"].upper() == "NUIMTA":
+            warnings.append(f"{where}: a removal mark without a section after it: {rest[:60]!r}")
+        before = text[: match.start()]
+        text = f"{before} {rest}".strip() if before and rest else before + rest
+    return text, warnings
+
+
 def parse_file(
     source: SourceFile, content: bytes, municipality: Municipality = MARIJAMPOLE
 ) -> ParseResult:
@@ -772,7 +813,11 @@ def parse_file(
     areas: dict[str, Area] = {}
     warnings: list[str] = []
     for route in _routes(source, content):
-        name = route.places
+        name, more = _changes(route.places, route.where)
+        warnings += more
+        if not name.strip(" .,;:"):
+            warnings.append(f"{route.where}: every place of a route is marked removed")
+            continue
         if SHARED.search(fold(name)):
             warnings.append(f"{route.where}: shared containers, not read: {name[:60]!r}")
             continue
