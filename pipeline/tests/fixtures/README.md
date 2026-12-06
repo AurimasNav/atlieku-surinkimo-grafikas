@@ -96,7 +96,13 @@ individualiu-valdu-antriniu-zaliavu-ir-pakuociu-konteineriu-aptarnavimo-grafikas
 `sakiai-glass.pdf` "2026-m.-Sakiu-rajono-sav.-stiklo-pakuociu-atlieku-surinkimo-is-individualiu-
 konteineriu-grafikas-.pdf", `kalvarija-food.pdf` "2026-m.-Kalvarijos-sav.-individualiu-maisto-
 surinkimo-grafikas.pdf" and so on (`test_maatc.COPIES` lists all thirteen). With the Address
-Register extracts of the five municipalities of the same day.
+Register extracts of the five municipalities of the same day. The 2027 mixed waste files of three
+of them, linked on the same pages and downloaded on 2026-12-06, are `marijampole-household-2027.pdf`
+("2027-m.-Marijampoles-sav.-individualiu-valdu-misriu-komunaliniu-atlieku-pakuociu-ir-antriniu-
+zaliavu-konteineriu-aptarnavimo-grafikas.pdf"), `kazluruda-household-2027.pdf` ("2027-m.-Kazlu-
+Rudos-sav.-individualiu-valdu-misriu-komunaliniu-atlieku-pakuociu-ir-antriniu-zaliavu-
+konteineriu-aptarnavimo-grafikas-.pdf") and `sakiai-household-2027.pdf` ("2027-m.-Sakiu-rajono-
+sav.-individualiu-valdu-misriu-komunaliniu-atlieku-konteineriu-aptarnavimo-grafikas.pdf").
 
 `ecoservice/` has the schedules of UAB "Ecoservice" for Šilutės r., Trakų r. and Šalčininkų r.,
 downloaded on 2026-11-21 and renamed `<provider id>-<kind>.pdf`, with the pages that link them

@@ -3,6 +3,7 @@ their routes, and the one folder for the five."""
 
 import dataclasses
 import json
+from collections import defaultdict
 from datetime import date
 from urllib.parse import unquote
 
@@ -11,6 +12,7 @@ from test_parsers import FIXTURES, fixture
 
 from schedule_pipeline import build, maatc, status
 from schedule_pipeline.build import build_dataset, merge_parts
+from schedule_pipeline.locations import Index
 from schedule_pipeline.model import Area, ParseResult, SourceFile
 from schedule_pipeline.registry import Registry
 
@@ -277,16 +279,213 @@ def test_a_waste_type_the_municipalitys_files_dont_have_fails():
 
 @pytest.mark.parametrize(
     ("text", "days"),
-    [("5", [5]), ("2, 30", [2, 30]), ("2; 16; 30", [2, 16, 30]), ("08,22", [8, 22]), ("-", [])],
+    [
+        ("5", [5]),
+        ("2, 30", [2, 30]),
+        ("2; 16; 30", [2, 16, 30]),
+        ("08,22", [8, 22]),
+        ("-", []),
+        # 2027: a full stop and a space for a comma (April of a row every four weeks, "7 | 4 |
+        # 4 | 1. 29 | 27"), "_" for no pickup that month.
+        ("1. 29", [1, 29]),
+        ("_", []),
+    ],
 )
 def test_days_of_a_month(text, days):
     assert maatc._days(text, "x") == days
 
 
-@pytest.mark.parametrize("text", ["2, a", "Pirmadienis", "1.15"])
+@pytest.mark.parametrize("text", ["2, a", "Pirmadienis", "1.15", "1 .29", "__"])
 def test_anything_else_in_a_months_cell_fails(text):
     with pytest.raises(ValueError, match="not days"):
         maatc._days(text, "x")
+
+
+def parsed_2027(copy, municipality):
+    """A 2027 file of individual houses (fixtures/maatc/<copy>), under its name on the page."""
+    names = {
+        "marijampole-household-2027.pdf": "2027-m.-Marijampoles-sav.-individualiu-valdu-misriu-"
+        "komunaliniu-atlieku-pakuociu-ir-antriniu-zaliavu-konteineriu-aptarnavimo-grafikas.pdf",
+        "kazluruda-household-2027.pdf": "2027-m.-Kazlu-Rudos-sav.-individualiu-valdu-misriu-"
+        "komunaliniu-atlieku-pakuociu-ir-antriniu-zaliavu-konteineriu-aptarnavimo-grafikas-.pdf",
+        "sakiai-household-2027.pdf": "2027-m.-Sakiu-rajono-sav.-individualiu-valdu-misriu-"
+        "komunaliniu-atlieku-konteineriu-aptarnavimo-grafikas.pdf",
+    }
+    file = SourceFile("household", f"{UPLOADS}2026/12/{names[copy]}", names[copy])
+    return file, maatc.parse_file(file, fixture(f"maatc/{copy}"), municipality)
+
+
+def on_5_january(file, copy, municipality):
+    """The places of one 2027 file on 5 January, when its year's schedules are in force (the
+    file alone: no minimum of routes of the other kinds)."""
+    alone = dataclasses.replace(municipality, min_areas={}, min_household_places=0)
+    key = municipality.provider.id
+    return build_dataset(
+        [(file, fixture(f"maatc/{copy}"))], registry(key), date(2027, 1, 5), 31, maatc.source(alone)
+    )
+
+
+def test_2027_files_with_full_stops_and_underscores_in_their_days():
+    _, marijampole = parsed_2027("marijampole-household-2027.pdf", maatc.MARIJAMPOLE)
+    assert len(marijampole.areas) == 96 and not marijampole.warnings  # 32 routes, 3 kinds
+    # "1. 29": the 1st and the 29th of April, four weeks after 4 March and before 27 May.
+    town = {a.kind: a for a in marijampole.areas if "Aukštaičių g., Gedimino g." in a.name}
+    assert {date(2027, 3, 4), date(2027, 4, 1), date(2027, 4, 29), date(2027, 5, 27)} <= town[
+        "household"
+    ].dates
+    _, kazluruda = parsed_2027("kazluruda-household-2027.pdf", maatc.KAZLU_RUDA)
+    assert len(kazluruda.areas) == 39
+    # "8 | _ | 5 | 30 | _ | 25 | ...": glass every eight weeks, none in the months of a "_".
+    jure = next(
+        a
+        for a in kazluruda.areas
+        if a.kind == "glass" and a.name.startswith("KAZLŲ RŪDOS SEN.: Jūrės k.")
+    )
+    assert sorted(jure.dates) == [
+        date(2027, 1, 8),
+        date(2027, 3, 5),
+        date(2027, 4, 30),
+        date(2027, 6, 25),
+        date(2027, 8, 20),
+        date(2027, 10, 15),
+        date(2027, 12, 10),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "read", "warned"),
+    [
+        # A section added: it stays, without the mark.
+        (
+            "MARIJAMPOLĖS M.: Upės g., Vyšnių g. PAKEITIMAS PRIDĖTA MARIJAMPOLĖS M.: Kalno g.",
+            "MARIJAMPOLĖS M.: Upės g., Vyšnių g. MARIJAMPOLĖS M.: Kalno g.",
+            False,
+        ),
+        # A section removed: up to the next section's mark.
+        (
+            "PAKEITIMAS NUIMTA MARIJAMPOLĖS M.: Algimanto g., Kalno g. (nuo 16 iki 66A "
+            "lyginiai). MOKOLŲ SEN.: Mokolų k. (tik Mokyklos g.).",
+            "MOKOLŲ SEN.: Mokolų k. (tik Mokyklos g.).",
+            False,
+        ),
+        (
+            "IGLIAUKOS SEN.: Daukšių mstl. Pakeitimas nuimta LIUDVINAVO SEN: Gyviškių k., "
+            "Balaikų k. KAZLŲ RŪDOS SEN.: Jūrės mstl.",
+            "IGLIAUKOS SEN.: Daukšių mstl. KAZLŲ RŪDOS SEN.: Jūrės mstl.",
+            False,
+        ),
+        # The last section removed; the town's section with a part in a bracket.
+        (
+            "Šakių sen.: Giedručių k. PAKEITIMAS NUIMTA Šakių m.: Beržų g.",
+            "Šakių sen.: Giedručių k.",
+            False,
+        ),
+        (
+            "MOKOLŲ SEN.: Mokolų k. PAKEITIMAS NUIMTA MARIJAMPOLĖS M.(Šakališkių sodai): "
+            "Ramybės g.",
+            "MOKOLŲ SEN.: Mokolų k.",
+            False,
+        ),
+        # A removal without a section's mark after it: what it takes off isn't clear.
+        (
+            "MARIJAMPOLĖS M.: Upės g. PAKEITIMAS NUIMTA Kalno g.",
+            "MARIJAMPOLĖS M.: Upės g. Kalno g.",
+            True,
+        ),
+        ("MARIJAMPOLĖS M.: Upės g.", "MARIJAMPOLĖS M.: Upės g.", False),
+        # Two edits in one route: a removed section ends at the next edit's mark too.
+        (
+            "MOKOLŲ SEN.: Mokolų k. PAKEITIMAS NUIMTA MARIJAMPOLĖS M.: Algimanto g. PAKEITIMAS "
+            "NUIMTA LIUDVINAVO SEN.: Liudvinavo mstl. SASNAVOS SEN.: Bitikų k.",
+            "MOKOLŲ SEN.: Mokolų k. SASNAVOS SEN.: Bitikų k.",
+            False,
+        ),
+        (
+            "MOKOLŲ SEN.: Mokolų k. PAKEITIMAS NUIMTA MARIJAMPOLĖS M.: Algimanto g. PAKEITIMAS "
+            "PRIDĖTA LIUDVINAVO SEN.: Liudvinavo mstl.",
+            "MOKOLŲ SEN.: Mokolų k. LIUDVINAVO SEN.: Liudvinavo mstl.",
+            False,
+        ),
+        # A name without its type before the next mark is the removed section's, not the mark's.
+        (
+            "PAKEITIMAS NUIMTA MARIJAMPOLĖS M.: Algimanto g., Kumelionys MOKOLŲ SEN.: Mokolų k.",
+            "MOKOLŲ SEN.: Mokolų k.",
+            False,
+        ),
+    ],
+)
+def test_the_marks_of_a_routes_edits(text, read, warned):
+    places, warnings = maatc._changes(text, "x page 5")
+    assert places == read
+    assert bool(warnings) == warned
+
+
+def test_a_route_whose_places_are_all_removed_is_left_out(monkeypatch):
+    dates = [(frozenset({"household"}), {date(2027, 1, 4)})]
+    rows = [
+        maatc._Route("PAKEITIMAS NUIMTA KAZLŲ RŪDOS SEN.: Jūrės k.", "x.pdf page 2", dates),
+        maatc._Route("JANKŲ SEN.: Jankų k.", "x.pdf page 2", dates),
+    ]
+    monkeypatch.setattr(maatc, "_routes", lambda source, content: rows)
+    file = SourceFile("household", f"{UPLOADS}x.pdf", "x.pdf")
+    result = maatc.parse_file(file, b"", maatc.KAZLU_RUDA)
+    assert [a.name for a in result.areas] == ["JANKŲ SEN.: Jankų k."]
+    assert result.warnings == ["x.pdf page 2: every place of a route is marked removed"]
+
+
+def test_some_houses_of_a_street_after_tik_in_any_case():
+    # "(Tik 1, 3)" as "(tik 1, 3)": one more choice for the street, next to the routes of the
+    # rest of it; the other street is the route's.
+    reader = maatc.Routes(
+        Index(registry("kazluruda")), maatc.KAZLU_RUDA.provider, defaultdict(dict)
+    )
+    area = Area(
+        "household",
+        "KAZLŲ RŪDOS M.: Atžalyno g. (Tik 1, 3), Gedimino g.",
+        district="Kazlų Rūdos sav.",
+        dates={date(2027, 1, 4)},
+        provider="kazluruda",
+    )
+    reader.prepare([area])
+    found, _ = reader.clauses(area)
+    assert not reader.unknown
+    assert sorted((len(c.streets), c.extra) for _, c in found) == [(1, False), (1, True)]
+
+
+def test_marijampole_2027_reads_the_marks_of_its_edits():
+    # "... Vyšnių g. PAKEITIMAS PRIDĖTA MARIJAMPOLĖS M.: Algimanto g., ..." and "PAKEITIMAS
+    # NUIMTA MARIJAMPOLĖS M.: Algimanto g., ... MOKOLŲ SEN.: Mokolų k. (tik ...)": those streets
+    # moved from one route to the other.
+    file, result = parsed_2027("marijampole-household-2027.pdf", maatc.MARIJAMPOLE)
+    assert not any("PAKEITIMAS" in a.name.upper() for a in result.areas)
+    names = {a.name for a in result.areas}
+    added = next(n for n in names if n.startswith("MARIJAMPOLĖS M.: A. Tatarės g."))
+    assert "Vyšnių g. MARIJAMPOLĖS M.: Algimanto g., K. Donelaičio g." in added
+    assert any(n.startswith("MOKOLŲ SEN.: Mokolų k. (tik Mokyklos g.") for n in names)
+    # As on 5 January, when the 2027 file is the schedule in force.
+    data, warnings = on_5_january(file, "marijampole-household-2027.pdf", maatc.MARIJAMPOLE)
+    assert not any("PAKEITIMAS" in w.upper() or "Mokolų k.: " in w for w in warnings)
+    for waste in ("household", "packaging", "glass"):
+        (algimanto,) = street_rows(data, "Marijampolė", waste, "Algimanto g.")
+        assert row(data, algimanto)["name"] == added
+        (mokyklos,) = street_rows(data, "Mokolai", waste, "Mokyklos g.")
+        assert row(data, mokyklos)["name"].startswith("MOKOLŲ SEN.: Mokolų k.")
+        # Vilkaviškio g., of which both routes have some houses, as it was in 2026: one more
+        # choice next to each of the town's routes ("(nuo 16 iki 66A lyginiai)." ends the text).
+        vilkaviskio = street_rows(data, "Marijampolė", waste, "Vilkaviškio g.")
+        assert algimanto in vilkaviskio and len(vilkaviskio) > 2
+
+
+def test_sakiai_2027_some_houses_of_a_villages_street():
+    # "Šakių m.: ... Aržuolupių k (Striūpų g. Tik nr. 64, 65, 67, 69, 71, 73)": one more choice
+    # for Striūpų g., next to the route of the rest of Aržuolupiai.
+    file, _ = parsed_2027("sakiai-household-2027.pdf", maatc.SAKIAI)
+    data, warnings = on_5_january(file, "sakiai-household-2027.pdf", maatc.SAKIAI)
+    assert not any("Tik nr." in w for w in warnings)
+    rows = [
+        row(data, r)["name"] for r in street_rows(data, "Aržuolupiai", "household", "Striūpų g.")
+    ]
+    assert sorted(name[:12] for name in rows) == ["Šakių m.: Be", "Šakių sen.: "]
 
 
 def test_months_out_of_order_fail():

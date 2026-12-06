@@ -347,6 +347,14 @@ def test_dates_off_their_weekday_fail(monkeypatch):
         parsed(JUNE)
 
 
+def test_no_pickup_in_a_month_of_a_kind_collected_every_month():
+    # "-" or "_" (as the Marijampolės AATC files write it), not an empty cell.
+    months = [date(2027, 1, 1), date(2027, 2, 1)]
+    assert sirvintos._dates(["-", "_"], months, "household", "x") == set()
+    with pytest.raises(ValueError, match="no household days in 2027-01"):
+        sirvintos._dates(["", "4"], months, "household", "x")
+
+
 def test_rows_of_other_waste_types_fail(monkeypatch):
     monkeypatch.delitem(sirvintos.ROW_KINDS, "stiklas")
     with pytest.raises(ValueError, match="a row of 'STIKLAS'"):

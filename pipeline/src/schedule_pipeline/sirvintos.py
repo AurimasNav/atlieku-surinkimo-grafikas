@@ -344,11 +344,11 @@ def _months(numbers: list[int], years: set[int], where: str) -> list[date]:
 
 
 def _dates(cells: list[str], months: list[date], kind: Kind, where: str) -> set[date]:
-    """The dates of a row's cells under the months. "-" or nothing: none that month."""
+    """The dates of a row's cells under the months. "-", "_" or nothing: none that month."""
     dates: set[date] = set()
     for cell, month in zip(cells, months, strict=True):
         days = maatc._days(cell, where)
-        if not days and kind in EVERY_MONTH and cell not in ("-", "–"):
+        if not days and kind in EVERY_MONTH and cell not in maatc.NO_PICKUP:
             raise ValueError(f"{where}: no {kind} days in {month:%Y-%m}")
         for day in days:
             if not 1 <= day <= month_end(month.year, month.month).day:
