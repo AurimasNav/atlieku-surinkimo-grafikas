@@ -218,7 +218,7 @@ def test_counts(built):
         kinds[area["kind"]] = kinds.get(area["kind"], 0) + 1
     assert kinds == {"household": 25, "packaging": 25, "glass": 25, "green": 2}
     # Places the register doesn't have, once per waste type of their route.
-    unknown = ("Šaltupio sodai", "Šiauliai", "Aknystų SGN.", "Krivickai")
+    unknown = ("Šaltupio sodai", "Šiauliai", "Aknystų SGN", "Krivickai")
     assert sorted(warnings) == sorted(
         f"not a settlement or a street: {kind}: Anykščių r.: {name}"
         for name in unknown

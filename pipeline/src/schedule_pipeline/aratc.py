@@ -838,6 +838,14 @@ def _some_houses(match: re.Match[str]) -> str:
     """A part of a street (_RANGE_OF_HOUSES) as some of its houses, "0"; one between two
     streets, of a street not in a bracket, stays as it is, for Routes.section."""
     before = match.string[: match.start()]
+    # A part between two streets inside a settlement's bracket is some houses as well, here and
+    # in Routes.section (one more choice next to the street's other routes), not the part with
+    # its bounds, as a town's street is read: a village's street can go on from a town whose
+    # route names the rest of it. Marijampolė's MOKOLŲ SEN. route has "Skaisčiūnų k. (..., Tarpučių
+    # g. (nuo Ajerų g. iki A5), ...)", and the town's route "Tarpučių g. (nuo Šermukšnių g. iki
+    # Ajerų g. ...)" ends at Skaisčiūnai's Ajerų g. Read with its bounds, all of Skaisčiūnai's
+    # Tarpučių g. would have the Mokolai route only, though about half of its houses are on the
+    # town route's stretch (test_maatc.test_a_village_street_that_goes_on_from_the_town).
     if _NAMES_A_STREET.search(match[0]) and before.count("(") <= before.count(")"):
         return match[0]
     return f"{match[1]}. 0"
@@ -845,6 +853,10 @@ def _some_houses(match: re.Match[str]) -> str:
 
 # The publisher's spellings, as SectionRoutes reads them.
 _FIXES: tuple[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]], ...] = (
+    # A full stop after a bracket or a house number that ends the text ("..., Vilkaviškio g.
+    # (nuo 16 iki 66A lyginiai).", "Lazdijų k. - visas išskyrus Kauno g., Ramybės g. 5."): the
+    # end of the list, taken off before the fixes below read the list's last part (_close).
+    (re.compile(r"(\)|\d\s*[A-Za-z]?)\s*\.\s*$"), r"\1"),
     # "N. Ūtos sen.", "N.Ūtos".
     (re.compile(r"\bN\.\s*Ūtos\b"), "Naujosios Ūtos"),
     # Types in capitals or in words: "VARĖNOS M.:", "MERKINĖS MSTL.", "Valančiūnių K.", "Daugų
@@ -1038,7 +1050,8 @@ class Routes(SectionRoutes):
         where = f"{district} sen." if district else self.municipality.label
         for part in _section_parts(text):
             # "Vytauto g. (nuo Geležinkelio g. iki Vingio g.)": that part of the street
-            # (street_parts); failing that, some of its houses, as a range of numbers.
+            # (street_parts); failing that, some of its houses, as a range of numbers. One in a
+            # settlement's bracket is some houses (_some_houses says why).
             written, part = part, _RANGE_OF_HOUSES.sub(r"\1. 0", part)
             head, _, rest = part.partition("(")
             spec = rest.rsplit(")", 1)[0] if rest else None
@@ -1125,8 +1138,11 @@ class Routes(SectionRoutes):
             )
         marks.sort()
         clauses: list[tuple[Settlement, Clause]] = []
-        lead = text[: marks[0][0]] if marks else text
-        stops = self.section("", lead) if lead.strip(" .,;:") else []
+        # The text before the first section's mark is read as a section is, without the full
+        # stop that ends it: "..., Vytauto g. 5. Viečiūnų sen.: ..." is some houses of Vytauto
+        # g., not the whole street.
+        lead = (text[: marks[0][0]] if marks else text).strip(" .,;:")
+        stops = self.section("", lead) if lead else []
         for i, (start, end, district, town, whole) in enumerate(marks):
             until = marks[i + 1][0] if i + 1 < len(marks) else len(text)
             body = text[end:until]

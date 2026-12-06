@@ -384,6 +384,11 @@ def test_months_out_of_order_fail():
             "Druskininkų m., M. K. Čiurlionio g., Ratnyčios g., Tylos g.",
         ),
         ("Byliškės, Byliškių sodų bendrijos", "Byliškės, Byliškių k."),
+        # The full stop that ends the text, before the list's last part is read.
+        (
+            "Lazdijų k. - visas išskyrus Kauno g., Ramybės g. 5.",
+            "Lazdijų k. (išskyrus Kauno g., Ramybės g. 5)",
+        ),
         ("Alytaus km.: Takniškių g.(Nuo Alytaus m. iki viaduko)", "Alytaus k., Takniškių g. 0"),
         # A part between two streets stays, for Routes.section (test_a_part_of_a_town_street).
         (
@@ -441,6 +446,34 @@ def test_a_part_of_a_town_street():
         assert read_row(f"Druskininkų miestas: Vytauto g. {part}") == [
             "Druskininkai: Vytauto g. (some houses)"
         ]
+
+
+def test_the_full_stop_that_ends_the_text_before_any_section():
+    # The text before the first section's mark is read as a section is, without the full stop
+    # that ends it (Marijampolė 2027: "..., Vilkaviškio g. (nuo 16 iki 66A lyginiai)."): some
+    # houses of the street, not the whole street.
+    assert read_row("Druskininkų miestas: Vytauto g. (nuo 1 iki 20).") == [
+        "Druskininkai: Vytauto g. (some houses)"
+    ]
+    assert read_row("Druskininkų miestas: Ąžuolo g., Vytauto g. 5.") == [
+        "Druskininkai: Vytauto g. (some houses)",
+        "Druskininkai: Ąžuolo g.",
+    ]
+    # Before a section's mark as well.
+    assert read_row("Druskininkų miestas: Ąžuolo g., Vytauto g. 5. Viečiūnų sen.: Neravų k.") == [
+        "Druskininkai: Vytauto g. (some houses)",
+        "Druskininkai: Ąžuolo g.",
+        "Neravai: all",
+    ]
+    # A street or a settlement at the end reads the same with or without it, and so does a
+    # list of streets but these (it was only Ramybės g.).
+    for text, district in (
+        ("Druskininkų miestas: Ąžuolo g., Vytauto g.", "Druskininkų sav."),
+        ("Neravų k., Viečiūnų mstl.", "Druskininkų sav."),
+        ("Lazdijų k. - visas išskyrus Kauno g., Ramybės g. 5", "Lazdijų r."),
+        ("Lazdijų k. - visas išskyrus Kauno g., Ramybės g. (nuo 1 iki 9)", "Lazdijų r."),
+    ):
+        assert read_row(f"{text}.", district) == read_row(text, district)
 
 
 def test_town_elderships():
