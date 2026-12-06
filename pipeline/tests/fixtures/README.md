@@ -275,7 +275,10 @@ left out as in the site copy), when it linked the 2027 files too, and `pakuotes-
 packaging and glass PDF it links ("grafikaspakuotes_2027nr.2.pdf"). The mixed waste scans
 ("misriu.pdf" and "1.-misrios.pdf", 1.4 MB of images each) aren't kept: `test_zarasai` reads the
 committed transcriptions in `pipeline/data/rules-zarasu-r-2026-01-01.json` and `-2027-01-01.json` with the
-hashes of a few test bytes in place of the scans'.
+hashes of a few test bytes in place of the scans'. `address-points-2026-12-01.json` has the
+Address Register's address points of Vasaknų g. (Dusetos, Užtiltė) and Vytauto Striogos g.
+(Dusetos, Padustėlis) from the snapshot of 2026-12-01 (`pipeline/data/address-points-zarasu-r.json`):
+the streets the 2027 scan writes with their houses after a settlement in brackets.
 
 `kaisiadorys/` has the schedules page of SĮ „Kaišiadorių paslaugos“
 (<https://www.kaisiadoriupaslaugos.lt/kaisiadoriu-atlieku-isvezimo-grafikai/>, line endings made
