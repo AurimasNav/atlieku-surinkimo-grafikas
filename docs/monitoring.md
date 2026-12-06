@@ -367,10 +367,14 @@ Packaging and glass come from a text PDF, a year at a time, read as usual. Food 
 Zarasai and Dusetos, is a scan a year too, transcribed in `pipeline/data/food-zarasu-r-<day>.json`
 and found by its hash the same way, a row per place it names: next year's scan continues this
 year's rows of the places it names again, so they get next year's dates in December. A food
-waste scan without a transcription doesn't stop the build: food waste is left out with a
-warning ("… the food waste scan changed or is new (hash …); transcribe it in
-pipeline/data/food-zarasu-r-<day>.json …") that fires `ScheduleDataNewWarnings` until it is
-transcribed. All are one part,
+waste scan in force without a transcription (or a page without one) stops the build as the
+mixed waste scan does ("… the food waste scan changed or is new (hash …); transcribe it in
+pipeline/data/food-zarasu-r-<day>.json"), so yesterday's food waste dates stay published and
+`ScheduleDataStale` fires. Next year's, posted in December, only leaves its own dates out, with
+that warning plus "; its food waste is left out", which fires `ScheduleDataNewWarnings` until
+it is transcribed; from 1 January it stops the build too. The rows of the page are read with
+the same strict link reader for every kind, so a food waste link of other words stops the
+build (and the copy job) as well. All are one part,
 the publisher's, as for Širvintų r. (the app takes a settlement's schedules from one place in
 the file), so while the scan waits for its new transcription, a new packaging file waits too.
 Installed apps find `zarasu-r/` through `regions.json` (below). zarasai.lt refuses GitHub's
