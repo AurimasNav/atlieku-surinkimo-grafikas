@@ -488,7 +488,7 @@ def test_a_village_street_that_goes_on_from_the_town(marijampole_2027):
     # Skaisčiūnai's Tarpučių g., one more choice next to the town's route, whose "Tarpučių g.
     # (nuo Šermukšnių g. iki Ajerų g. ...)" goes on to Skaisčiūnai's Ajerų g. Read with its
     # bounds, as a town's street is, the street would have the Mokolai route only
-    # (aratc._some_houses).
+    # (aratc._some_houses and Routes.section).
     _, data, _ = marijampole_2027
     for waste in ("household", "packaging", "glass"):
         rows = street_rows(data, "Skaisčiūnai", waste, "Tarpučių g.")
