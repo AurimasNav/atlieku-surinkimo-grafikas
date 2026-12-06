@@ -273,8 +273,10 @@ the same day.
 `page-2026-12-04.html` is the same page on 2026-12-04 (line endings made LF, its reCAPTCHA key
 left out as in the site copy), when it linked the 2027 files too, and `pakuotes-2027.pdf` the 2027
 packaging and glass PDF it links ("grafikaspakuotes_2027nr.2.pdf"). The mixed waste scans
-("misriu.pdf" and "1.-misrios.pdf", 1.4 MB of images each) aren't kept: `test_zarasai` reads the
-committed transcriptions in `pipeline/data/rules-zarasu-r-2026-01-01.json` and `-2027-01-01.json` with the
+("misriu.pdf" and "1.-misrios.pdf", 1.4 MB of images each) and the food waste ones
+("skmbt_c22426022714140.pdf" and "2.-maisto.pdf", 0.4 MB each) aren't kept: `test_zarasai`
+reads the committed transcriptions in `pipeline/data/rules-zarasu-r-2026-01-01.json`,
+`-2027-01-01.json` and `food-zarasu-r-2026-01-01.json`, `-2027-01-01.json` with the
 hashes of a few test bytes in place of the scans'. `address-points-2026-12-01.json` has the
 Address Register's address points of Vasaknų g. (Dusetos, Užtiltė) and Vytauto Striogos g.
 (Dusetos, Padustėlis) from the snapshot of 2026-12-01 (`pipeline/data/address-points-zarasu-r.json`):

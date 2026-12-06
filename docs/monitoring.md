@@ -363,11 +363,22 @@ or a changed one), or the page links none, the build fails ("the published scan 
 new (hash …); transcribe it in pipeline/data/rules-zarasu-r-<day>.json") and yesterday's
 `zarasu-r/` is kept, so `ScheduleDataStale` fires for `zarasai` the next day: transcribe the new
 scan (CONTRIBUTING.md) and merge the PR.
-Packaging and glass come from a text PDF, a year at a time, read as usual. Both are one part,
+Packaging and glass come from a text PDF, a year at a time, read as usual. Food waste, in
+Zarasai and Dusetos, is a scan a year too, transcribed in `pipeline/data/food-zarasu-r-<day>.json`
+and found by its hash the same way, a row per place it names: next year's scan continues this
+year's rows of the places it names again, so they get next year's dates in December. A food
+waste scan in force without a transcription (or a page without one) stops the build as the
+mixed waste scan does ("… the food waste scan changed or is new (hash …); transcribe it in
+pipeline/data/food-zarasu-r-<day>.json"), so yesterday's food waste dates stay published and
+`ScheduleDataStale` fires. Next year's, posted in December, only leaves its own dates out, with
+that warning plus "; its food waste is left out", which fires `ScheduleDataNewWarnings` until
+it is transcribed; from 1 January it stops the build too. The rows of the page are read with
+the same strict link reader for every kind, so a food waste link of other words stops the
+build (and the copy job) as well. All are one part,
 the publisher's, as for Širvintų r. (the app takes a settlement's schedules from one place in
 the file), so while the scan waits for its new transcription, a new packaging file waits too.
 Installed apps find `zarasu-r/` through `regions.json` (below). zarasai.lt refuses GitHub's
-runners (HTTP 403), so `zarasai` is built from the copy of its page, the scan and the packaging
+runners (HTTP 403), so `zarasai` is built from the copy of its page, the scans and the packaging
 file in `pipeline/data/schedules-zarasu-r/` that the daily refresh takes (as for Kėdainių r.),
 with a build warning that says how old it is, and the hash check compares the copy's scan: a new
 scan reaches the copy within a day of being posted, and the build stops the day the copy has it.
@@ -773,7 +784,9 @@ groups:
       # 2025), ending on 18-30 December 2026 (every schedule has glass in December), so this fires
       # from about 23 December until next year's file is read (from the copy in pipeline/data:
       # zarasai.lt refuses the runners; a week's notice leaves time to refresh it by hand if the
-      # daily refresh fails). Not its mixed waste: rules,
+      # daily refresh fails). Food waste (Zarasai and Dusetos) is a scan a year too, its last
+      # pickup on 10-11 December: next year's scan, once transcribed, continues the places it
+      # names again, so this fires a week before that if it isn't. Not its mixed waste: rules,
       # turned into dates 13 months ahead every day; a changed scan stops the build instead, and
       # ScheduleDataStale fires.
       # Kaišiadorių r.: SĮ Kaišiadorių paslaugos publishes a year at a time. Mixed waste runs
@@ -836,7 +849,7 @@ groups:
             or
           last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="svencionys",kind="packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind=~"packaging|glass"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind=~"packaging|glass|food"}[45m]) - time() < 7 * 86400
             or
           last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind=~"household|food"}[45m]) - time() < 7 * 86400
         for: 1h

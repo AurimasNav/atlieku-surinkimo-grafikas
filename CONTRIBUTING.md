@@ -48,8 +48,8 @@ sirvintos.lt (pdf)                        Širvintų r.: site/sirvintu-r/ (from 
 kupkom.lt (html + pdf)                    Kupiškio r.: site/kupiskio-r/
 svencionys.lt (pdf)                       Švenčionių r.: site/svencioniu-r/ (from a copy in
                                           pipeline/data when the site refuses the runners)
-zarasai.lt (pdf; mixed waste a scan,      Zarasų r.: site/zarasu-r/ (from a copy in
-  transcribed in pipeline/data)           pipeline/data when the site refuses the runners)
+zarasai.lt (pdf; mixed and food waste     Zarasų r.: site/zarasu-r/ (from a copy in
+  scans, transcribed in pipeline/data)    pipeline/data when the site refuses the runners)
 kaisiadoriupaslaugos.lt (json + pdf)      Kaišiadorių r.: site/kaisiadoriu-r/ (until
                                           November 2026 from Kauno švara's file, with
                                           Kauno r.)
@@ -211,6 +211,23 @@ pipeline/data/rules-zarasu-r-<day>.json", the site keeps yesterday's Zarasų r. 
    A scan applies from the day its link names until the day before the next one starts; next
    year's routes that cover the places of one of this year's continue it, the others wait for
    their year with a build warning (acknowledge those in `pipeline/known-warnings.json`).
+
+**When Zarasų r. publishes a new food waste scan.** Its food waste schedule ("Maisto atliekos"
+row) is a scan too: one page, printed sideways, with the days of each month ("8 ir 18") and the
+addresses. Each is transcribed into `pipeline/data/food-zarasu-r-<day>.json` the same way. A
+scan in force no transcription has the hash of stops the build, as the mixed waste scan does
+(yesterday's files stay published): "<file>: the food waste scan changed or is new (hash …);
+transcribe it in pipeline/data/food-zarasu-r-<day>.json". Next year's, posted in December, only
+leaves its own dates out, with the same warning plus "; its food waste is left out", which fires
+`ScheduleDataNewWarnings`; from 1 January it stops the build too. To transcribe it, take the
+scan as above (check its SHA-256), copy the
+transcription it follows and set `url`, `sha256`, `title`, `approved` and `transcribed`. In
+`schedules`, one entry per numbered schedule ("1 grafikas"): `months` and `days` the two table
+rows as printed (sausis to gruodis), and `addresses` the paragraphs of the address cell: the
+streets after "Zarasų miestas:" as one paragraph, the settlements after them as another,
+without the comma after the last one. The build reads each settlement, and the town's streets,
+as a row of its own, so next year's scan continues this year's rows of the places it names
+again before 1 January. Then build and test as above (`test_the_food_waste_transcriptions`).
 
 **Panevėžio r.'s mixed waste: re-transcribing its notes.** Panevėžio RATC publishes it as a
 Word document (.doc) of routes, some with notes in free words under them ("Vietoje 2026m.
