@@ -452,18 +452,25 @@ def test_some_houses_of_a_street_after_tik_in_any_case():
     assert sorted((len(c.streets), c.extra) for _, c in found) == [(1, False), (1, True)]
 
 
-def test_marijampole_2027_reads_the_marks_of_its_edits():
+@pytest.fixture(scope="module")
+def marijampole_2027():
+    """Marijampolė's 2027 file, read, and its places as on 5 January."""
+    file, result = parsed_2027("marijampole-household-2027.pdf", maatc.MARIJAMPOLE)
+    data, warnings = on_5_january(file, "marijampole-household-2027.pdf", maatc.MARIJAMPOLE)
+    return result, data, warnings
+
+
+def test_marijampole_2027_reads_the_marks_of_its_edits(marijampole_2027):
     # "... Vyšnių g. PAKEITIMAS PRIDĖTA MARIJAMPOLĖS M.: Algimanto g., ..." and "PAKEITIMAS
     # NUIMTA MARIJAMPOLĖS M.: Algimanto g., ... MOKOLŲ SEN.: Mokolų k. (tik ...)": those streets
     # moved from one route to the other.
-    file, result = parsed_2027("marijampole-household-2027.pdf", maatc.MARIJAMPOLE)
+    result, data, warnings = marijampole_2027
     assert not any("PAKEITIMAS" in a.name.upper() for a in result.areas)
     names = {a.name for a in result.areas}
     added = next(n for n in names if n.startswith("MARIJAMPOLĖS M.: A. Tatarės g."))
     assert "Vyšnių g. MARIJAMPOLĖS M.: Algimanto g., K. Donelaičio g." in added
     assert any(n.startswith("MOKOLŲ SEN.: Mokolų k. (tik Mokyklos g.") for n in names)
     # As on 5 January, when the 2027 file is the schedule in force.
-    data, warnings = on_5_january(file, "marijampole-household-2027.pdf", maatc.MARIJAMPOLE)
     assert not any("PAKEITIMAS" in w.upper() or "Mokolų k.: " in w for w in warnings)
     for waste in ("household", "packaging", "glass"):
         (algimanto,) = street_rows(data, "Marijampolė", waste, "Algimanto g.")
@@ -474,6 +481,21 @@ def test_marijampole_2027_reads_the_marks_of_its_edits():
         # choice next to each of the town's routes ("(nuo 16 iki 66A lyginiai)." ends the text).
         vilkaviskio = street_rows(data, "Marijampolė", waste, "Vilkaviškio g.")
         assert algimanto in vilkaviskio and len(vilkaviskio) > 2
+
+
+def test_a_village_street_that_goes_on_from_the_town(marijampole_2027):
+    # MOKOLŲ SEN.: "Skaisčiūnų k. (..., Tarpučių g. (nuo Ajerų g. iki A5), ...)" is some houses of
+    # Skaisčiūnai's Tarpučių g., one more choice next to the town's route, whose "Tarpučių g.
+    # (nuo Šermukšnių g. iki Ajerų g. ...)" goes on to Skaisčiūnai's Ajerų g. Read with its
+    # bounds, as a town's street is, the street would have the Mokolai route only
+    # (aratc._some_houses).
+    _, data, _ = marijampole_2027
+    for waste in ("household", "packaging", "glass"):
+        rows = street_rows(data, "Skaisčiūnai", waste, "Tarpučių g.")
+        assert sorted(row(data, r)["name"][:30] for r in rows) == [
+            "MARIJAMPOLĖS M.: Šermukšnių g.",
+            "MOKOLŲ SEN.: Bliūdžiškių k. Ka",
+        ]
 
 
 def test_sakiai_2027_some_houses_of_a_villages_street():

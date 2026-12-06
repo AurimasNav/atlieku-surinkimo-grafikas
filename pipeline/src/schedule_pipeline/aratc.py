@@ -838,6 +838,14 @@ def _some_houses(match: re.Match[str]) -> str:
     """A part of a street (_RANGE_OF_HOUSES) as some of its houses, "0"; one between two
     streets, of a street not in a bracket, stays as it is, for Routes.section."""
     before = match.string[: match.start()]
+    # A part between two streets inside a settlement's bracket is some houses as well (one more
+    # choice next to the street's other routes), not the part with its bounds, as a town's
+    # street is read (Routes.section): a village's street can go on from a town whose route
+    # names the rest of it. Marijampolė's MOKOLŲ SEN. route has "Skaisčiūnų k. (..., Tarpučių
+    # g. (nuo Ajerų g. iki A5), ...)", and the town's route "Tarpučių g. (nuo Šermukšnių g. iki
+    # Ajerų g. ...)" ends at Skaisčiūnai's Ajerų g. Read with its bounds, all of Skaisčiūnai's
+    # Tarpučių g. would have the Mokolai route only, though about half of its houses are on the
+    # town route's stretch (test_maatc.test_a_village_street_that_goes_on_from_the_town).
     if _NAMES_A_STREET.search(match[0]) and before.count("(") <= before.count(")"):
         return match[0]
     return f"{match[1]}. 0"
