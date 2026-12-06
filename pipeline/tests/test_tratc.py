@@ -488,6 +488,17 @@ def test_a_place_shared_the_same_way_both_years_continues():
     assert this_year.areas[0].dates == {date(2026, 12, 7), JANUARY}
 
 
+def test_a_place_shared_the_same_way_with_a_route_that_changed_continues():
+    # The other route that has Seda gained Židikai but has Seda as before (Zarasų r.'s
+    # "Kiviškių k. Suvieko kel. 21, 22" on a route that gained Knipiškės): both go on.
+    this_year = routes(("Viekšniai, Seda", date(2026, 12, 7)), ("Seda, Laižuva", date(2026, 12, 8)))
+    next_year = routes(
+        ("Viekšniai, Seda, Užežerė", JANUARY), ("Seda, Laižuva, Židikai", date(2027, 1, 5))
+    )
+    assert joined(this_year, next_year) == []
+    assert [max(a.dates) for a in this_year.areas] == [JANUARY, date(2027, 1, 5)]
+
+
 def test_a_route_two_routes_of_next_year_have_waits():
     # Viekšniai is on three routes this year and on two next year, each the same route as this
     # year's: which one goes on from the one that has only Viekšniai can't be told.

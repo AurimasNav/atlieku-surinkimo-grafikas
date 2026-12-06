@@ -709,10 +709,7 @@ def combine(
             signatures = {id(area): reader.signature(area) for _, area in years[year]}
             times = Counter(signatures.values())
             continued: set[int] = set()
-            # Next year's routes that continue one of this year's, and the one each continues
-            # with the same places.
-            continuing: set[int] = set()
-            exact: dict[int, Area] = {}
+            continuing: set[int] = set()  # next year's routes that continue one of this year's
             for _, area in years[year]:
                 signature = signatures[id(area)]
                 same = current.get(signature, [])
@@ -722,16 +719,16 @@ def combine(
                     same[0].dates |= area.dates
                     continued.add(id(same[0]))
                     continuing.add(id(area))
-                    exact[id(area)] = same[0]
             if year > base:
-                left = [
+                waiting = [
                     area
                     for signature, same in current.items()
                     for area in same
                     if signature and len(same) == 1 and id(area) not in continued
                 ]
+                this_year = [area for _, area in years[base]]
                 later = [area for _, area in years[year]]
-                for old, new in gained_places(reader, left, later, exact):
+                for old, new in gained_places(reader, this_year, waiting, later):
                     old.dates |= new.dates
                     continued.add(id(old))
                     continuing.add(id(new))
@@ -824,64 +821,63 @@ def _takes(old: frozenset[_Reading], other: frozenset[_Reading]) -> bool:
 
 
 def gained_places(
-    reader, this_year: list[Area], next_year: list[Area], exact: dict[int, Area]
+    reader, this_year: list[Area], waiting: list[Area], next_year: list[Area]
 ) -> list[tuple[Area, Area]]:
-    """This year's routes that a route of next year continues because it has all their places,
-    and more: pairs of this year's route and next year's. `this_year`: the routes no route of
-    next year continues with the same places, whose places are recognised and no other route of
-    this year reads as the same (two routes, one per river bank, both read as all of Anykščiai);
-    `exact`: next year's routes that do, with this year's route each continues.
+    """The routes of this year `waiting` (no route of next year has the same places; their
+    places are recognised and no other route of this year reads as the same, as Anykščiai's
+    two town routes, one per river bank, both read as all of it) that a route of next year
+    continues because it has all their places, and more: pairs of this year's route and next
+    year's.
 
     Zarasų r.'s 2027 route of the first Friday of the month is 2026's with Salaviškis added; the
     2026 route gets the 2027 dates now, not on 1 January, so its places show them in December
     and a reminder for a pickup on 1 or 2 January can fire. Those dates are right if from 1
-    January the 2027 reading gives each place of the 2026 route that route, alone or next to the
-    same other routes as now. So next year's route continues this year's only if
+    January the reading of 2027 gives each place of the 2026 route that route, alone or next to
+    the same other routes as now. So next year's route continues this year's only if
     - it has each settlement this year's has in whole, leaving out no other street, and each
       street this year's names (_covers); other parts of a settlement (a stretch of a street,
       the eldership's villages) are read the same in both years, and a route with some houses
       of a street waits;
-    - every other route of next year that can take one of those places (_takes) is one of
-      this year's with the same places, and says the same of that settlement: a village shared
-      with another route stays shared the same way (Igliaukos k. and the Gudeliai route's
-      "Igliaukos k. (tik Simno g. 2)");
-    - it is the only route of next year that does both (one route split in two waits).
+    - the other routes of next year that can take one of those places (_takes) read that
+      settlement as other routes of this year do: a village shared with another route stays
+      shared the same way ("Kiviškių k. Suvieko kel. 21, 22" on another Zarasų r. route,
+      "Igliaukos k. (tik Simno g. 2)" in Marijampolės sav.);
+    - it is the only route of next year that does both (a route split in two waits).
     A route of this year that lost a place waits for its year, as before; two routes merged into
     one are both continued."""
-    if not this_year:
+    if not waiting:
         return []
-    routes = [*this_year, *next_year, *exact.values()]
-    read = {id(area): _readings(reader, area) for area in routes}
-    naming: dict[int, list[Area]] = defaultdict(list)  # next year's routes by settlement
-    for area in next_year:
-        for code in read[id(area)]:
-            naming[code].append(area)
+    read = {id(area): _readings(reader, area) for area in [*this_year, *next_year]}
+    # The routes of each year that name a settlement, by its code.
+    before: dict[int, list[Area]] = defaultdict(list)
+    after: dict[int, list[Area]] = defaultdict(list)
+    for routes, naming in ((this_year, before), (next_year, after)):
+        for area in routes:
+            for code in read[id(area)]:
+                naming[code].append(area)
 
-    def has_all(old: Area, new: Area) -> bool:
-        return all(
-            _covers(
-                readings,
-                read[id(new)].get(code, frozenset()),
-                all(other is new for other in naming[code]),
-            )
-            for code, readings in read[id(old)].items()
+    def shared(naming: dict[int, list[Area]], route: Area, code: int, places) -> Counter:
+        """How the routes but `route` that can take a place of `places` read the settlement."""
+        return Counter(
+            read[id(other)][code]
+            for other in naming[code]
+            if other is not route and _takes(places, read[id(other)][code])
         )
 
-    def as_this_year(other: Area, code: int) -> bool:
-        before = exact.get(id(other))
-        return before is not None and read[id(before)].get(code) == read[id(other)][code]
-
-    def keeps(old: Area, new: Area) -> bool:
+    def continues(old: Area, new: Area) -> bool:
         return all(
-            as_this_year(other, code)
-            for code, readings in read[id(old)].items()
-            for other in naming[code]
-            if other is not new and _takes(readings, read[id(other)][code])
+            _covers(
+                places,
+                read[id(new)].get(code, frozenset()),
+                all(other is new for other in after[code]),
+            )
+            and shared(after, new, code, places) <= shared(before, old, code, places)
+            for code, places in read[id(old)].items()
         )
 
     pairs: list[tuple[Area, Area]] = []
-    for old in this_year:
-        found = [new for new in next_year if has_all(old, new) and keeps(old, new)]
+    for old in waiting:
+        found = [new for new in next_year if continues(old, new)]
         if len(found) == 1:
             pairs.append((old, found[0]))
     return pairs
