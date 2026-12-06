@@ -121,11 +121,12 @@ municipalities. By publisher:
   [Švenčionių rajono savivaldybė](https://svencionys.lt/aplinkosauga/komunaliniu-atlieku-isvezimo-grafikai/).
   Mixed waste is published as rules (weekdays of given weeks of the month), which become dates
   about a year ahead.
-- **Zarasai district**: mixed waste, packaging and glass, for private houses, from the schedules
+- **Zarasai district**: mixed waste, packaging and glass, for private houses, and food waste in
+  Zarasai and Dusetos, from the schedules
   [Zarasų rajono savivaldybė](https://www.zarasai.lt/veiklos-sritys/aplinkos-apsauga/atlieku-tvarkymas/269)
-  publishes. Its mixed waste schedule is a scan of rules, typed in by hand and used only while the
-  published scan stays the same. Mixed waste is collected by UAB "Zarasų būstas", packaging and
-  glass by UAB "Zarasų komunalininkas".
+  publishes. Its mixed and food waste schedules are scans, typed in by hand and used only while
+  the published scan stays the same. Mixed and food waste are collected by UAB "Zarasų būstas",
+  packaging and glass by UAB "Zarasų komunalininkas".
 
 The cities of Vilnius, Kaunas, Klaipėda, Šiauliai, Panevėžys and Alytus aren't covered.
 
