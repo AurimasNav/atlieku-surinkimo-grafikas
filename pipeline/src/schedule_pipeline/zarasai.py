@@ -57,10 +57,12 @@ town's routes list the streets of its private houses, a street with some of its 
 ("Aušros g. 7, 8, 10, ...", "Vilniaus g. nuo Salos g. iki Vytauto g. sankryžos") being that
 street, as sirvintos.Routes reads Širvintos'. A settlement with another in brackets ("Dusetų m.
 (Padustėlio k.) Vytauto Striogos g. 1, 2, ...", 2027: a part of a village the register now has
-in the town) names streets of either: each street goes to those of the two that have it, some
-houses being one more choice in both; one neither has is reported. No street gets "no
-pickup": the shared containers of apartment buildings have a file of their own, and a street no
-route names is left to the app, which offers the town's routes.
+in the town) names streets of either: each street goes to those of the two that have it; one
+written with some of its houses, to those of the two whose address points in the register
+(POINTS_FILE) have one of its numbers, or to both if neither has any, one more choice there;
+one neither has is reported. No street gets "no pickup": the shared containers of apartment
+buildings have a file of their own, and a street no route names is left to the app, which
+offers the town's routes.
 
 Writes <out>/schedule.json and <out>/addresses.json in the format of the Vilniaus r. files.
 Run: python -m schedule_pipeline.zarasai --out ../site/zarasu-r
@@ -74,10 +76,11 @@ import io
 import json
 import re
 import sys
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
-from functools import partial
+from functools import cache, partial
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
@@ -194,13 +197,15 @@ _SECTIONS = re.compile(rf"\b({'|'.join(sorted(ELDERSHIPS))}) sen\. ")
 class _Token(NamedTuple):
     """A settlement ("place"), a settlement in brackets after another ("part": "Dusetų m.
     (Padustėlio k.)", the streets after it are either's) or a street of a rule's places. A
-    street's `houses`: only some of its houses; `attached`: written after its settlement without
-    a comma ("Vencavų k. Vencavo g. 13")."""
+    street's `houses`: only some of its houses, `listed` their numbers as written ("12, 14,
+    24", "nuo 17 nr. iki 47 nr."; empty for a part named in words); `attached`: written after
+    its settlement without a comma ("Vencavų k. Vencavo g. 13")."""
 
     kind: str
     text: str
     houses: bool = False
     attached: bool = False
+    listed: str = ""
 
 
 def _street(text: str, attached: bool) -> _Token:
@@ -208,7 +213,28 @@ def _street(text: str, attached: bool) -> _Token:
     rest = found["rest"] if found else None
     if not found or (rest and not any(p.fullmatch(rest) for p in (_HOUSES, _BETWEEN, _EXCEPT))):
         raise ValueError(f"places of no known kind: {text!r}")
-    return _Token("street", found["street"], bool(rest) and not _EXCEPT.fullmatch(rest), attached)
+    houses = bool(rest) and not _EXCEPT.fullmatch(rest)
+    listed = rest if rest and _HOUSES.fullmatch(rest) else ""
+    return _Token("street", found["street"], houses, attached, listed)
+
+
+# A house number of a list, and whether it ends a range ("nuo 17 nr. iki 47 nr.").
+_LISTED = re.compile(r"(?:\b(iki)\s+)?(\d+)")
+
+
+def listed_numbers(text: str) -> set[int]:
+    """The numbers of the houses a street is written with, without their letters: "12, 14, 24"
+    -> {12, 14, 24}; "6, 8 nr. ir nuo 17 nr. iki 21 nr." -> {6, 8, 17, 18, 19, 20, 21} (a range
+    is every number in it: the scans don't say which side of the street); "10A" -> {10}."""
+    numbers: set[int] = set()
+    last: int | None = None
+    for until, digits in _LISTED.findall(text):
+        number = int(digits)
+        if until and last is not None:
+            numbers.update(range(last, number + 1))
+        numbers.add(number)
+        last = number
+    return numbers
 
 
 def _dotted(settlement: str) -> str:
@@ -331,6 +357,24 @@ _FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 # The owner of a street of the eldership's town (Routes._section).
 _TOWN = -1
+# The Address Register's address points of the municipality, the snapshot the daily build reads
+# (get.data.gov.lt refuses GitHub's runners; refreshed monthly with the register's settlements):
+# which settlement of a pair has the houses a street is written with (Routes._owners).
+POINTS_FILE = snapshot.ZARASAI_ADDRESSES_FILE
+
+
+@cache
+def house_numbers(path: Path) -> dict[tuple[int, int], frozenset[int]]:
+    """The house numbers of each street in the address points of `path`, without their letters
+    or flats ("18A", "3-1" -> 18, 3), by settlement and street code."""
+    points, _ = snapshot.load_points(path)
+    found: dict[tuple[int, int], set[int]] = defaultdict(set)
+    for point in points:
+        if point.street and (number := re.match(r"\d+", point.number)):
+            found[point.settlement, point.street].add(int(number[0]))
+    return {key: frozenset(numbers) for key, numbers in found.items()}
+
+
 # The packaging schedules' addresses: "Zarasų miestas: Aukštaičių g., ... Kaimai: Dimitriškių
 # k., ...", "Kaimai ir miesteliai: Juodalaukių k., ...".
 _ADDRESSES = re.compile(
@@ -411,18 +455,41 @@ class Routes(aratc.Routes):
             self.streets(s, street, found["name"], found["type"]) for s in settlements
         )
 
+    def _numbers(self, settlements: list[Settlement], street: str) -> set[int]:
+        """The house numbers the register has on `street` in `settlements` (house_numbers)."""
+        found = _SECTION_ITEM.fullmatch(street)
+        if not found:
+            return set()
+        houses = house_numbers(POINTS_FILE)
+        return {
+            number
+            for s in settlements
+            for key in self.streets(s, street, found["name"], found["type"])
+            for number in houses.get((s.code, int(key.removeprefix("s"))), ())
+        }
+
     def _owners(
-        self, found: list[_Token], named: dict[int, list[Settlement]], owner: int | None, text: str
+        self,
+        found: list[_Token],
+        named: dict[int, list[Settlement]],
+        owner: int | None,
+        token: _Token,
     ) -> list[int | None]:
         """The settlements a street of `owner` goes to: one in brackets after another
         ("Dusetų m. (Padustėlio k.) Alyvų g.") shares its streets with it, so each of the two
-        that has the street. One neither has is reported and goes to neither: the pair is only
-        its streets, never a whole settlement."""
+        that has the street. A street written with its houses ("Vasaknų g. 12, 14, 24") goes to
+        those of the two whose address points have one of those numbers (listed_numbers,
+        house_numbers), or to both if neither has any. One neither has is reported and goes to
+        neither: the pair is only its streets, never a whole settlement."""
         if owner is None or owner == _TOWN or found[owner].kind != "part":
             return [owner]
-        having = [i for i in (owner - 1, owner) if self._has(named[i], text)]
+        having = [j for j in (owner - 1, owner) if self._has(named[j], token.text)]
         if not having:
-            self.unknown.append(f"{found[owner].text}: {text}")
+            self.unknown.append(f"{found[owner].text}: {token.text}")
+        if token.listed and len(having) > 1:
+            listed = listed_numbers(token.listed)
+            with_house = [j for j in having if listed & self._numbers(named[j], token.text)]
+            return with_house or having
         return having
 
     def _section(self, eldership: str, places: list[str]) -> str:
@@ -455,7 +522,7 @@ class Routes(aratc.Routes):
         streets: dict[int | None, list[str]] = {i: [] for i in [*named, _TOWN, None]}
         for i, owner in owners.items():
             token = found[i]
-            for one in self._owners(found, named, owner, token.text):
+            for one in self._owners(found, named, owner, token):
                 village = token.houses and one not in (_TOWN, None)
                 streets[one].append(f"{token.text} 0" if village else token.text)
         parts = [f"{town[0].genitive} m. ({', '.join(streets[_TOWN])})"] if streets[_TOWN] else []

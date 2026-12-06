@@ -45,6 +45,16 @@ def scan(tmp_path, monkeypatch):
     return folder
 
 
+@pytest.fixture(autouse=True)
+def points(monkeypatch):
+    """The register's address points of the streets the 2027 scan writes with their houses
+    after a settlement in brackets (Vasaknų g., Vytauto Striogos g.), from the snapshot of 1
+    December 2026, in place of the committed snapshot, which the monthly refresh changes."""
+    path = FIXTURES / "zarasai" / "address-points-2026-12-01.json"
+    monkeypatch.setattr(zarasai, "POINTS_FILE", path)
+    return path
+
+
 def serve(url, timeout=0):
     """The saved page of 22 November 2026, the packaging files, and SCAN and SCAN_2027, as
     zarasai.http.get."""
@@ -113,6 +123,18 @@ def dates_of(data, name, kind="household", **where):
     """The dates of a place's only row."""
     (only,) = rows_of(data, name, kind, **where)
     return only["dates"]
+
+
+def offered(data, name, street, kind="household", **where):
+    """The rows the app offers at an address on `street` of a place (rowsFor in the app's
+    lib/resolve.ts): the street's, else the place's."""
+    location = place(data, name, **where)
+    schedule = location["schedule"][kind]
+    key = next((k for k, label in location.get("streets", []) if label == street), None)
+    ids = schedule.get("streets", {}).get(key) or (
+        [schedule["area"]] if "area" in schedule else schedule.get("candidates", [])
+    )
+    return [row(data, i) for i in ids]
 
 
 # The beginnings of the rules' rows, as rows_of gives them.
@@ -441,7 +463,23 @@ def test_a_transcription_of_other_words_or_places_fails(tmp_path, change, error)
     ],
 )
 def test_the_places_of_a_rule(place, found):
-    assert [tuple(t) for t in zarasai.tokens(place)] == found
+    assert [tuple(t)[:4] for t in zarasai.tokens(place)] == found
+
+
+@pytest.mark.parametrize(
+    ("place", "listed"),
+    [
+        ("Padustėlio k. Vytauto Striogos g. 1, 2, 3 ir 15 nr.", "1, 2, 3 ir 15 nr."),
+        ("Šaltupės g. nuo 66 nr. iki 70 nr.", "nuo 66 nr. iki 70 nr."),
+        ("Dusetų m. (Užtiltės k.) Vasaknų g. 12, 14, 24, 26, 30", "12, 14, 24, 26, 30"),
+        # A part named in words, the street but some houses, the whole street: no numbers.
+        ("Vilniaus g. nuo Salos g. iki Vytauto g. sankryžos", ""),
+        ("Kauno g. išskyrus nurodytus ketvirtadienį ir pirmadienį", ""),
+        ("Dusetų m. (Padustėlio k.) Alyvų g.", ""),
+    ],
+)
+def test_the_houses_a_street_is_written_with(place, listed):
+    assert zarasai.tokens(place)[-1].listed == listed
 
 
 # --- the hash ------------------------------------------------------------------
@@ -737,6 +775,79 @@ def test_a_settlement_in_brackets_is_only_its_streets(places, settlements):
     assert any("Nebūtų g." in u for u in reader.unknown)
 
 
+@pytest.mark.parametrize(
+    ("places", "settlements"),
+    [
+        # Užtiltė has Vasaknų g. 10-30, Dusetos 2-8.
+        ("Dusetų m. (Užtiltės k.) Vasaknų g. 12, 14, 24, 26, 30", {"Užtiltė": ["Vasaknų"]}),
+        # Dusetos has Vytauto Striogos g. 1-45, Padustėlis 14, 16 and 47.
+        (
+            "Dusetų m. (Padustėlio k.) Vytauto Striogos g. 1, 2, 3, 4, 5, 7, 9, 11 ir 15 nr.",
+            {"Dusetos": ["Vytauto Striogos"]},
+        ),
+        # A range is every number in it; letters are left out ("16A" ~ 16).
+        (
+            "Dusetų m. (Padustėlio k.) Vytauto Striogos g. nuo 46 nr. iki 48 nr.",
+            {"Padustėlis": ["Vytauto Striogos"]},
+        ),
+        ("Dusetų m. (Padustėlio k.) Vytauto Striogos g. 16A", {"Padustėlis": ["Vytauto Striogos"]}),
+        (
+            "Dusetų m. (Padustėlio k.) Vytauto Striogos g. 6, 8 nr. ir nuo 17 nr. iki 47 nr.",
+            {"Dusetos": ["Vytauto Striogos"], "Padustėlis": ["Vytauto Striogos"]},
+        ),
+        # The list of the pair's streets goes on.
+        (
+            "Dusetų m. (Užtiltės k.) Alyvų g., Vasaknų g. 2, 4, Kraštų k.",
+            {"Dusetos": ["Alyvų", "Vasaknų"], "Kraštai": None},
+        ),
+        # Houses neither has, and a street without houses: both, as a choice.
+        (
+            "Dusetų m. (Užtiltės k.) Vasaknų g. 40, 42",
+            {"Dusetos": ["Vasaknų"], "Užtiltė": ["Vasaknų"]},
+        ),
+        ("Dusetų m. (Užtiltės k.) Vasaknų g.", {"Dusetos": ["Vasaknų"], "Užtiltė": ["Vasaknų"]}),
+    ],
+)
+def test_a_street_with_its_houses_goes_where_the_houses_are(places, settlements):
+    """A street of a settlement in brackets and the one before it, written with some of its
+    houses, goes to those of the two whose address points have one of the houses."""
+    reader = zarasai.Routes(zarasai.Index(REGISTRY), zarasai.PROVIDER, {})
+    area = zarasai.Area("household", f"Dusetų sen. {places}", zarasai.LABEL, dates=set())
+    clauses, _ = reader.clauses(area)
+    found: dict[str, list[str] | None] = {}
+    for settlement, clause in clauses:
+        names = {f"s{x.code}": x.name for x in settlement.streets}
+        streets = [names[code] for code in clause.streets or []]
+        if streets:
+            found[settlement.name] = sorted((found.get(settlement.name) or []) + streets)
+        else:
+            found.setdefault(settlement.name, None)
+    assert found == settlements
+    assert reader.unknown == []
+
+
+@pytest.mark.parametrize(
+    ("text", "numbers"),
+    [
+        ("12, 14, 24, 26, 30", {12, 14, 24, 26, 30}),
+        ("1, 2, 3 ir 15 nr.", {1, 2, 3, 15}),
+        ("6, 8 nr. ir nuo 17 nr. iki 20 nr.", {6, 8, 17, 18, 19, 20}),
+        ("nuo 66 nr. iki 70 nr.", {66, 67, 68, 69, 70}),
+        ("15,16.", {15, 16}),
+        ("10A, 7", {10, 7}),
+    ],
+)
+def test_listed_numbers(text, numbers):
+    assert zarasai.listed_numbers(text) == numbers
+
+
+def test_house_numbers_without_letters_or_flats(tmp_path):
+    path = tmp_path / "points.json"
+    points = [[1, 2, "18A", 0, 0], [1, 2, "3-1", 0, 0], [1, 2, "5", 0, 0], [1, 0, "7", 0, 0]]
+    path.write_text(json.dumps({"takenAt": "2026-12-01", "points": points}), encoding="utf-8")
+    assert zarasai.house_numbers(path) == {(1, 2): frozenset({18, 3, 5})}
+
+
 def test_a_packaging_village_of_a_name_several_elderships_have(part):
     """The packaging file names no elderships: its "Sniegiškių k.", with Dimitriškės, Štadviliai
     and Gružtai, is Zarasų sen.'s, not Dusetų sen.'s or Salako sen.'s."""
@@ -790,6 +901,10 @@ def test_until_new_year_next_years_routes_continue_this_years(scan, monkeypatch)
     bikunai = dates_of(data, "Bikūnai")
     assert bikunai[-1] == "2026-12-04"
     assert "household" not in place(data, "Salaviškis", "Imbrado").get("schedule", {})
+    # The last Wednesday's: Užtiltė's Vasaknų g. both years ("Dusetų m. (Užtiltės k.) Vasaknų
+    # g. 12, 14, ..." in 2027, the houses being Užtiltė's), so it goes on into 2027.
+    vasaknos = dates_of(data, "Vasaknos")
+    assert (vasaknos[0], vasaknos[-1]) == ("2026-11-25", "2027-12-29")
     # Packaging and glass: the same, a route of a new place (Gipėnai) waits.
     rokenai = rows_of(data, "Rokėnai", "packaging")
     assert starting(rokenai, "Kaimai ir miesteliai: Rokėnų k., Dusetų m.")
@@ -797,8 +912,8 @@ def test_until_new_year_next_years_routes_continue_this_years(scan, monkeypatch)
     first = rows_of(data, "Zarasai", "packaging", street="S. Nėries g.")
     assert first[0]["dates"][-1] == "2027-12-20"
     combined = [w for w in warnings if "route" in w]
-    assert len([w for w in combined if "doesn't match one 2026 route" in w]) == 11
-    assert len([w for w in combined if "has no dates for 2027" in w]) == 11
+    assert len([w for w in combined if "doesn't match one 2026 route" in w]) == 10
+    assert len([w for w in combined if "has no dates for 2027" in w]) == 10
     assert (
         "household: the 2027 route 'Imbrado sen. Kiviškių k., Raginės k., Grybinės k., Bikūnų k.'"
         " doesn't match one 2026 route; its dates are left out until 2027"
@@ -818,9 +933,9 @@ def test_from_new_year_the_2027_routes(scan, monkeypatch):
     striogos = rows_of(data, "Dusetos", street="Vytauto Striogos g.", **town)
     assert DUSETOS in [r["name"] for r in striogos]
     assert starting([r for r in striogos if r["name"] != DUSETOS], *DUSETOS_PARTS[:2])
-    vasaknu = rows_of(data, "Dusetos", street="Vasaknų g.", **town)
-    assert DUSETOS in [r["name"] for r in vasaknu]
-    assert starting([r for r in vasaknu if r["name"] != DUSETOS], LAST_WEDNESDAY_2027)
+    # "Dusetų m. (Užtiltės k.) Vasaknų g. 12, 14, 24, 26, 30": the houses of Užtiltė's
+    # Vasaknų g. (10-30); Dusetos' (2-8) keeps the town's route.
+    assert starting(offered(data, "Dusetos", "Vasaknų g.", **town), DUSETOS)
     # The other streets of the town keep its route.
     schedule = place(data, "Dusetos", **town)["schedule"]["household"]
     assert row(data, schedule["area"])["name"] == DUSETOS
@@ -832,14 +947,15 @@ def test_from_new_year_the_2027_routes(scan, monkeypatch):
         "Gasių g.",
         "Pušų g.",
         "Upės g.",
-        "Vasaknų g.",
         "Vytauto Striogos g.",
         "Šilo g.",
     ]
-    # And the villages keep those of their streets the register still has.
-    pievu = rows_of(data, "Padustėlis", street="Pievų g.")
-    assert starting(pievu, THIRD_WEDNESDAY_2027)
-    vasaknu = rows_of(data, "Užtiltė", street="Vasaknų g.")
+    # And the villages keep those of their streets the register still has: Padustėlis' are
+    # all in the third Wednesday's list, Vytauto Striogos g. (14, 16, 47) by "nuo 17 nr. iki
+    # 47 nr."; the first Wednesday's houses (1, 2, ... 15) are all Dusetos'.
+    for street in ("Pievų g.", "Vytauto Striogos g."):
+        assert starting(offered(data, "Padustėlis", street), THIRD_WEDNESDAY_2027), street
+    vasaknu = offered(data, "Užtiltė", "Vasaknų g.")
     assert starting(vasaknu, FIRST_WEDNESDAY_2027, LAST_WEDNESDAY_2027)
     # Places 2027 adds, and Gipėnai's packaging ("Rokėnų k.,Gipėnų k.").
     assert dates_of(data, "Kraštai", district="Dusetų")[0] == "2027-01-27"
