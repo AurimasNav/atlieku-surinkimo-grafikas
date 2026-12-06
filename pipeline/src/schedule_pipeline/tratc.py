@@ -65,6 +65,7 @@ import re
 import sys
 import zipfile
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from functools import cache, partial
@@ -664,6 +665,7 @@ def combine(
     registry: Registry,
     today: date,
     municipality: Municipality = MAZEIKIAI,
+    others: Sequence[Area] = (),
 ) -> list[str]:
     """Joins next year's routes to this year's, in place.
 
@@ -672,6 +674,9 @@ def combine(
     and settlements as a row of this year gives that row its dates. So does one that covers all
     of a row's places and more (gained_places). The rest is left out, with a warning, until its
     year starts and it becomes the schedule in force.
+
+    `others`: the routes of the provider's other files, joined on their own (raseiniai.combine:
+    one eldership's files at a time), which can share places with these.
 
     Next year's file is checked now, not on 1 January when it takes over: too few routes in
     it raise ValueError."""
@@ -691,6 +696,9 @@ def combine(
     for _, result in parsed:
         for area in result.areas:
             by_kind[area.kind][min(area.dates).year].append((result, area))
+    beside: dict[Kind, dict[int, list[Area]]] = defaultdict(lambda: defaultdict(list))
+    for area in others:
+        beside[area.kind][min(area.dates).year].append(area)
     for kind, years in by_kind.items():
         started = [year for year in years if year <= today.year]
         base = max(started) if started else min(years)
@@ -728,7 +736,10 @@ def combine(
                 ]
                 this_year = [area for _, area in years[base]]
                 later = [area for _, area in years[year]]
-                for old, new in gained_places(reader, this_year, waiting, later):
+                found = gained_places(
+                    reader, this_year, waiting, later, beside[kind][base], beside[kind][year]
+                )
+                for old, new in found:
                     old.dates |= new.dates
                     continued.add(id(old))
                     continuing.add(id(new))
@@ -821,7 +832,12 @@ def _takes(old: frozenset[_Reading], other: frozenset[_Reading]) -> bool:
 
 
 def gained_places(
-    reader, this_year: list[Area], waiting: list[Area], next_year: list[Area]
+    reader,
+    this_year: list[Area],
+    waiting: list[Area],
+    next_year: list[Area],
+    others_this_year: Sequence[Area] = (),
+    others_next_year: Sequence[Area] = (),
 ) -> list[tuple[Area, Area]]:
     """The routes of this year `waiting` (no route of next year has the same places; their
     places are recognised and no other route of this year reads as the same, as Anykščiai's
@@ -843,37 +859,56 @@ def gained_places(
       shared the same way ("Kiviškių k. Suvieko kel. 21, 22" on another Zarasų r. route,
       "Igliaukos k. (tik Simno g. 2)" in Marijampolės sav.);
     - it is the only route of next year that does both (a route split in two waits).
+    A settlement this year's route names only some streets of, and no other route of this year
+    reads plainly, can be all its own (locations.resolve, `simplify`: the app asks for no street
+    when every street named leads to one route): there, every other route of next year that
+    names the settlement can take one of its places.
+    `others_this_year`, `others_next_year`: the routes of the provider's other files of each year
+    (raseiniai.combine), which take places as these do but continue none of them.
     A route of this year that lost a place waits for its year, as before; two routes merged into
     one are both continued."""
     if not waiting:
         return []
-    read = {id(area): _readings(reader, area) for area in [*this_year, *next_year]}
+    before_all = [*this_year, *others_this_year]
+    after_all = [*next_year, *others_next_year]
+    read = {id(area): _readings(reader, area) for area in [*before_all, *after_all]}
     # The routes of each year that name a settlement, by its code.
     before: dict[int, list[Area]] = defaultdict(list)
     after: dict[int, list[Area]] = defaultdict(list)
-    for routes, naming in ((this_year, before), (next_year, after)):
+    for routes, naming in ((before_all, before), (after_all, after)):
         for area in routes:
             for code in read[id(area)]:
                 naming[code].append(area)
 
-    def shared(naming: dict[int, list[Area]], route: Area, code: int, places) -> Counter:
-        """How the routes but `route` that can take a place of `places` read the settlement."""
+    def everything(old: Area, code: int) -> bool:
+        """Whether `old` may have all of the settlement, naming only some of its streets."""
+        return all(r.plain and r.streets for r in read[id(old)][code]) and not any(
+            r.plain or r.fallback
+            for other in before[code]
+            if other is not old
+            for r in read[id(other)][code]
+        )
+
+    def shared(naming: dict[int, list[Area]], route: Area, code: int, places, every) -> Counter:
+        """How the routes but `route` that can take a place of `places` read the settlement
+        (`every`: each route that names it)."""
         return Counter(
             read[id(other)][code]
             for other in naming[code]
-            if other is not route and _takes(places, read[id(other)][code])
+            if other is not route and (every or _takes(places, read[id(other)][code]))
         )
 
     def continues(old: Area, new: Area) -> bool:
-        return all(
-            _covers(
-                places,
-                read[id(new)].get(code, frozenset()),
-                all(other is new for other in after[code]),
-            )
-            and shared(after, new, code, places) <= shared(before, old, code, places)
-            for code, places in read[id(old)].items()
-        )
+        for code, places in read[id(old)].items():
+            alone = all(other is new for other in after[code])
+            if not _covers(places, read[id(new)].get(code, frozenset()), alone):
+                return False
+            every = everything(old, code)
+            if not shared(after, new, code, places, every) <= shared(
+                before, old, code, places, every
+            ):
+                return False
+        return True
 
     pairs: list[tuple[Area, Area]] = []
     for old in waiting:
