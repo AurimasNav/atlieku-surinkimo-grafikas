@@ -320,6 +320,18 @@
   ],
   "kupiskis": [],
   "marijampole": [
+    "glass: the # route 'IGLIAUKOS SEN.: Igliaukos k., Gudiškių k., Jokūbiškių k., Ka' has no dates for #",
+    "glass: the # route 'IGLIAUKOS SEN.: Igliškėlių mstl. (tik Prienų g. #), Igliauk' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'MARIJAMPOLĖS M.: A. Tatarės g., Akacijų g., Atgimimo g., Bal' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'MARIJAMPOLĖS M.: A. Tatarės g., Akacijų g., Atgimimo g., Bal' has no dates for #",
+    "glass: the # route 'MARIJAMPOLĖS M.: Algimanto g., K. Donelaičio g., Kalno g., L' has no dates for #",
+    "glass: the # route 'MOKOLŲ SEN.: Mokolų k. (tik Mokyklos g., Kaštonų g., Lūginės' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'IGLIAUKOS SEN.: Igliaukos k., Gudiškių k., Jokūbiškių k., Ka' has no dates for #",
+    "household: the # route 'IGLIAUKOS SEN.: Igliškėlių mstl. (tik Prienų g. #), Igliauk' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'MARIJAMPOLĖS M.: A. Tatarės g., Akacijų g., Atgimimo g., Bal' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'MARIJAMPOLĖS M.: A. Tatarės g., Akacijų g., Atgimimo g., Bal' has no dates for #",
+    "household: the # route 'MARIJAMPOLĖS M.: Algimanto g., K. Donelaičio g., Kalno g., L' has no dates for #",
+    "household: the # route 'MOKOLŲ SEN.: Mokolų k. (tik Mokyklos g., Kaštonų g., Lūginės' doesn't match one # route; its dates are left out until #",
     "not a settlement or a street: glass: Igliaukos sen.: Popojų k.",
     "not a settlement or a street: glass: Liudvinavo sen.: Nendrių k.",
     "not a settlement or a street: glass: Patašinės sen.: Naujakaimio k.",
@@ -331,7 +343,13 @@
     "not a settlement or a street: packaging: Igliaukos sen.: Popojų k.",
     "not a settlement or a street: packaging: Liudvinavo sen.: Nendrių k.",
     "not a settlement or a street: packaging: Patašinės sen.: Naujakaimio k.",
-    "not a settlement or a street: packaging: Sasnavos sen.: Nedėldaržio k."
+    "not a settlement or a street: packaging: Sasnavos sen.: Nedėldaržio k.",
+    "packaging: the # route 'IGLIAUKOS SEN.: Igliaukos k., Gudiškių k., Jokūbiškių k., Ka' has no dates for #",
+    "packaging: the # route 'IGLIAUKOS SEN.: Igliškėlių mstl. (tik Prienų g. #), Igliauk' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'MARIJAMPOLĖS M.: A. Tatarės g., Akacijų g., Atgimimo g., Bal' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'MARIJAMPOLĖS M.: A. Tatarės g., Akacijų g., Atgimimo g., Bal' has no dates for #",
+    "packaging: the # route 'MARIJAMPOLĖS M.: Algimanto g., K. Donelaičio g., Kalno g., L' has no dates for #",
+    "packaging: the # route 'MOKOLŲ SEN.: Mokolų k. (tik Mokyklos g., Kaštonų g., Lūginės' doesn't match one # route; its dates are left out until #"
   ],
   "mazeikiai": [
     "<file> [Mažeikiai #]: the rules for shared containers have no dates; not read",
@@ -474,6 +492,8 @@
     "not a settlement or a street: packaging: Rokiškio m.: P. Cvirkos g."
   ],
   "sakiai": [
+    "household: the # route 'Šakių m.: Beržų g., Birutės g. (tik Nr. #), J. Vailokaičio ' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Šakių m.: Beržų g., Birutės g. (tik Nr. #), J. Vailokaičio ' has no dates for #",
     "not a settlement or a street: glass: Šakių m.: P. Cvirkos g.",
     "not a settlement or a street: household: Griškabūdžio sen.: Vinkšnupių k.",
     "not a settlement or a street: household: Lekėčių sen.: Novaraisčio k.",
@@ -781,6 +801,8 @@
     "not a settlement or a street: packaging: Utenos m.: Draugystės g."
   ],
   "vilkaviskis": [
+    "household: the # route 'ŠEIMENOS SEN.: Alvito k., Čyčkų k., Gražulėnų k., Juodvario ' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'ŠEIMENOS SEN.: Alvito k., Čyčkų k., Gražulėnų k., Juodvario ' has no dates for #",
     "not a settlement or a street: food: Kybartų m.: P. Cvirkos g.",
     "not a settlement or a street: food: Kybartų m.: V. Montvilos g.",
     "not a settlement or a street: household: Bartninkų sen.: Kunigiškių k.",
