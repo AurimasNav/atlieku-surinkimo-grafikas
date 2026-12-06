@@ -410,8 +410,8 @@ describe('availableKinds', () => {
   });
 
   it("gives Zarasų r. the food waste bin where its data has one, and says the other places have none", () => {
-    // Zarasų rajono savivaldybė handed out food waste bins only in Zarasai, Dusetos, Dusetų vs.
-    // and Užtiltė, the places its food waste scans name.
+    // Zarasų rajono savivaldybė collects food waste only in Zarasai, Dusetos, Dusetų vs. and
+    // Užtiltė, the places its food waste scans name; the others have no food waste row.
     const town = at({ locationId: 'zarasai-m', choices: {} });
     expect(availableKinds(...town)).toEqual(kinds('household', 'food', 'packaging', 'glass'));
     expect(unknownKinds(...town)).toEqual([]);
