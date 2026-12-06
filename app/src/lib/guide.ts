@@ -63,6 +63,13 @@ const SAME_RULES = new Map<string, Region>([
  * waste dates were in a PDF the data didn't read, and since it does, a Kaišiadorių r. place has
  * a food waste row where the company collects it (Kaišiadorys, Žiežmariai, Rumšiškės, Gudiena,
  * Pravieniškės, Aviliai and Stasiūnai, https://www.kaisiadoriupaslaugos.lt/informacija-gyventojams-7/).
+ * Zarasų r. the same: the municipality charges for food waste in Zarasų m., Dusetų m. and Užtiltės
+ * k. (https://www.zarasai.lt/veiklos-sritys/aplinkos-apsauga/atlieku-tvarkymas/269) and handed
+ * out its bins there and in Dusetų vs. only
+ * (https://zarasai.lt/globalios-naujienos/33/informacinis-pranesimas-apie-maisto-atlieku-rusiavima-807),
+ * and its food waste scans name those places, which have a food waste row. 2027's no longer
+ * names Užtiltės k., probably because most of it joined Dusetos in 2026; its 15 remaining
+ * addresses read "not collected" from 1 January, which isn't confirmed.
  */
 const UNPUBLISHED_KINDS = new Map<string, WasteKind[]>();
 
