@@ -47,7 +47,8 @@ A route is a list of streets of the municipality's town and of villages (locatio
 or of the villages of each eldership after its name, "Šateikių sen.: Aleksandravo k., ..."
 (locations.SectionRoutes): the mixed waste files of Plungės r. and Rietavo sav. Next year's
 files appear in autumn with the routes renumbered and reworded: a route that covers the same
-places as one of this year's continues it (combine).
+places as one of this year's continues it, as does one that covers all of its places and more
+(combine).
 
 The four municipalities are written to one <out>/schedule.json and <out>/addresses.json, in
 the format of the Vilniaus r. files, a part (model.Provider) each: the app downloads one file
@@ -69,6 +70,7 @@ from datetime import date, datetime
 from functools import cache, partial
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
+from typing import NamedTuple
 from urllib.parse import unquote, urljoin, urlsplit
 
 import openpyxl
@@ -667,8 +669,9 @@ def combine(
 
     A place has one row per waste type, with all its dates. Next year's file words and numbers
     the routes differently, so its rows are other rows: one that covers exactly the same streets
-    and settlements as a row of this year gives that row its dates. The rest is left out, with
-    a warning, until its year starts and it becomes the schedule in force.
+    and settlements as a row of this year gives that row its dates. So does one that covers all
+    of a row's places and more (gained_places). The rest is left out, with a warning, until its
+    year starts and it becomes the schedule in force.
 
     Next year's file is checked now, not on 1 January when it takes over: too few routes in
     it raise ValueError."""
@@ -706,7 +709,11 @@ def combine(
             signatures = {id(area): reader.signature(area) for _, area in years[year]}
             times = Counter(signatures.values())
             continued: set[int] = set()
-            for result, area in years[year]:
+            # Next year's routes that continue one of this year's, and the one each continues
+            # with the same places.
+            continuing: set[int] = set()
+            exact: dict[int, Area] = {}
+            for _, area in years[year]:
                 signature = signatures[id(area)]
                 same = current.get(signature, [])
                 # One route of each year, and places we recognise: anything else could give
@@ -714,7 +721,22 @@ def combine(
                 if year > base and signature and len(same) == 1 and times[signature] == 1:
                     same[0].dates |= area.dates
                     continued.add(id(same[0]))
-                elif year > base:
+                    continuing.add(id(area))
+                    exact[id(area)] = same[0]
+            if year > base:
+                left = [
+                    area
+                    for signature, same in current.items()
+                    for area in same
+                    if signature and len(same) == 1 and id(area) not in continued
+                ]
+                later = [area for _, area in years[year]]
+                for old, new in gained_places(reader, left, later, exact):
+                    old.dates |= new.dates
+                    continued.add(id(old))
+                    continuing.add(id(new))
+            for result, area in years[year]:
+                if year > base and id(area) not in continuing:
                     warnings.append(
                         f"{kind}: the {year} route {area.name[:60]!r} doesn't match one "
                         f"{base} route; its dates are left out until {year}"
@@ -727,6 +749,142 @@ def combine(
                     if id(area) not in continued
                 ]
     return warnings
+
+
+class _Reading(NamedTuple):
+    """What a route says about one settlement: a locations.Clause without its row."""
+
+    streets: frozenset[str] | None  # None: all of the settlement
+    extra: bool
+    excluded: frozenset[str]
+    bound: bool
+    part: bool
+    fallback: bool
+
+    @property
+    def plain(self) -> bool:
+        """All of the settlement but `excluded`, or all of the `streets`, as written."""
+        some = self.extra or self.bound or self.part or self.fallback
+        return not some and (self.streets is None or bool(self.streets))
+
+
+def _readings(reader, area: Area) -> dict[int, frozenset[_Reading]]:
+    """What the route says about each settlement it names, by the settlement's code."""
+    clauses, _ = reader.clauses(area)
+    readings: dict[int, set[_Reading]] = defaultdict(set)
+    for settlement, c in clauses:
+        streets = None if c.streets is None else frozenset(c.streets)
+        reading = _Reading(streets, c.extra, frozenset(c.excluded), c.bound, c.part, c.fallback)
+        readings[settlement.code].add(reading)
+    return {code: frozenset(found) for code, found in readings.items()}
+
+
+def _covers(old: frozenset[_Reading], new: frozenset[_Reading], alone: bool) -> bool:
+    """Whether a route that reads a settlement as `new` has each place of it that a route
+    reading it as `old` has. `alone`: no other route of its year names the settlement."""
+    if any(r.extra for r in old):
+        # Some houses ("Striūpų g. Tik nr. 64, 65"): the reading doesn't keep their numbers, so
+        # nothing tells whether next year's route has the same houses.
+        return False
+    if not all(r.plain for r in old):
+        # A stretch of a street (its ends), the eldership's villages: the same reading only.
+        return new == old
+    wholes = [r for r in new if r.plain and r.streets is None]
+    streets = {s for r in new if r.plain and r.streets for s in r.streets}
+    for r in old:
+        if r.streets is None:
+            # All of it, leaving out no street this year's has.
+            if not any(w.excluded <= r.excluded for w in wholes):
+                return False
+        elif not all(
+            # The street named, or all of the settlement where no other route has a part.
+            s in streets or (alone and any(s not in w.excluded for w in wholes))
+            for s in r.streets
+        ):
+            return False
+    return True
+
+
+def _takes(old: frozenset[_Reading], other: frozenset[_Reading]) -> bool:
+    """Whether a route that reads a settlement as `other` can take a place a route reading it as
+    `old` has (locations.resolve: a street named beats all of the settlement, the ends of a
+    stretch go to it only if nothing else names them, houses of a street are one more choice)."""
+    if not all(r.plain for r in old):
+        return True
+    named = {s for r in old if r.streets for s in r.streets}
+    for r in other:
+        if r.streets and not r.bound and r.streets & named:
+            return True
+        for whole in (w for w in old if w.streets is None):
+            if r.streets is None or (r.extra and not r.streets):
+                return True
+            if r.streets and not r.bound and not r.streets <= whole.excluded:
+                return True
+    return False
+
+
+def gained_places(
+    reader, this_year: list[Area], next_year: list[Area], exact: dict[int, Area]
+) -> list[tuple[Area, Area]]:
+    """This year's routes that a route of next year continues because it has all their places,
+    and more: pairs of this year's route and next year's. `this_year`: the routes no route of
+    next year continues with the same places, whose places are recognised and no other route of
+    this year reads as the same (two routes, one per river bank, both read as all of Anykščiai);
+    `exact`: next year's routes that do, with this year's route each continues.
+
+    Zarasų r.'s 2027 route of the first Friday of the month is 2026's with Salaviškis added; the
+    2026 route gets the 2027 dates now, not on 1 January, so its places show them in December
+    and a reminder for a pickup on 1 or 2 January can fire. Those dates are right if from 1
+    January the 2027 reading gives each place of the 2026 route that route, alone or next to the
+    same other routes as now. So next year's route continues this year's only if
+    - it has each settlement this year's has in whole, leaving out no other street, and each
+      street this year's names (_covers); other parts of a settlement (a stretch of a street,
+      the eldership's villages) are read the same in both years, and a route with some houses
+      of a street waits;
+    - every other route of next year that can take one of those places (_takes) is one of
+      this year's with the same places, and says the same of that settlement: a village shared
+      with another route stays shared the same way (Igliaukos k. and the Gudeliai route's
+      "Igliaukos k. (tik Simno g. 2)");
+    - it is the only route of next year that does both (one route split in two waits).
+    A route of this year that lost a place waits for its year, as before; two routes merged into
+    one are both continued."""
+    if not this_year:
+        return []
+    routes = [*this_year, *next_year, *exact.values()]
+    read = {id(area): _readings(reader, area) for area in routes}
+    naming: dict[int, list[Area]] = defaultdict(list)  # next year's routes by settlement
+    for area in next_year:
+        for code in read[id(area)]:
+            naming[code].append(area)
+
+    def has_all(old: Area, new: Area) -> bool:
+        return all(
+            _covers(
+                readings,
+                read[id(new)].get(code, frozenset()),
+                all(other is new for other in naming[code]),
+            )
+            for code, readings in read[id(old)].items()
+        )
+
+    def as_this_year(other: Area, code: int) -> bool:
+        before = exact.get(id(other))
+        return before is not None and read[id(before)].get(code) == read[id(other)][code]
+
+    def keeps(old: Area, new: Area) -> bool:
+        return all(
+            as_this_year(other, code)
+            for code, readings in read[id(old)].items()
+            for other in naming[code]
+            if other is not new and _takes(readings, read[id(other)][code])
+        )
+
+    pairs: list[tuple[Area, Area]] = []
+    for old in this_year:
+        found = [new for new in next_year if has_all(old, new) and keeps(old, new)]
+        if len(found) == 1:
+            pairs.append((old, found[0]))
+    return pairs
 
 
 def source(municipality: Municipality) -> build.Source:
