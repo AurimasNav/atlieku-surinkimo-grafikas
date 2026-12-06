@@ -25,19 +25,30 @@ PACKAGING_URL = (
 # The page of 4 December 2026 also links the 2027 files.
 SCAN_2027_URL = f"{UPLOADS}2026/12/1.-misrios.pdf"
 PACKAGING_2027_URL = f"{UPLOADS}2026/12/grafikaspakuotes_2027nr.2.pdf"
+# The food waste scans, 2026's (the page of 22 November 2026 links it too) and 2027's.
+FOOD_URL = f"{UPLOADS}2026/03/skmbt_c22426022714140.pdf"
+FOOD_2027_URL = f"{UPLOADS}2026/12/2.-maisto.pdf"
 # The scans aren't kept here: the tests read the committed transcriptions with the hashes of
 # these bytes in place of the scans' (`scan`).
 SCAN = b"%PDF-1.4 the scan"
 SCAN_2027 = b"%PDF-1.4 the 2027 scan"
+FOOD = b"%PDF-1.4 the food waste scan"
+FOOD_2027 = b"%PDF-1.4 the 2027 food waste scan"
 
 
 @pytest.fixture
 def scan(tmp_path, monkeypatch):
-    """The committed transcriptions, guarding SCAN (2026) and SCAN_2027."""
+    """The committed transcriptions, guarding SCAN (2026) and SCAN_2027, and the food waste
+    ones, guarding FOOD and FOOD_2027."""
     folder = tmp_path / "rules"
     folder.mkdir()
-    for year, content in ((2026, SCAN), (2027, SCAN_2027)):
-        name = f"rules-zarasu-r-{year}-01-01.json"
+    for prefix, year, content in (
+        ("rules", 2026, SCAN),
+        ("rules", 2027, SCAN_2027),
+        ("food", 2026, FOOD),
+        ("food", 2027, FOOD_2027),
+    ):
+        name = f"{prefix}-zarasu-r-{year}-01-01.json"
         data = json.loads((zarasai.RULES_DIR / name).read_text(encoding="utf-8"))
         data["sha256"] = hashlib.sha256(content).hexdigest()
         (folder / name).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -56,14 +67,16 @@ def points(monkeypatch):
 
 
 def serve(url, timeout=0):
-    """The saved page of 22 November 2026, the packaging files, and SCAN and SCAN_2027, as
-    zarasai.http.get."""
+    """The saved page of 22 November 2026, the packaging files, and SCAN, SCAN_2027, FOOD and
+    FOOD_2027, as zarasai.http.get."""
     files = {
         zarasai.PAGE_URL: fixture("zarasai/page.html"),
         SCAN_URL: SCAN,
         PACKAGING_URL: fixture("zarasai/pakuotes-2026.pdf"),
         SCAN_2027_URL: SCAN_2027,
         PACKAGING_2027_URL: fixture("zarasai/pakuotes-2027.pdf"),
+        FOOD_URL: FOOD,
+        FOOD_2027_URL: FOOD_2027,
     }
     return files[url]
 
@@ -163,6 +176,7 @@ def test_finds_the_files_by_the_rows_of_their_kinds():
     assert [(f.kind, f.url, f.since) for f in files] == [
         ("household", SCAN_URL, date(2026, 1, 1)),
         ("packaging", PACKAGING_URL, date(2026, 1, 1)),
+        ("food", FOOD_URL, date(2026, 1, 1)),
     ]
     assert files[0].file_name == "misriu.pdf"
 
@@ -182,9 +196,12 @@ def test_rows_of_the_kinds_read_must_link_their_schedule():
     with pytest.raises(ValueError, match="links 'Nuo 2027-01-01 iki 2027-06-30'"):
         link = '<a href="/data/public/uploads/2027/01/m.pdf">Nuo 2027-01-01 iki 2027-06-30</a>'
         zarasai.find_files(page(link))
-    # Food waste and the other rows aren't read.
+    # Food waste's row too; the other rows (textiles, shared containers) aren't read.
     food = '<table><tr><td>Maisto atliekos</td><td><a href="x.pdf">Kada?</a></td></tr></table>'
-    assert zarasai.find_files(food) == []
+    with pytest.raises(ValueError, match="the row 'Maisto atliekos' links 'Kada\\?'"):
+        zarasai.find_files(food)
+    textiles = '<table><tr><td>Tekstilė</td><td><a href="x.pdf">Kada?</a></td></tr></table>'
+    assert zarasai.find_files(textiles) == []
 
 
 @pytest.mark.parametrize("words", ["Nuo 2027-01-01;", " Nuo 2027-01-01 ", "(Nuo 2027-01-01),"])
@@ -205,6 +222,8 @@ def test_finds_the_files_of_both_years():
         ("household", SCAN_2027_URL, date(2027, 1, 1)),
         ("packaging", PACKAGING_URL, date(2026, 1, 1)),
         ("packaging", PACKAGING_2027_URL, date(2027, 1, 1)),
+        ("food", FOOD_URL, date(2026, 1, 1)),
+        ("food", FOOD_2027_URL, date(2027, 1, 1)),
     ]
 
 
@@ -215,12 +234,15 @@ def windows(files):
 def test_each_file_applies_until_the_next_of_its_kind():
     files = zarasai.find_files(fixture("zarasai/page-2026-12-04.html").decode("utf-8"))
     packaging_2026, packaging_2027 = PACKAGING_URL.rsplit("/")[-1], "grafikaspakuotes_2027nr.2.pdf"
+    food_2026, food_2027 = "skmbt_c22426022714140.pdf", "2.-maisto.pdf"
     december = zarasai.select_files(files, date(2026, 12, 4), 31)
     assert windows(december) == [
         ("misriu.pdf", date(2026, 12, 31), date(2026, 11, 3), date(2026, 12, 31)),
         ("1.-misrios.pdf", None, date(2027, 1, 1), date(2028, 1, 8)),
         (packaging_2026, date(2026, 12, 31), None, None),
         (packaging_2027, None, None, None),
+        (food_2026, date(2026, 12, 31), None, None),
+        (food_2027, None, None, None),
     ]
     # Read until its period ended more than keep_days ago.
     january = zarasai.select_files(files, date(2027, 1, 31), 31)
@@ -231,9 +253,9 @@ def test_each_file_applies_until_the_next_of_its_kind():
         date(2026, 12, 31),
     )
     february = zarasai.select_files(files, date(2027, 2, 1), 31)
-    assert [f.file_name for f in february] == ["1.-misrios.pdf", packaging_2027]
+    assert [f.file_name for f in february] == ["1.-misrios.pdf", packaging_2027, food_2027]
     # A file linked after another of its kind and day replaces it (a correction).
-    scan, scan_2027, packaging, _ = files
+    scan, scan_2027, packaging, _, food, _ = files
     corrected = replace(scan, url=f"{UPLOADS}2026/12/misriu-2.pdf", file_name="misriu-2.pdf")
     selected = zarasai.select_files([scan, corrected, packaging], date(2026, 12, 4), 31)
     assert [f.file_name for f in selected] == ["misriu-2.pdf", packaging.file_name]
@@ -243,30 +265,37 @@ def test_each_file_applies_until_the_next_of_its_kind():
         "linked after it"
     ]
     assert zarasai.same_day(files) == []
+    # Food waste's scans the same way.
+    fixed = replace(food, url=f"{UPLOADS}2026/12/maisto-2.pdf", file_name="maisto-2.pdf")
+    selected = zarasai.select_files([scan, packaging, food, fixed], date(2026, 12, 4), 31)
+    assert [f.file_name for f in selected] == ["misriu.pdf", packaging.file_name, "maisto-2.pdf"]
     # A file linked before a later one of its kind stays: the page's order doesn't matter.
     selected = zarasai.select_files([scan_2027, scan, packaging], date(2026, 12, 4), 31)
     assert [f.file_name for f in selected] == ["misriu.pdf", "1.-misrios.pdf", packaging.file_name]
 
 
 def test_the_rules_dates_run_from_a_month_ago_to_13_months_ahead():
-    scan, packaging = zarasai.select_files(page_files(), TODAY, 31)
+    scan, packaging, food = zarasai.select_files(page_files(), TODAY, 31)
     assert (scan.start, scan.end, scan.until) == (date(2026, 10, 22), date(2027, 12, 27), None)
     assert packaging.kind == "packaging" and packaging.start is None and packaging.until is None
+    assert food.kind == "food" and food.start is None and food.until is None
     # Not before the day the link names.
-    scan, _ = zarasai.select_files(page_files(), date(2026, 1, 10), 31)
+    scan, _, _ = zarasai.select_files(page_files(), date(2026, 1, 10), 31)
     assert scan.start == date(2026, 1, 1)
 
 
 def test_a_page_without_the_scan_or_the_packaging_file_fails():
-    scan, packaging = page_files()
+    scan, packaging, food = page_files()
     with pytest.raises(ValidationError, match="no mixed waste schedule on the page"):
-        zarasai.select_files([packaging], TODAY, 31)
+        zarasai.select_files([packaging, food], TODAY, 31)
     with pytest.raises(ValidationError, match="no packaging schedule"):
-        zarasai.select_files([scan], TODAY, 31)
+        zarasai.select_files([scan, food], TODAY, 31)
     # Nor one whose only scan starts after the horizon of its rules' dates.
     later = replace(scan, since=TODAY + timedelta(days=zarasai.HORIZON_DAYS + 1))
     with pytest.raises(ValidationError, match="no mixed waste schedule on the page"):
         zarasai.select_files([later, packaging], TODAY, 31)
+    # Without food waste's: the other kinds are read (download warns, NO_FOOD).
+    assert zarasai.select_files([scan, packaging], TODAY, 31)[1:] == [packaging]
 
 
 # --- the rules -----------------------------------------------------------------
@@ -555,6 +584,202 @@ def test_each_scan_is_read_by_its_own_transcription(scan):
     assert len(fridays) == 3  # the 1st Friday of 2027 is 1 January
 
 
+# --- food waste ------------------------------------------------------------------
+
+ZARASAI_STREETS = (
+    "Zarasų miestas: Aukštaičių g., Aušros g., Aušros skg., Bajorų g., Bažnyčios g., Birutės g., "
+    "D. Bukonto g., K. Būgos g., Petro Cvirkos g., Dariaus ir Girėno g., K. Donelaičio g., "
+    "K. Donelaičio skg., Griežto g., Juozo Gruodžio g., Jauneikių g., Kauno g., Kauno skg., "
+    "Fausto Kiršos g., Malūno g., S. Nėries g., Pakalnės g., Palaukės g., Igno Pašilio g., "
+    "E. Pliaterytės g., E. Pliaterytės skg., Pušyno g., Salos g., Savanorių g., Savanorių skg., "
+    "Sėlių a., Sinagogos g., Smėlynės g., Statybininkų g., Šaltupės g., Šaltupės skg., "
+    "Šiaulių g., P. Širvio g., Taikos g., Turmanto g., Turmanto skg., Valstiečių g., "
+    "Vilniaus g., Vytauto g., Vytauto skg., Zarasų g., Žalioji g., Žemaitės g., Žemaitės skg."
+)
+
+
+def committed_food(year):
+    return zarasai.load_food(zarasai.RULES_DIR / f"food-zarasu-r-{year}-01-01.json")
+
+
+def test_the_food_waste_transcriptions():
+    """The scan approved on 23 February 2026 and the one approved on 25 November 2026: one
+    schedule each, 18 days a year, the same 48 streets of Zarasai; 2027's no longer names
+    Užtiltės k."""
+    food = committed_food(2026)
+    assert (food.url, food.year, len(food.schedules)) == (FOOD_URL, 2026, 1)
+    (schedule,) = food.schedules
+    assert schedule.places == (ZARASAI_STREETS, "Dusetų m.", "Dusetų vs.", "Užtiltės k.")
+    assert len(ZARASAI_STREETS.split(", ")) == 48
+    days = sorted(schedule.dates)
+    assert len(days) == 18
+    assert days[:6] == [
+        date(2026, 1, 12),
+        date(2026, 2, 13),
+        date(2026, 3, 16),
+        date(2026, 4, 13),
+        date(2026, 5, 8),
+        date(2026, 5, 18),
+    ]
+    assert days[-3:] == [date(2026, 10, 30), date(2026, 11, 9), date(2026, 12, 11)]
+    food_2027 = committed_food(2027)
+    assert (food_2027.url, food_2027.year) == (FOOD_2027_URL, 2027)
+    (schedule_2027,) = food_2027.schedules
+    assert schedule_2027.places == (ZARASAI_STREETS, "Dusetų m.", "Dusetų vs.")
+    days = sorted(schedule_2027.dates)
+    assert len(days) == 18
+    assert (days[0], days[4], days[5], days[-1]) == (
+        date(2027, 1, 12),
+        date(2027, 5, 7),
+        date(2027, 5, 31),
+        date(2027, 12, 10),
+    )
+    # The hashes of the scans the page links (the 2026 one of 27 February 2026, 373,373 bytes;
+    # 2027's of 2 December 2026, 384,048 bytes), by which they are found.
+    assert food.sha256 == "25e44b312547783315036b71e55ad206aa80833ea11c16a8400e9477d9943623"
+    assert food_2027.sha256 == "06a114ae7673b411f8119d954d24783818909e232ea936261e91874d5f1e78b7"
+    assert set(zarasai.food_transcriptions()) == {food.sha256, food_2027.sha256}
+
+
+def edited_food(tmp_path, change):
+    data = json.loads(
+        (zarasai.RULES_DIR / "food-zarasu-r-2026-01-01.json").read_text(encoding="utf-8")
+    )
+    change(data)
+    path = tmp_path / "food.json"
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def _first(change):
+    return lambda data: change(data["schedules"][0])
+
+
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        (lambda d: d.update(title="MIŠRIŲ ATLIEKŲ GRAFIKAS 2026 M."), "not a food waste"),
+        (lambda d: d.update(note="?"), "keys"),
+        (lambda d: d.update(sha256="25e44b31"), "sha256"),
+        (lambda d: d.update(schedules=[]), "not a food waste"),
+        (_first(lambda s: s.update(schedule="2 grafikas")), "schedule 1"),
+        (_first(lambda s: s.update(note="?")), "keys"),
+        (_first(lambda s: s.update(kind="MIŠRIOS ATLIEKOS")), "not food waste"),
+        (_first(lambda s: s["months"].reverse()), "months"),
+        (_first(lambda s: s["days"].pop()), "months"),
+        (_first(lambda s: s["days"].__setitem__(4, "8, 18")), "not days of 2026-05: '8, 18'"),
+        (_first(lambda s: s["days"].__setitem__(4, "18 ir 8")), "not days of 2026-05"),
+        (_first(lambda s: s["days"].__setitem__(3, "31")), "not days of 2026-04: '31'"),
+        (_first(lambda s: s["days"].__setitem__(0, "0")), "not days of 2026-01"),
+        (_first(lambda s: s["days"].__setitem__(0, "-")), "not days of 2026-01"),
+        # A street with some of its houses, a place of no known form, a settlement twice.
+        (_first(lambda s: s["addresses"].append("Zarasų miestas: Kauno g. 5")), "whole street"),
+        (_first(lambda s: s["addresses"].append("Zarasų miestas: Prie ežero")), "whole street"),
+        (_first(lambda s: s["addresses"].append("Dusetos")), "isn't a settlement"),
+        (_first(lambda s: s["addresses"].append("Salako mstl")), "isn't a settlement"),
+        (_first(lambda s: s["addresses"].append("Dusetų m.")), "a place named twice"),
+        (_first(lambda s: s["addresses"].append("Kraštų k.,  Dusetų vs.")), "one paragraph"),
+        (_first(lambda s: s.update(addresses=[])), "no places"),
+        (lambda d: d["schedules"].append(d["schedules"][0]), "keys"),
+    ],
+)
+def test_a_food_transcription_of_other_words_fails(tmp_path, change, error):
+    with pytest.raises(ValueError, match=error):
+        zarasai.load_food(edited_food(tmp_path, change))
+
+
+def test_two_transcriptions_of_one_food_scan_fail(tmp_path):
+    for name in ("food-zarasu-r-2026-01-01.json", "food-zarasu-r-2026-01-01-again.json"):
+        (tmp_path / name).write_bytes(
+            (zarasai.RULES_DIR / "food-zarasu-r-2026-01-01.json").read_bytes()
+        )
+    with pytest.raises(ValueError, match="a second transcription of"):
+        zarasai.food_transcriptions(sorted(tmp_path.iterdir()))
+    # A second schedule: numbered in order, and none of its places another's.
+    data = json.loads((tmp_path / "food-zarasu-r-2026-01-01.json").read_text(encoding="utf-8"))
+    second = dict(data["schedules"][0], schedule="2 grafikas", addresses=["Kraštų k."])
+    data["schedules"].append(second)
+    path = tmp_path / "food-zarasu-r-2026-01-01.json"
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    assert [s.places for s in zarasai.load_food(path).schedules][1] == ("Kraštų k.",)
+
+
+def food_file(**changes):
+    file = zarasai.ScheduleFile("food", FOOD_URL, "skmbt_c22426022714140.pdf")
+    return replace(file, **{"since": date(2026, 1, 1), **changes})
+
+
+def test_food_waste_rows_while_the_scan_is_the_one_transcribed(scan):
+    result = zarasai.parse_file(food_file(), FOOD)
+    assert result.warnings == []
+    assert [(a.kind, a.name) for a in result.areas] == [
+        ("food", ZARASAI_STREETS),
+        ("food", "Dusetų m."),
+        ("food", "Dusetų vs."),
+        ("food", "Užtiltės k."),
+    ]
+    assert all(len(a.dates) == 18 and a.provider == "zarasai" for a in result.areas)
+    # On several weekdays: no weekday of its own.
+    assert {a.weekday for a in result.areas} == {None}
+    # Until the day before the next scan applies.
+    half = zarasai.parse_file(food_file(until=date(2026, 6, 30)), FOOD)
+    assert {max(a.dates) for a in half.areas} == {date(2026, 6, 30)}
+    # The scan at another address, with the same bytes: read, with a warning.
+    moved = zarasai.parse_file(food_file(url=f"{UPLOADS}2027/01/m.pdf"), FOOD)
+    assert len(moved.areas) == 4
+    assert moved.warnings == [
+        f"skmbt_c22426022714140.pdf: the scan transcribed from {FOOD_URL}, now here"
+    ]
+
+
+def test_a_changed_food_scan_leaves_food_waste_out_with_a_warning(scan):
+    """Not the build: the other kinds are still published, and the warning is new to
+    monitoring (ScheduleDataNewWarnings) until the scan is transcribed."""
+    other = FOOD + b" corrected"
+    digest = hashlib.sha256(other).hexdigest()
+    result = zarasai.parse_file(food_file(), other)
+    assert result.areas == []
+    assert result.warnings == [
+        f"skmbt_c22426022714140.pdf: the food waste scan changed or is new (hash {digest}); "
+        "transcribe it in pipeline/data/food-zarasu-r-2026-01-01.json; its food waste is left out"
+    ]
+    assert status.normalise(result.warnings[0]) != status.normalise(
+        zarasai.parse_file(food_file(), FOOD + b" again").warnings[0]
+    )
+    # A transcription of another year than the link says: the same.
+    wrong = zarasai.parse_file(food_file(since=date(2027, 1, 1)), FOOD)
+    assert wrong.areas == []
+    assert wrong.warnings == [
+        "skmbt_c22426022714140.pdf: a food waste schedule of 2026, its link says 2027-01-01"
+    ]
+
+
+def test_a_page_without_food_waste_builds_the_other_kinds(scan, monkeypatch):
+    def without_food(url, timeout=0):
+        page = serve(url)
+        if url == zarasai.PAGE_URL:
+            return page.replace(b"Maisto atliekos", b"Kitos atliekos")
+        return page
+
+    monkeypatch.setattr(zarasai.http, "get", without_food)
+    files, warnings = zarasai.download(TODAY, 31)
+    assert [f.kind for f, _ in files] == ["household", "packaging"]
+    assert warnings == [zarasai.NO_FOOD]
+    data, _ = build_dataset(files, REGISTRY, TODAY, 31, zarasai.SOURCE)
+    assert {a["kind"] for a in data["areas"]} == {"household", "packaging", "glass"}
+
+
+def test_a_changed_food_scan_builds_the_other_kinds(scan, monkeypatch):
+    monkeypatch.setattr(
+        zarasai.http, "get", lambda url, timeout=0: FOOD + b"!" if url == FOOD_URL else serve(url)
+    )
+    files, _ = zarasai.download(TODAY, 31)
+    data, warnings = build_dataset(files, REGISTRY, TODAY, 31, zarasai.SOURCE)
+    assert {a["kind"] for a in data["areas"]} == {"household", "packaging", "glass"}
+    assert any("the food waste scan changed or is new" in w for w in warnings)
+    assert not any("food" in loc.get("schedule", {}) for loc in data["locations"])
+
+
 # --- packaging -------------------------------------------------------------------
 
 
@@ -644,7 +869,35 @@ def test_counts(part):
         "household": 26,
         "packaging": 6,
         "glass": 6,
+        "food": 4,
     }
+    assert stats["food.single"] == 4 and "food.byStreet" not in stats
+
+
+def test_food_waste_places(part):
+    """The streets of Zarasai and the settlements the scan names; no other place (the page:
+    the food waste fee is part of the charge in Zarasų m., Dusetų m. and Užtiltės k.)."""
+    data, _ = part
+    zarasai_town = rows_of(data, "Zarasai", "food")
+    assert [r["name"] for r in zarasai_town] == [ZARASAI_STREETS]
+    assert zarasai_town[0]["dates"] == ["2026-10-30", "2026-11-09", "2026-12-11"]
+    # The scan names the town's streets of individual houses, one route: the whole town has it
+    # (locations.resolve, simplify), as the app would offer it on any street (rowsFor).
+    for street in ("Kauno g.", "Draugystės g."):
+        assert offered(data, "Zarasai", street, "food") == zarasai_town
+    for name, kind_of_place, row_name in (
+        ("Dusetos", "m.", "Dusetų m."),
+        ("Dusetos", "vs.", "Dusetų vs."),
+        ("Užtiltė", "k.", "Užtiltės k."),
+    ):
+        rows = rows_of(data, name, "food", kind_of_place=kind_of_place)
+        assert [(r["name"], r["dates"]) for r in rows] == [(row_name, zarasai_town[0]["dates"])]
+    with_food = sorted(
+        f"{loc['name']} {loc['type']}"
+        for loc in data["locations"]
+        if "food" in loc.get("schedule", {})
+    )
+    assert with_food == ["Dusetos m.", "Dusetos vs.", "Užtiltė k.", "Zarasai m."]
 
 
 def test_acceptance_examples(part):
@@ -892,7 +1145,7 @@ def test_until_new_year_next_years_routes_continue_this_years(scan, monkeypatch)
     """In December, a 2027 route that covers the places of one 2026 route (or those and more)
     gives it its dates; the others wait for 2027, with a warning."""
     files, data, warnings = built(date(2026, 12, 4), monkeypatch)
-    assert len(files) == 4
+    assert len(files) == 6
     # The same route both years: Dusetos, the first and third Wednesdays, into 2028.
     dusetos = dates_of(data, "Dusetos", kind_of_place="m.")
     assert (dusetos[0], dusetos[-1]) == ("2026-11-04", "2028-01-05")
@@ -912,21 +1165,38 @@ def test_until_new_year_next_years_routes_continue_this_years(scan, monkeypatch)
     assert {"2026-12-22", "2027-01-21", "2027-12-22"} <= set(rokenai[0]["dates"])
     first = rows_of(data, "Zarasai", "packaging", street="S. Nėries g.")
     assert first[0]["dates"][-1] == "2027-12-20"
-    combined = [w for w in warnings if "route" in w]
+    combined = [w for w in warnings if "route" in w and w.startswith("household")]
     assert len([w for w in combined if "doesn't match one 2026 route" in w]) == 5
     assert len([w for w in combined if "has no dates for 2027" in w]) == 5
-    assert not [w for w in combined if "Bikūnų k." in w or "Rokėnų k." in w]
+    assert not [w for w in warnings if "Bikūnų k." in w or "Rokėnų k." in w]
     assert (
         "household: the 2027 route 'Imbrado sen. Zablatiškių k., Julijanavos k., Karčiomkos k., '"
         " doesn't match one 2026 route; its dates are left out until 2027"
     ) in warnings
     assert data["coverage"]["packaging"]["to"] == "2027-12-28"
+    # Food waste: each place 2027's scan names again gets its 2027 dates now (Zarasai's streets,
+    # Dusetų m., Dusetų vs.); Užtiltės k., which it no longer names, keeps 2026's.
+    town = dates_of(data, "Zarasai", "food")
+    assert (town[0], town[1], town[2], town[-1]) == (
+        "2026-11-09",
+        "2026-12-11",
+        "2027-01-12",
+        "2027-12-10",
+    )
+    assert len(town) == 20
+    for name, kind_of_place in (("Dusetos", "m."), ("Dusetos", "vs.")):
+        assert dates_of(data, name, "food", kind_of_place=kind_of_place) == town
+    assert dates_of(data, "Užtiltė", "food") == ["2026-11-09", "2026-12-11"]
+    assert [w for w in warnings if w.startswith("food")] == [
+        "food: the 2026 route 'Užtiltės k.' has no dates for 2027"
+    ]
+    assert data["coverage"]["food"] == {"from": "2026-11-09", "to": "2027-12-10"}
 
 
 def test_from_new_year_the_2027_routes(scan, monkeypatch):
     files, data, warnings = built(date(2027, 1, 5), monkeypatch)
     # 2026's files are read until a month after they ended; their routes don't take part.
-    assert len(files) == 4
+    assert len(files) == 6
     assert all(d >= "2027-01-01" for a in data["areas"] for d in a["dates"])
     # Dusetos' streets that were Padustėlis' ("Dusetų m. (Padustėlio k.) Alyvų g., ..."):
     # those streets; some houses of a street, one more choice next to the town's route.
@@ -974,6 +1244,14 @@ def test_from_new_year_the_2027_routes(scan, monkeypatch):
     assert starting(gipenai, "Kaimai ir miesteliai: Rokėnų k.,Gipėnų k.")
     assert gipenai[0]["dates"][0] == "2027-01-21"
     assert data["matching"]["household.single"] + data["matching"]["household.byStreet"] == 298
+    # Food waste: 2027's places only.
+    with_food = sorted(
+        f"{loc['name']} {loc['type']}"
+        for loc in data["locations"]
+        if "food" in loc.get("schedule", {})
+    )
+    assert with_food == ["Dusetos m.", "Dusetos vs.", "Zarasai m."]
+    assert dates_of(data, "Dusetos", "food", kind_of_place="m.")[0] == "2027-01-12"
     assert warnings == [
         "not a settlement or a street: household: Zarasų sen.: Sarokiškio k.",
         "not a settlement or a street: household: Dusetų sen.: Piliakalnio k.",
@@ -983,7 +1261,7 @@ def test_from_new_year_the_2027_routes(scan, monkeypatch):
 
 def test_a_month_after_new_year_2026s_files_are_left_out(scan, monkeypatch):
     files, data, _ = built(date(2027, 2, 1), monkeypatch)
-    assert [f.url for f, _ in files] == [SCAN_2027_URL, PACKAGING_2027_URL]
+    assert [f.url for f, _ in files] == [SCAN_2027_URL, PACKAGING_2027_URL, FOOD_2027_URL]
     assert dates_of(data, "Kraštai", district="Dusetų")[0] == "2027-01-27"
 
 
@@ -992,12 +1270,12 @@ def test_the_copy_of_the_page_of_both_years(scan, tmp_path, monkeypatch):
     copy = tmp_path / "copy"
     assert zarasai.save_copy(copy, date(2026, 12, 4))
     index = json.loads((copy / "copy.json").read_text(encoding="utf-8"))
-    names = [url.rsplit("/", 1)[1] for url in (SCAN_URL, SCAN_2027_URL, PACKAGING_URL)]
-    assert index["files"] == [*names, "grafikaspakuotes_2027nr.2.pdf"]
+    urls = (SCAN_URL, SCAN_2027_URL, PACKAGING_URL, PACKAGING_2027_URL, FOOD_URL, FOOD_2027_URL)
+    assert index["files"] == [url.rsplit("/", 1)[1] for url in urls]
     # A month after new year, the copy keeps only 2027's.
     assert zarasai.save_copy(copy, date(2027, 2, 1))
     index = json.loads((copy / "copy.json").read_text(encoding="utf-8"))
-    assert index["files"] == ["1.-misrios.pdf", "grafikaspakuotes_2027nr.2.pdf"]
+    assert index["files"] == ["1.-misrios.pdf", "grafikaspakuotes_2027nr.2.pdf", "2.-maisto.pdf"]
 
 
 # --- the published folder --------------------------------------------------------
@@ -1022,6 +1300,9 @@ def test_published_folder_and_its_metrics(part, tmp_path):
     assert 'siuksliaveze_data_warnings{source="zarasai"} 6' in text
     last = 'siuksliaveze_data_last_date_timestamp_seconds{source="zarasai",kind="household"} '
     assert f"{last}1829865600" in text  # 2027-12-27
+    assert 'siuksliaveze_data_areas{source="zarasai",kind="food"} 4' in text
+    last_food = 'siuksliaveze_data_last_date_timestamp_seconds{source="zarasai",kind="food"} '
+    assert f"{last_food}1796947200" in text  # 2026-12-11, the page of 22 November
     assert regions.collect(tmp_path)["regions"] == [
         {
             "path": "zarasu-r/",
@@ -1099,10 +1380,15 @@ def test_the_copy_when_the_site_refuses_the_job(scan, tmp_path, monkeypatch):
     monkeypatch.setattr(zarasai.http, "get", with_a_key)
     copy = tmp_path / "copy"
     assert zarasai.save_copy(copy, TODAY)
-    # The page, the scan and the packaging file, and copy.json; the page's keys left out.
+    # The page, the scan, the packaging file and the food waste scan, and copy.json; the page's
+    # keys left out.
     index = json.loads((copy / "copy.json").read_text(encoding="utf-8"))
     assert index["takenAt"] == "2026-11-22" and index["page"] == zarasai.PAGE_URL
-    assert index["files"] == ["misriu.pdf", PACKAGING_URL.rsplit("/", 1)[1]]
+    assert index["files"] == [
+        "misriu.pdf",
+        PACKAGING_URL.rsplit("/", 1)[1],
+        FOOD_URL.rsplit("/", 1)[1],
+    ]
     page = (copy / "page.html").read_bytes()
     assert KEY.encode() not in page and b"AIza_REDACTED" in page
     assert RECAPTCHA.encode() not in page and b"render=6L_REDACTED" in page
@@ -1118,8 +1404,9 @@ def test_the_copy_when_the_site_refuses_the_job(scan, tmp_path, monkeypatch):
         f"{zarasai.PAGE_URL}: unavailable (HTTP Error 403: Forbidden); used the copy from "
         "2026-11-22 (0 days old)"
     ]
-    # The hash check reads the copy's scan.
+    # The hash check reads the copy's scans.
     assert len(zarasai.parse_file(*files[0]).areas) == 26
+    assert len(zarasai.parse_file(*files[2]).areas) == 4
     # Without a copy, the error.
     monkeypatch.setattr(zarasai, "COPY_DIR", tmp_path / "none")
     with pytest.raises(OSError, match="403"):
@@ -1149,7 +1436,7 @@ def test_the_committed_copy_can_be_read(monkeypatch):
     files, warnings = zarasai.download(date.today(), 31)
     assert "used the copy from" in warnings[0]
     assert [f.kind for f, _ in files][0] == "household"
-    assert {f.kind for f, _ in files} == {"household", "packaging"}
+    assert {f.kind for f, _ in files} == {"household", "packaging", "food"}
     for file, content in files:
         if file.kind == "packaging":
             assert zarasai.parse_file(file, content).areas

@@ -1,6 +1,7 @@
 """Zarasų rajonas: the schedules the municipality publishes on its page (zarasai.lt) for the
 individual containers of the whole municipality: mixed waste, emptied by UAB „Zarasų būstas“,
-and packaging and glass, by UAB „Zarasų komunalininkas“.
+packaging and glass, by UAB „Zarasų komunalininkas“, and food waste in Zarasai and Dusetos, by
+UAB „Zarasų būstas“.
 
 The page has a table of the kinds of waste, each with its schedules linked by the day they
 apply from:
@@ -8,14 +9,13 @@ apply from:
     Atliekų rūšis                                         Išvežimo grafikas
     Komunalinės atliekos                                  Nuo 2026-01-01; Nuo 2027-01-01   scans
     Antrinės žaliavos (stiklas, plastikas, popierius)     Nuo 2026-01-01; Nuo 2027-01-01   PDFs
-    Maisto atliekos                                       Nuo 2026-01-01; Nuo 2027-01-01   not read
+    Maisto atliekos                                       Nuo 2026-01-01; Nuo 2027-01-01   scans
 
 The files are found by these texts. A file applies from the day its link names until the day
 before the next file of its kind starts (select_files); one whose period ended more than
 `--keep-days` ago isn't read. Next year's routes continue this year's whose places they cover
-(tratc.combine); the others wait until their year starts. Not read: food waste (a scanned table
-of dates for streets of Zarasai and for Dusetos), the shared containers ("Kolektyvinio
-naudojimo konteinerių išvežimo grafikai"), textiles, cooking oil and bulky waste.
+(tratc.combine); the others wait until their year starts. Not read: the shared containers
+("Kolektyvinio naudojimo konteinerių išvežimo grafikai"), textiles, cooking oil and bulky waste.
 
 **Mixed waste** is a scan of three pages without text: a paragraph per route, the weekdays of
 the month it is emptied on, then its places after each eldership, printed in bold:
@@ -34,12 +34,27 @@ pipeline/data/rules-zarasu-r-<day>.json") and the workflow keeps yesterday's fol
 ScheduleDataStale tells the owner to transcribe it (CONTRIBUTING.md). The scans say nothing
 about holidays: a pickup on a public holiday stays where its rule puts it.
 
+**Food waste** is a scan of one page without text: a table of the days of each month ("8 ir
+18": the 8th and the 18th) and the addresses, the streets of Zarasai with individual houses
+("Zarasų miestas: Aukštaičių g., ...") and then a paragraph of settlements ("Dusetų m., Dusetų
+vs., ..."). Each scan is transcribed in pipeline/data/food-zarasu-r-<day>.json (FOOD_GLOB),
+found by its SHA-256 as the mixed waste scans are. Each paragraph of streets and each settlement
+is a row of its own: next year's scan continues this year's rows of the places it still names
+(tratc.combine), so they get next year's dates before 1 January, and a place it no longer names
+keeps this year's dates only. A food waste scan no transcription has gives a warning ("... the
+food waste scan changed or is new (hash ...); transcribe it in
+pipeline/data/food-zarasu-r-<day>.json"), new to monitoring, so ScheduleDataNewWarnings tells
+the owner to transcribe it; its rows are left out and the other kinds are still built. So does
+a page without a food waste file to read. The page says the food waste fee is part of the waste
+charge of the residents of Zarasų m., Dusetų m. and Užtiltės k.: other places have no food
+waste collection.
+
 **Packaging and glass** are one table of six schedules ("1 grafikas" to "6 grafikas"), each a
 row of a day a month for packaging (the blue containers) and one for glass (the green ones, "-"
 for none that month), and its addresses ("Zarasų miestas: Aukštaičių g., ... Kaimai: Dimitriškių
 k., ..."). A file a year, made in December (the 2026 one on 29 December 2025).
 
-Both companies are one provider, the publisher, as for Širvintų r.: the app takes a settlement's
+The companies are one provider, the publisher, as for Širvintų r.: the app takes a settlement's
 schedules from one location, so two providers can't share the municipality's settlements. A
 scan without its transcription therefore holds back a new packaging file too, until it is
 transcribed.
@@ -107,8 +122,16 @@ RULES_GLOB = "rules-zarasu-r-*.json"
 RULES_PATH = "pipeline/data/rules-zarasu-r-<day>.json"
 # The rules' dates are calculated this far ahead (about 13 months), from `--keep-days` ago.
 HORIZON_DAYS = 400
+# The transcriptions of the food waste scans, as those of the mixed waste scans
+# (food-zarasu-r-2027-01-01.json).
+FOOD_GLOB = "food-zarasu-r-*.json"
+FOOD_PATH = "pipeline/data/food-zarasu-r-<day>.json"
 # The rows of the page's table that are read, by the start of their first cell (folded).
-ROWS: dict[str, Kind] = {"komunalines atliekos": "household", "antrines zaliavos": "packaging"}
+ROWS: dict[str, Kind] = {
+    "komunalines atliekos": "household",
+    "antrines zaliavos": "packaging",
+    "maisto atliekos": "food",
+}
 
 
 # --- the rules -------------------------------------------------------------------
@@ -346,6 +369,113 @@ def transcriptions(paths: list[Path] | None = None) -> dict[str, Transcription]:
     return found
 
 
+# --- the food waste scans --------------------------------------------------------
+
+# "MAISTO ATLIEKŲ IŠVEŽIMO GRAFIKAS 2027 M." (folded).
+_FOOD_TITLE = re.compile(r"maisto atlieku isvezimo grafikas (?P<year>20\d{2}) m")
+# A day cell of the table: "12", "8 ir 18".
+_FOOD_DAYS = re.compile(r"\d{1,2}(?: ir \d{1,2})*")
+# A paragraph of the address cell: the streets of a town ("Zarasų miestas: Aukštaičių g., ...")
+# or settlements ("Dusetų m., Dusetų vs., Užtiltės k.").
+_TOWN_STREETS = re.compile(rf"{_WORD}\s+miestas:\s+(?P<streets>.+)")
+_FOOD_KEYS = {"url", "sha256", "title", "approved", "transcribed", "notes", "schedules"}
+_FOOD_SCHEDULE_KEYS = {"schedule", "kind", "months", "days", "addresses"}
+
+
+@dataclass(frozen=True)
+class FoodSchedule:
+    """A food waste schedule of a scan: its dates, and the names of its rows (a paragraph of a
+    town's streets as printed, "Zarasų miestas: Aukštaičių g., ...", or a settlement, "Dusetų
+    m.")."""
+
+    dates: frozenset[date]
+    places: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class FoodTranscription:
+    url: str
+    sha256: str
+    year: int
+    schedules: tuple[FoodSchedule, ...]
+
+
+def _food_places(paragraph: str, where: str) -> list[str]:
+    """The rows of a paragraph of the address cell (see FoodSchedule). Strict: a street or a
+    settlement of no known form raises ValueError."""
+    if paragraph != clean_text(paragraph) or not paragraph:
+        raise ValueError(f"{where}: {paragraph!r} isn't one paragraph")
+    if town := _TOWN_STREETS.fullmatch(paragraph):
+        for street in re.split(r",\s+", town["streets"]):
+            found = _STREET.fullmatch(street)
+            if not found or found["rest"]:
+                raise ValueError(f"{where}: {street!r} isn't a whole street")
+        return [paragraph]
+    places = re.split(r",\s+", paragraph)
+    for place in places:
+        if not re.fullmatch(_SETTLEMENT, place) or not place.endswith("."):
+            raise ValueError(f"{where}: {place!r} isn't a settlement")
+    return places
+
+
+def _food_dates(months: list[str], days: list[str], year: int, where: str) -> set[date]:
+    """The dates of a schedule: its months, sausis to gruodis as printed, and the cell of days
+    under each ("8 ir 18"). Strict: other months, a cell of other words and a day the month
+    doesn't have raise ValueError."""
+    if [aratc.MONTHS.get(fold(m)) for m in months] != list(range(1, 13)) or len(days) != 12:
+        raise ValueError(f"{where}: months {months}, days {days}")
+    dates: set[date] = set()
+    for month, cell in enumerate(days, start=1):
+        numbers = [int(d) for d in cell.split(" ir ")] if _FOOD_DAYS.fullmatch(cell) else []
+        if not numbers or numbers != sorted(set(numbers)):
+            raise ValueError(f"{where}: not days of {year}-{month:02}: {cell!r}")
+        if numbers[-1] > month_end(year, month).day or numbers[0] < 1:
+            raise ValueError(f"{where}: not days of {year}-{month:02}: {cell!r}")
+        dates |= {date(year, month, number) for number in numbers}
+    return dates
+
+
+def load_food(path: Path) -> FoodTranscription:
+    """The transcription of one food waste scan. Strict: other keys, a title of another kind,
+    schedules out of order, months or days of other words (_food_dates), addresses of no known
+    form (_food_places) and a place in two schedules raise ValueError."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    name = f"pipeline/data/{path.name}"
+    if set(data) - _FOOD_KEYS or not re.fullmatch(r"[0-9a-f]{64}", data["sha256"]):
+        raise ValueError(f"{name}: keys {sorted(data)}, sha256 {data.get('sha256')!r}")
+    title = _FOOD_TITLE.fullmatch(fold(data["title"]))
+    if not title or not data["schedules"]:
+        raise ValueError(f"{name}: not a food waste schedule: {data['title']!r}")
+    year = int(title["year"])
+    schedules: list[FoodSchedule] = []
+    seen: set[str] = set()
+    for number, entry in enumerate(data["schedules"], start=1):
+        where = f"{name}: {entry.get('schedule')!r}"
+        if set(entry) != _FOOD_SCHEDULE_KEYS or entry["schedule"] != f"{number} grafikas":
+            raise ValueError(f"{where}: keys {sorted(entry)} (schedule {number})")
+        if not fold(entry["kind"]).startswith("maisto atliekos"):
+            raise ValueError(f"{where}: not food waste: {entry['kind']!r}")
+        dates = _food_dates(entry["months"], entry["days"], year, where)
+        places = [p for paragraph in entry["addresses"] for p in _food_places(paragraph, where)]
+        if not places or seen & set(places) or len(set(places)) != len(places):
+            raise ValueError(f"{where}: no places, or a place named twice")
+        seen |= set(places)
+        schedules.append(FoodSchedule(frozenset(dates), tuple(places)))
+    return FoodTranscription(data["url"], data["sha256"], year, tuple(schedules))
+
+
+def food_transcriptions(paths: list[Path] | None = None) -> dict[str, FoodTranscription]:
+    """The transcriptions of the food waste scans (FOOD_GLOB in RULES_DIR), by the scan's
+    SHA-256. Each is checked (load_food); two of the same scan raise ValueError."""
+    found: dict[str, FoodTranscription] = {}
+    for path in sorted(RULES_DIR.glob(FOOD_GLOB)) if paths is None else paths:
+        food = load_food(path)
+        if food.sha256 in found:
+            raise ValueError(f"pipeline/data/{path.name}: a second transcription of {food.url}")
+        found[food.sha256] = food
+    return found
+
+
 # --- the places ------------------------------------------------------------------
 
 # The publisher's spellings, as aratc.Routes reads them.
@@ -420,12 +550,16 @@ class Routes(aratc.Routes):
             return text  # reported as places the reader doesn't know
 
     def _addresses(self, text: str) -> str:
-        """A packaging schedule's addresses. They name no elderships: a village of a name
-        several elderships have ("Sniegiškių k.") is the one in an eldership of the row's other
-        places (Zarasų sen.'s, with Štadviliai and Gružtai), or is reported."""
+        """A packaging schedule's addresses, or a food waste row's (one paragraph of streets,
+        or one settlement: "Dusetų m."). They name no elderships: a village of a name several
+        elderships have ("Sniegiškių k.") is the one in an eldership of the row's other places
+        (Zarasų sen.'s, with Štadviliai and Gružtai), or is reported."""
         for pattern, replacement in _FIXES:
             text = pattern.sub(replacement, text)
-        found = _ADDRESSES.fullmatch(text)
+        if re.fullmatch(_SETTLEMENT, text):
+            found = {"town": None, "streets": None, "villages": text}
+        else:
+            found = _ADDRESSES.fullmatch(text)
         if not found or not (found["streets"] or found["villages"]):
             raise ValueError(text)
         lead = [f"{found['town']} m. ({found['streets']})"] if found["streets"] else []
@@ -542,6 +676,8 @@ PROVIDER = Provider(
     name=PUBLISHER,
     url=PAGE_URL,
     elderships=ELDERSHIPS,
+    # Food waste after the kinds it had before it was read, in the same order.
+    kinds=("household", "packaging", "glass", "food"),
     # Names too far from the register's for the reader to tell: Žalioji g. of Zarasai; Bartkiškė
     # I, Turmanto sen.'s only Bartkiškė ("Bartkiškės I k." in the packaging file); Boleslovava,
     # Imbrado sen., by Konecpolis and Meiriškėlės, the places next to it in the scan.
@@ -565,7 +701,11 @@ MUNICIPALITY = maatc.Municipality(
     # About 9,700 addresses in 2026, 1,700 of them in Zarasai.
     min_address_points=6_500,
     label=LABEL,
-    file_kinds={"household": ("household",), "packaging": ("packaging", "glass")},
+    file_kinds={
+        "household": ("household",),
+        "packaging": ("packaging", "glass"),
+        "food": ("food",),
+    },
 )
 
 
@@ -623,10 +763,11 @@ _SINCE = re.compile(r"[\W_]*Nuo\s+(\d{4}-\d{2}-\d{2})[\W_]*")
 
 
 def find_files(html: str, page_url: str = PAGE_URL) -> list[ScheduleFile]:
-    """The PDFs of the rows of mixed waste ("Komunalinės atliekos") and of packaging ("Antrinės
-    žaliavos (stiklas, plastikas, popierius)"), in their schedule cell (the second), each linked
-    by the day it applies from ("Nuo 2026-01-01; Nuo 2027-01-01"). Strict: such a row without a
-    link, or with a link of other words or to another kind of file, raises ValueError."""
+    """The PDFs of the rows of mixed waste ("Komunalinės atliekos"), of packaging ("Antrinės
+    žaliavos (stiklas, plastikas, popierius)") and of food waste ("Maisto atliekos"), in their
+    schedule cell (the second), each linked by the day it applies from ("Nuo 2026-01-01; Nuo
+    2027-01-01"). Strict: such a row without a link, or with a link of other words or to another
+    kind of file, raises ValueError."""
     table = _Table()
     table.feed(html)
     files: list[ScheduleFile] = []
@@ -655,7 +796,7 @@ def select_files(files: list[ScheduleFile], today: date, keep_days: int) -> list
     correction linked after it). The mixed waste scans get the window of their rules' dates:
     from `keep_days` ago (or the day the scan applies from) to `until`, the last one to
     HORIZON_DAYS ahead. A page without a mixed waste scan or a packaging file to read raises
-    ValidationError."""
+    ValidationError; one without a food waste scan only leaves food waste out (_fetch)."""
     cutoff = today - timedelta(days=keep_days)
     horizon = today + timedelta(days=HORIZON_DAYS)
     selected: list[ScheduleFile] = []
@@ -680,6 +821,11 @@ def select_files(files: list[ScheduleFile], today: date, keep_days: int) -> list
     if not any(f.kind == "packaging" for f in selected):
         raise build.ValidationError("no packaging schedule on the page")
     return selected
+
+
+# The warning of a page without a food waste file to read (_fetch): food waste isn't read, the
+# other kinds are.
+NO_FOOD = "food: no food waste schedule on the page to read; food waste is left out"
 
 
 def same_day(files: list[ScheduleFile]) -> list[str]:
@@ -715,11 +861,12 @@ def _fetch(
     today: date, keep_days: int, get: Callable[[str], bytes]
 ) -> tuple[bytes, list[ScheduleFile], dict[str, bytes], list[str]]:
     """The page, the files the build reads from it (select_files), their contents by URL, and
-    the warnings of same_day."""
+    the warnings of same_day, and NO_FOOD if no food waste file is to be read."""
     html = get(PAGE_URL)
     linked = find_files(html.decode("utf-8", errors="replace"))
     files = select_files(linked, today, keep_days)
-    return html, files, {f.url: get(f.url) for f in files}, same_day(linked)
+    notes = same_day(linked) + ([] if any(f.kind == "food" for f in files) else [NO_FOOD])
+    return html, files, {f.url: get(f.url) for f in files}, notes
 
 
 def download(today: date, keep_days: int) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
@@ -903,8 +1050,52 @@ def parse_packaging(source: SourceFile, content: bytes) -> ParseResult:
     return ParseResult(areas)
 
 
+def parse_food(source: SourceFile, content: bytes) -> ParseResult:
+    """The rows of a food waste scan's transcription (food_transcriptions(), by the scan's
+    hash): a row per place of each schedule (FoodSchedule), with its dates from the day the
+    scan applies from (`since`) to `until`. A scan no transcription has, and one transcribed as
+    a schedule of another year than its link names, give a warning and no rows: the other kinds
+    are still built."""
+    digest = hashlib.sha256(content).hexdigest()
+    food = food_transcriptions().get(digest)
+    since, until = getattr(source, "since", None), getattr(source, "until", None)
+    if food is None:
+        path = FOOD_PATH.replace("<day>", since.isoformat()) if since else FOOD_PATH
+        return ParseResult(
+            [],
+            [
+                f"{source.file_name}: the food waste scan changed or is new (hash {digest}); "
+                f"transcribe it in {path}; its food waste is left out"
+            ],
+        )
+    if since and since.year != food.year:
+        return ParseResult(
+            [], [f"{source.file_name}: a food waste schedule of {food.year}, its link says {since}"]
+        )
+    warnings = []
+    if source.url != food.url:
+        warnings.append(f"{source.file_name}: the scan transcribed from {food.url}, now here")
+    areas: list[Area] = []
+    for schedule in food.schedules:
+        dates = {
+            d
+            for d in schedule.dates
+            if (since is None or d >= since) and (until is None or d <= until)
+        }
+        for name in schedule.places if dates else ():
+            area = Area("food", name, LABEL, dates=set(dates), provider=PROVIDER.id)
+            weekdays = {d.weekday() for d in dates}
+            if len(weekdays) == 1:
+                area.weekday = WEEKDAY_NAMES[weekdays.pop()]
+            areas.append(area)
+    return ParseResult(areas, warnings)
+
+
 def parse_file(source: SourceFile, content: bytes) -> ParseResult:
-    """The rows of the mixed waste scan (its transcription) or of a packaging file."""
+    """The rows of the mixed waste scan (its transcription), of a packaging file or of the
+    food waste scan (its transcription)."""
+    if source.kind == "food":
+        return parse_food(source, content)
     return (parse_mixed if source.kind == "household" else parse_packaging)(source, content)
 
 
