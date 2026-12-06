@@ -661,8 +661,10 @@ jobs:
       # Zarasų r., from the municipality's page or, as zarasai.lt refuses the runners, its copy
       # in pipeline/data: mixed and food waste from the transcriptions of its scans while the
       # scans' hashes are the same, packaging and glass from a PDF (site/zarasu-r). If today's
-      # build fails (a changed mixed waste scan), yesterday's files are kept; a changed food
-      # waste scan only leaves food waste out, with a warning.
+      # build fails (a changed mixed waste scan or food waste scan in force, a page without
+      # one, a row's link of other words), yesterday's files are kept; next year's food waste
+      # scan, posted in December, without a transcription only leaves its dates out, with a
+      # warning.
       - name: Build the Zarasų r. schedule (Zarasų rajono savivaldybė)
         id: zarasai
         continue-on-error: true

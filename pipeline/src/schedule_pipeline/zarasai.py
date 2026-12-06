@@ -403,7 +403,7 @@ class FoodTranscription:
 def _food_places(paragraph: str, where: str) -> list[str]:
     """The rows of a paragraph of the address cell (see FoodSchedule). Strict: a street or a
     settlement of no known form raises ValueError."""
-    if paragraph != clean_text(paragraph) or not paragraph:
+    if paragraph != clean_text(paragraph):
         raise ValueError(f"{where}: {paragraph!r} isn't one paragraph")
     if town := _TOWN_STREETS.fullmatch(paragraph):
         for street in re.split(r",\s+", town["streets"]):
@@ -550,16 +550,14 @@ class Routes(aratc.Routes):
             return text  # reported as places the reader doesn't know
 
     def _addresses(self, text: str) -> str:
-        """A packaging schedule's addresses, or a food waste row's (one paragraph of streets,
-        or one settlement: "Dusetų m."). They name no elderships: a village of a name several
-        elderships have ("Sniegiškių k.") is the one in an eldership of the row's other places
-        (Zarasų sen.'s, with Štadviliai and Gružtai), or is reported."""
+        """A packaging schedule's addresses, or a food waste row's paragraph of streets
+        ("Zarasų miestas: ..."; one settlement, "Dusetų m.", isn't of this form and is read as
+        it is). They name no elderships: a village of a name several elderships have
+        ("Sniegiškių k.") is the one in an eldership of the row's other places (Zarasų sen.'s,
+        with Štadviliai and Gružtai), or is reported."""
         for pattern, replacement in _FIXES:
             text = pattern.sub(replacement, text)
-        if re.fullmatch(_SETTLEMENT, text):
-            found = {"town": None, "streets": None, "villages": text}
-        else:
-            found = _ADDRESSES.fullmatch(text)
+        found = _ADDRESSES.fullmatch(text)
         if not found or not (found["streets"] or found["villages"]):
             raise ValueError(text)
         lead = [f"{found['town']} m. ({found['streets']})"] if found["streets"] else []
@@ -695,17 +693,14 @@ MUNICIPALITY = maatc.Municipality(
     snapshot.ZARASAI_ADDRESSES_FILE,
     # 2026: 26 mixed waste rules, which gave a mixed waste schedule to 297 of the 762
     # settlements (8,188 of the 9,660 addresses: the scan leaves out many small villages), and
-    # 6 packaging and glass schedules (66 settlements).
-    min_areas={"household": 20, "packaging": 5, "glass": 5},
+    # 6 packaging and glass schedules (66 settlements); food waste, 4 places (rows) in Zarasai
+    # and Dusetos.
+    min_areas={"household": 20, "packaging": 5, "glass": 5, "food": 1},
     min_household_places=250,
     # About 9,700 addresses in 2026, 1,700 of them in Zarasai.
     min_address_points=6_500,
     label=LABEL,
-    file_kinds={
-        "household": ("household",),
-        "packaging": ("packaging", "glass"),
-        "food": ("food",),
-    },
+    file_kinds={"household": ("household",), "packaging": ("packaging", "glass")},
 )
 
 
@@ -716,12 +711,14 @@ MUNICIPALITY = maatc.Municipality(
 class ScheduleFile(SourceFile):
     """A file of the page, from the day its link names (`since`) until the day before the next
     file of its kind starts (`until`; None: no later file). A mixed waste scan's rules give the
-    dates from `start` to `end`."""
+    dates from `start` to `end`. `started`: its period has started (a food waste scan in force,
+    which parse_food must read, select_files)."""
 
     since: date | None = None
     until: date | None = None
     start: date | None = None
     end: date | None = None
+    started: bool = True
 
 
 class _Table(HTMLParser):
@@ -795,8 +792,9 @@ def select_files(files: list[ScheduleFile], today: date, keep_days: int) -> list
     more than `keep_days` ago, and one the next file replaces from its own first day (a
     correction linked after it). The mixed waste scans get the window of their rules' dates:
     from `keep_days` ago (or the day the scan applies from) to `until`, the last one to
-    HORIZON_DAYS ahead. A page without a mixed waste scan or a packaging file to read raises
-    ValidationError; one without a food waste scan only leaves food waste out (_fetch)."""
+    HORIZON_DAYS ahead; the other files whether their period has started (`started`). A page
+    without a mixed waste scan, a packaging file or a food waste scan to read raises
+    ValidationError."""
     cutoff = today - timedelta(days=keep_days)
     horizon = today + timedelta(days=HORIZON_DAYS)
     selected: list[ScheduleFile] = []
@@ -814,18 +812,15 @@ def select_files(files: list[ScheduleFile], today: date, keep_days: int) -> list
                     continue  # it starts after the horizon
                 file = replace(file, until=until, start=start, end=end)
             else:
-                file = replace(file, until=until)
+                file = replace(file, until=until, started=since <= today)
             selected.append(file)
     if not any(f.kind == "household" for f in selected):
         raise build.ValidationError("no mixed waste schedule on the page")
     if not any(f.kind == "packaging" for f in selected):
         raise build.ValidationError("no packaging schedule on the page")
+    if not any(f.kind == "food" for f in selected):
+        raise build.ValidationError("no food waste schedule on the page")
     return selected
-
-
-# The warning of a page without a food waste file to read (_fetch): food waste isn't read, the
-# other kinds are.
-NO_FOOD = "food: no food waste schedule on the page to read; food waste is left out"
 
 
 def same_day(files: list[ScheduleFile]) -> list[str]:
@@ -861,12 +856,11 @@ def _fetch(
     today: date, keep_days: int, get: Callable[[str], bytes]
 ) -> tuple[bytes, list[ScheduleFile], dict[str, bytes], list[str]]:
     """The page, the files the build reads from it (select_files), their contents by URL, and
-    the warnings of same_day, and NO_FOOD if no food waste file is to be read."""
+    the warnings of same_day."""
     html = get(PAGE_URL)
     linked = find_files(html.decode("utf-8", errors="replace"))
     files = select_files(linked, today, keep_days)
-    notes = same_day(linked) + ([] if any(f.kind == "food" for f in files) else [NO_FOOD])
-    return html, files, {f.url: get(f.url) for f in files}, notes
+    return html, files, {f.url: get(f.url) for f in files}, same_day(linked)
 
 
 def download(today: date, keep_days: int) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
@@ -1053,25 +1047,27 @@ def parse_packaging(source: SourceFile, content: bytes) -> ParseResult:
 def parse_food(source: SourceFile, content: bytes) -> ParseResult:
     """The rows of a food waste scan's transcription (food_transcriptions(), by the scan's
     hash): a row per place of each schedule (FoodSchedule), with its dates from the day the
-    scan applies from (`since`) to `until`. A scan no transcription has, and one transcribed as
-    a schedule of another year than its link names, give a warning and no rows: the other kinds
-    are still built."""
+    scan applies from (`since`) to `until`. A scan no transcription has, or one transcribed as
+    a schedule of another year than its link names, fails the build if its period has started
+    (`started`), as a mixed waste scan does: the workflow keeps yesterday's folder rather than
+    publish food waste without it. Next year's (posted in December) gives a warning and no rows
+    instead: this year's rows and the other kinds are still built."""
     digest = hashlib.sha256(content).hexdigest()
     food = food_transcriptions().get(digest)
     since, until = getattr(source, "since", None), getattr(source, "until", None)
+    problem = None
     if food is None:
         path = FOOD_PATH.replace("<day>", since.isoformat()) if since else FOOD_PATH
-        return ParseResult(
-            [],
-            [
-                f"{source.file_name}: the food waste scan changed or is new (hash {digest}); "
-                f"transcribe it in {path}; its food waste is left out"
-            ],
+        problem = (
+            f"{source.file_name}: the food waste scan changed or is new (hash {digest}); "
+            f"transcribe it in {path}"
         )
-    if since and since.year != food.year:
-        return ParseResult(
-            [], [f"{source.file_name}: a food waste schedule of {food.year}, its link says {since}"]
-        )
+    elif since and since.year != food.year:
+        problem = f"{source.file_name}: a food waste schedule of {food.year}, its link says {since}"
+    if problem and getattr(source, "started", True):
+        raise build.ValidationError(problem)
+    if problem or food is None:
+        return ParseResult([], [f"{problem}; its food waste is left out"])
     warnings = []
     if source.url != food.url:
         warnings.append(f"{source.file_name}: the scan transcribed from {food.url}, now here")

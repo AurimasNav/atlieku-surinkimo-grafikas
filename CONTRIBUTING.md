@@ -215,10 +215,12 @@ pipeline/data/rules-zarasu-r-<day>.json", the site keeps yesterday's Zarasų r. 
 **When Zarasų r. publishes a new food waste scan.** Its food waste schedule ("Maisto atliekos"
 row) is a scan too: one page, printed sideways, with the days of each month ("8 ir 18") and the
 addresses. Each is transcribed into `pipeline/data/food-zarasu-r-<day>.json` the same way. A
-scan no transcription has the hash of doesn't stop the build: food waste is left out, the other
-kinds are published, and the warning "<file>: the food waste scan changed or is new (hash …);
-transcribe it in pipeline/data/food-zarasu-r-<day>.json; its food waste is left out" fires
-`ScheduleDataNewWarnings`. To transcribe it, take the scan as above (check its SHA-256), copy the
+scan in force no transcription has the hash of stops the build, as the mixed waste scan does
+(yesterday's files stay published): "<file>: the food waste scan changed or is new (hash …);
+transcribe it in pipeline/data/food-zarasu-r-<day>.json". Next year's, posted in December, only
+leaves its own dates out, with the same warning plus "; its food waste is left out", which fires
+`ScheduleDataNewWarnings`; from 1 January it stops the build too. To transcribe it, take the
+scan as above (check its SHA-256), copy the
 transcription it follows and set `url`, `sha256`, `title`, `approved` and `transcribed`. In
 `schedules`, one entry per numbered schedule ("1 grafikas"): `months` and `days` the two table
 rows as printed (sausis to gruodis), and `addresses` the paragraphs of the address cell: the
