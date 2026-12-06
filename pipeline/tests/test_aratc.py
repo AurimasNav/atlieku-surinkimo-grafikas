@@ -443,6 +443,22 @@ def test_a_part_of_a_town_street():
         ]
 
 
+def test_the_full_stop_that_ends_the_text_before_any_section():
+    # The text before the first section's mark is read as a section is, without the full stop
+    # that ends it (Marijampolė 2027: "..., Vilkaviškio g. (nuo 16 iki 66A lyginiai)."): some
+    # houses of the street, not the whole street.
+    assert read_row("Druskininkų miestas: Vytauto g. (nuo 1 iki 20).") == [
+        "Druskininkai: Vytauto g. (some houses)"
+    ]
+    assert read_row("Druskininkų miestas: Ąžuolo g., Vytauto g. 5.") == [
+        "Druskininkai: Vytauto g. (some houses)",
+        "Druskininkai: Ąžuolo g.",
+    ]
+    # A street or a settlement at the end reads the same with or without it.
+    for text in ("Druskininkų miestas: Ąžuolo g., Vytauto g.", "Neravų k., Viečiūnų mstl."):
+        assert read_row(f"{text}.") == read_row(text)
+
+
 def test_town_elderships():
     towns = {s.name: s.district for s in REGISTRY.settlements if s.abbr == "m."}
     assert towns["Druskininkai"] == "Druskininkų miesto"

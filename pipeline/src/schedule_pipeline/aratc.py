@@ -1125,8 +1125,11 @@ class Routes(SectionRoutes):
             )
         marks.sort()
         clauses: list[tuple[Settlement, Clause]] = []
-        lead = text[: marks[0][0]] if marks else text
-        stops = self.section("", lead) if lead.strip(" .,;:") else []
+        # The text before the first section's mark is read as a section is, without the full
+        # stop that ends it: "..., Vilkaviškio g. (nuo 16 iki 66A lyginiai)." is some houses of
+        # the street, not the whole street.
+        lead = (text[: marks[0][0]] if marks else text).strip(" .,;:")
+        stops = self.section("", lead) if lead else []
         for i, (start, end, district, town, whole) in enumerate(marks):
             until = marks[i + 1][0] if i + 1 < len(marks) else len(text)
             body = text[end:until]

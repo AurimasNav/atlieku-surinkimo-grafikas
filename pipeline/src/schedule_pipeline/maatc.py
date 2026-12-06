@@ -193,10 +193,6 @@ _FIXES: tuple[tuple[re.Pattern[str], object], ...] = (
         ),
         r"Visoje \1 sen.",
     ),
-    # A full stop after a bracket or a house number that ends the text ("..., Vilkaviškio g.
-    # (nuo 16 iki 66A lyginiai)."): the end of the list, as a section's mark would be. The text
-    # before the first mark is read with it, which makes the house number no number.
-    (re.compile(r"(\)|\d\s*[A-Za-z]?)\s*\.\s*$"), r"\1"),
 )
 
 
