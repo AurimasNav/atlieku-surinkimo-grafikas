@@ -225,7 +225,7 @@ yesterday's folder is kept. A notice next to a file on the page other than the o
 `skuodas` is Skuodo r., from the three spreadsheets on the municipality's page (mixed waste,
 packaging, glass), a year at a time. Its own step builds `skuodo-r/`; if it fails, yesterday's
 folder is kept. Next year's file of a kind is read as soon as the page links it; until its year
-starts, its routes continue this year's that cover the same places. If no newer file is linked
+starts, its routes continue this year's whose places they cover. If no newer file is linked
 when a year ends, its routes keep their last dates and the build warns ("no mixed waste schedule
 for 2027 on the page"). Installed apps find `skuodo-r/` through `regions.json` (below).
 
@@ -285,7 +285,7 @@ that sort their waste, a page each per year. The pages are found from the compan
 years' pages ("2026 m."). Its own step builds `elektrenu-sav/`; if it fails (a table, a note or
 a page of a layout it doesn't know), yesterday's folder is kept. Next year's pages are read as
 soon as its year's page lists them (a year's page that doesn't list them yet is a build warning
-until its year starts); until then, its routes continue this year's that cover the same places.
+until its year starts); until then, its routes continue this year's whose places they cover.
 If no newer year is listed when a year ends, its routes keep their last dates and the build
 warns ("no page of 2027"). Installed apps find `elektrenu-sav/` through `regions.json` (below).
 
@@ -340,8 +340,8 @@ yesterday's data, with a warning (`ScheduleDataNewWarnings`), and the other file
 a page without both, a rule or a note in words the build doesn't know, or text next to the tables
 it doesn't know (a changed rule could be written there) fails that file. If the build fails as a
 whole, yesterday's folder is kept (`ScheduleDataStale`). Next year's packaging file is read as soon
-as the page links it; until its year starts, its rows continue this year's that cover the same
-places. A dated packaging column whose dates aren't the rule in its header ("II mėnesio
+as the page links it; until its year starts, its rows continue this year's whose places they
+cover. A dated packaging column whose dates aren't the rule in its header ("II mėnesio
 trečiadienis") is a build warning. Installed apps find `svencioniu-r/` through `regions.json`
 (below). svencionys.lt refuses GitHub's runners (HTTP 403), so `svencionys` is built from the
 copy of its page and files in `pipeline/data/schedules-svencioniu-r/` that the daily refresh
@@ -357,7 +357,7 @@ of its kind, and is read until a month after that. Every day the build downloads
 page links and looks up each one's transcription by its hash: the rules become dates from a
 month ago (or the day the scan applies from) to the day before the next scan, the last one to
 about 13 months ahead, so the mixed waste schedule never runs out and `ScheduleDataRunsOut`
-doesn't watch it. Next year's routes that cover the same places as one of this year's continue
+doesn't watch it. Next year's routes that cover all the places of one of this year's continue
 it; the others wait for their year with a build warning. If a scan has no transcription (a new
 or a changed one), or the page links none, the build fails ("the published scan … changed or is
 new (hash …); transcribe it in pipeline/data/rules-zarasu-r-<day>.json") and yesterday's

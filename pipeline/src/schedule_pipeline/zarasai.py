@@ -12,7 +12,7 @@ apply from:
 
 The files are found by these texts. A file applies from the day its link names until the day
 before the next file of its kind starts (select_files); one whose period ended more than
-`--keep-days` ago isn't read. Next year's routes continue this year's that cover the same places
+`--keep-days` ago isn't read. Next year's routes continue this year's whose places they cover
 (tratc.combine); the others wait until their year starts. Not read: food waste (a scanned table
 of dates for streets of Zarasai and for Dusetos), the shared containers ("Kolektyvinio
 naudojimo konteinerių išvežimo grafikai"), textiles, cooking oil and bulky waste.
@@ -917,7 +917,7 @@ SOURCE = build.Source(
     MUNICIPALITY.min_areas,
     MUNICIPALITY.min_household_places,
     MUNICIPALITY.file_kinds,
-    # Next year's routes continue this year's that cover the same places; the others wait for
+    # Next year's routes continue this year's whose places they cover; the others wait for
     # their year, with a warning.
     partial(tratc.combine, municipality=MUNICIPALITY),
 )

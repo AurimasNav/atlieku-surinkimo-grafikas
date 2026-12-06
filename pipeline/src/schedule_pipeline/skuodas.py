@@ -31,7 +31,7 @@ of order, cells outside the table, a title of another year or waste type than it
 and dates mostly off the day of the week their row names (the wrong year) raise.
 
 The places are read by Routes (aratc.Routes). Next year's file of a kind continues the routes of
-this year that cover the same places (tratc.combine). Writes <out>/schedule.json and
+this year whose places it covers (tratc.combine). Writes <out>/schedule.json and
 <out>/addresses.json in the format of the Vilniaus r. files.
 Run: python -m schedule_pipeline.skuodas --out ../site/skuodo-r
 """
@@ -581,7 +581,7 @@ def parse_file(source: SourceFile, content: bytes) -> ParseResult:
 def combine(
     parsed: list[tuple[SourceFile, ParseResult]], registry: Registry, today: date
 ) -> list[str]:
-    """tratc.combine: next year's routes continue this year's that cover the same places."""
+    """tratc.combine: next year's routes continue this year's whose places they cover."""
     return tratc.combine(parsed, registry, today, MUNICIPALITY)
 
 

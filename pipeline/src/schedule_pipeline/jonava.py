@@ -29,7 +29,7 @@ the whole town: no file lists its streets, so each of them gets the town's rows,
 apartment buildings too.
 
 The places are read by aratc.Routes ("Bukonių sen.: Biržuliai, ..."). Next year's file of an
-eldership continues this year's route if it covers the same places (raseiniai.combine). A file
+eldership continues this year's route if it covers all its places (raseiniai.combine). A file
 that can't be downloaded or read keeps its rows of yesterday's data, and the other files are
 still updated (raseiniai.py does the same).
 
