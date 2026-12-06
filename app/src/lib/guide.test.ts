@@ -236,6 +236,22 @@ const locations: Location[] = [
     provider: 'kaisiadorys',
     schedule: { household: { area: 'kh' }, packaging: { area: 'kp' }, glass: { area: 'kg' } },
   },
+  {
+    id: 'zarasai-m',
+    name: 'Zarasai',
+    type: 'm.',
+    district: 'Zarasų',
+    provider: 'zarasai',
+    schedule: { household: { area: 'zh' }, packaging: { area: 'zp' }, glass: { area: 'zg' }, food: { area: 'zf' } },
+  },
+  {
+    id: 'salakas',
+    name: 'Salakas',
+    type: 'mstl.',
+    district: 'Salako',
+    provider: 'zarasai',
+    schedule: { household: { area: 'zh' }, packaging: { area: 'zp' }, glass: { area: 'zg' } },
+  },
 ];
 const data: ScheduleData = {
   schemaVersion: 1,
@@ -258,6 +274,10 @@ const data: ScheduleData = {
     area('kg', 'glass', { provider: 'kaisiadorys' }),
     area('kz', 'green', { provider: 'kaisiadorys' }),
     area('kf', 'food', { provider: 'kaisiadorys' }),
+    area('zh', 'household', { provider: 'zarasai' }),
+    area('zp', 'packaging', { provider: 'zarasai' }),
+    area('zg', 'glass', { provider: 'zarasai' }),
+    area('zf', 'food', { provider: 'zarasai' }),
   ],
   locations,
   personal: { key: '', areas: [] },
@@ -387,6 +407,26 @@ describe('availableKinds', () => {
     });
     expect(unknownKinds(...at({ locationId: 'riese', choices: {} }))).toEqual([]);
     expect(unknownKinds(...at(kaunoPlace))).toEqual([]);
+  });
+
+  it("gives Zarasų r. the food waste bin where its data has one, and says the other places have none", () => {
+    // Zarasų rajono savivaldybė handed out food waste bins only in Zarasai, Dusetos, Dusetų vs.
+    // and Užtiltė, the places its food waste scans name.
+    const town = at({ locationId: 'zarasai-m', choices: {} });
+    expect(availableKinds(...town)).toEqual(kinds('household', 'food', 'packaging', 'glass'));
+    expect(unknownKinds(...town)).toEqual([]);
+    expect(otherBins(...town)).toEqual([]);
+    const advice = (place: [Place | null, Resolved], id: string) =>
+      advise(item(id), regionOf(...place), availableKinds(...place), unknownKinds(...place), otherBins(...place));
+    // The general advice and tips: the municipality has no rules of a region here.
+    expect(regionOf(...town)).toBeUndefined();
+    expect(advice(town, 'peels')).toEqual({ to: ['food'], missing: undefined, tip: item('peels').tip });
+    expect(advice(town, 'leftovers').tip).toBe(item('leftovers').tip);
+    // A place without a food waste row: not collected there, so compost or mixed waste.
+    const village = at({ locationId: 'salakas', choices: {} });
+    expect(unknownKinds(...village)).toEqual([]);
+    expect(advice(village, 'peels')).toEqual({ to: ['compost', 'household'], missing: 'food', tip: item('peels').tip });
+    expect(advice(village, 'meat-fish')).toMatchObject({ to: ['household'], missing: 'food' });
   });
 
   it("knows nothing without a place or before the place's schedules are loaded", () => {
