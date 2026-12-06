@@ -595,7 +595,8 @@ def download(
 # The days of a month's cell: "5", "2, 30", "2; 16; 30", "08,22", "1. 29" (a full stop and a
 # space for a comma); "-", "_" or nothing: none. Not "1.15", which could be a date.
 _DAYS = re.compile(r"\d{1,2}(?:\s*[,;]\s*\d{1,2}|\s*\.\s+\d{1,2})*")
-NO_DAYS = ("", "-", "–", "_")
+NO_PICKUP = ("-", "–", "_")  # written in a month's cell for no pickup that month
+NO_DAYS = ("", *NO_PICKUP)
 # Rows that aren't places: titles and notices (folded).
 NOT_PLACES = re.compile(r"\bgrafik|\bprimename\b|\bisstumti\b|\bpastatyti\b")
 # Routes of shared containers (folded), should a file of individual houses have one.
@@ -777,10 +778,13 @@ def _routes(source: SourceFile, content: bytes) -> list[_Route]:
 # route, "PAKEITIMAS NUIMTA MARIJAMPOLĖS M.: Algimanto g., ... MOKOLŲ SEN.: ..." takes it off
 # (another route has it now).
 _CHANGE = re.compile(r"\s*\bPAKEITIMAS\s+(?P<what>PRIDĖTA|NUIMTA)\b\s*:?\s*", re.I)
-# The mark a section starts with: an eldership's or a town's ("MOKOLŲ SEN.:", "KAZLŲ RŪDOS
-# SEN.:", "MARIJAMPOLĖS M.:", "M.(Šakališkių sodai):", "Šakių m.:").
+# The mark a section starts with: an eldership's or a town's ("MOKOLŲ SEN.:", "MARIJAMPOLĖS
+# M.:", "M.(Šakališkių sodai):", "Šakių m.:"), of two words only as _ELDERSHIP has them ("KAZLŲ
+# RŪDOS SEN.:", "Kudirkos Naumiesčio m.:"): not "NUIMTA MARIJAMPOLĖS M.:" or a village's name
+# without its type before the mark.
 _SECTION = re.compile(
-    rf"\b{_WORD}(?:\s+{_WORD})?\s+(?i:sen\b\.?|seniūnij\w*|m\.|mstl\.)\s*(?:\([^()]*\)\s*)?:"
+    rf"\b(?:(?i:Kazlų|Kudirkos)\s+)?{_WORD}\s+(?i:sen\b\.?|seniūnij\w*|m\.|mstl\.)"
+    rf"\s*(?:\([^()]*\)\s*)?:"
 )
 
 
@@ -794,12 +798,15 @@ def _changes(text: str, where: str) -> tuple[str, list[str]]:
         rest = text[match.end() :]
         head = _SECTION.match(rest)
         if match["what"].upper() == "NUIMTA" and head:
-            following = _SECTION.search(rest, head.end())
-            rest = rest[following.start() :] if following else ""
+            # Up to the next section's mark, or the next edit's.
+            mark = _CHANGE.search(rest, head.end())
+            end = mark.start() if mark else len(rest)
+            following = _SECTION.search(rest, head.end(), end)
+            rest = rest[following.start() if following else end :]
         elif match["what"].upper() == "NUIMTA":
             warnings.append(f"{where}: a removal mark without a section after it: {rest[:60]!r}")
-        before = text[: match.start()]
-        text = f"{before} {rest}".strip() if before and rest else before + rest
+        before, rest = text[: match.start()], rest.strip()
+        text = f"{before} {rest}" if before and rest else before + rest
     return text, warnings
 
 

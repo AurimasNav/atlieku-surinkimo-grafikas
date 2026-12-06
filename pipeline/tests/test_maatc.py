@@ -3,6 +3,7 @@ their routes, and the one folder for the five."""
 
 import dataclasses
 import json
+from collections import defaultdict
 from datetime import date
 from urllib.parse import unquote
 
@@ -11,6 +12,7 @@ from test_parsers import FIXTURES, fixture
 
 from schedule_pipeline import build, maatc, status
 from schedule_pipeline.build import build_dataset, merge_parts
+from schedule_pipeline.locations import Index
 from schedule_pipeline.model import Area, ParseResult, SourceFile
 from schedule_pipeline.registry import Registry
 
@@ -391,6 +393,25 @@ def test_2027_files_with_full_stops_and_underscores_in_their_days():
             True,
         ),
         ("MARIJAMPOLĖS M.: Upės g.", "MARIJAMPOLĖS M.: Upės g.", False),
+        # Two edits in one route: a removed section ends at the next edit's mark too.
+        (
+            "MOKOLŲ SEN.: Mokolų k. PAKEITIMAS NUIMTA MARIJAMPOLĖS M.: Algimanto g. PAKEITIMAS "
+            "NUIMTA LIUDVINAVO SEN.: Liudvinavo mstl. SASNAVOS SEN.: Bitikų k.",
+            "MOKOLŲ SEN.: Mokolų k. SASNAVOS SEN.: Bitikų k.",
+            False,
+        ),
+        (
+            "MOKOLŲ SEN.: Mokolų k. PAKEITIMAS NUIMTA MARIJAMPOLĖS M.: Algimanto g. PAKEITIMAS "
+            "PRIDĖTA LIUDVINAVO SEN.: Liudvinavo mstl.",
+            "MOKOLŲ SEN.: Mokolų k. LIUDVINAVO SEN.: Liudvinavo mstl.",
+            False,
+        ),
+        # A name without its type before the next mark is the removed section's, not the mark's.
+        (
+            "PAKEITIMAS NUIMTA MARIJAMPOLĖS M.: Algimanto g., Kumelionys MOKOLŲ SEN.: Mokolų k.",
+            "MOKOLŲ SEN.: Mokolų k.",
+            False,
+        ),
     ],
 )
 def test_the_marks_of_a_routes_edits(text, read, warned):
@@ -399,8 +420,36 @@ def test_the_marks_of_a_routes_edits(text, read, warned):
     assert bool(warnings) == warned
 
 
-def test_a_route_whose_places_are_all_removed_is_left_out():
-    assert maatc._changes("PAKEITIMAS NUIMTA KAZLŲ RŪDOS SEN.: Jūrės k.", "x")[0] == ""
+def test_a_route_whose_places_are_all_removed_is_left_out(monkeypatch):
+    dates = [(frozenset({"household"}), {date(2027, 1, 4)})]
+    rows = [
+        maatc._Route("PAKEITIMAS NUIMTA KAZLŲ RŪDOS SEN.: Jūrės k.", "x.pdf page 2", dates),
+        maatc._Route("JANKŲ SEN.: Jankų k.", "x.pdf page 2", dates),
+    ]
+    monkeypatch.setattr(maatc, "_routes", lambda source, content: rows)
+    file = SourceFile("household", f"{UPLOADS}x.pdf", "x.pdf")
+    result = maatc.parse_file(file, b"", maatc.KAZLU_RUDA)
+    assert [a.name for a in result.areas] == ["JANKŲ SEN.: Jankų k."]
+    assert result.warnings == ["x.pdf page 2: every place of a route is marked removed"]
+
+
+def test_some_houses_of_a_street_after_tik_in_any_case():
+    # "(Tik 1, 3)" as "(tik 1, 3)": one more choice for the street, next to the routes of the
+    # rest of it; the other street is the route's.
+    reader = maatc.Routes(
+        Index(registry("kazluruda")), maatc.KAZLU_RUDA.provider, defaultdict(dict)
+    )
+    area = Area(
+        "household",
+        "KAZLŲ RŪDOS M.: Atžalyno g. (Tik 1, 3), Gedimino g.",
+        district="Kazlų Rūdos sav.",
+        dates={date(2027, 1, 4)},
+        provider="kazluruda",
+    )
+    reader.prepare([area])
+    found, _ = reader.clauses(area)
+    assert not reader.unknown
+    assert sorted((len(c.streets), c.extra) for _, c in found) == [(1, False), (1, True)]
 
 
 def test_marijampole_2027_reads_the_marks_of_its_edits():
