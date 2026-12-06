@@ -409,10 +409,11 @@ def test_next_years_pages_continue_this_years_routes():
         "2026-12-01",
         24,
     )
-    # Elektrėnai's route gained Orio g. and Perkūnkiemio g. of Abromiškės in 2026: it waits.
+    # Elektrėnai's route gained Orio g. and Perkūnkiemio g. of Abromiškės in 2026: it goes on
+    # too, with the dates its places have from 1 January.
     (row,) = rows(data, "Elektrėnai")
-    assert row["dates"][-1] == "2025-12-18"
-    assert any("the 2026 route 'Elektrėnų individualių namų kvartalo" in w for w in warnings)
+    assert {"2025-12-18", "2026-01-08", "2026-12-17"} <= set(row["dates"])
+    assert not [w for w in warnings if w.startswith("household: the 202") and "Elektrėn" in w]
 
 
 # --- the folder ----------------------------------------------------------------
