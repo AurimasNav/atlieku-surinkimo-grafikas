@@ -1,0 +1,52 @@
+{
+  "url": "https://www.zarasai.lt/data/public/uploads/2026/12/2.-maisto.pdf",
+  "sha256": "06a114ae7673b411f8119d954d24783818909e232ea936261e91874d5f1e78b7",
+  "title": "MAISTO ATLIEKŲ IŠVEŽIMO GRAFIKAS 2027 M.",
+  "approved": "2026-11-25",
+  "transcribed": "2026-12-06",
+  "notes": [
+    "A transcription of the scan (1 page, no text layer, printed sideways) that the municipality's page links in its 'Maisto atliekos' row as the food waste schedule from 2027-01-01; schedule_pipeline.zarasai reads it while the scan's SHA-256 is this one.",
+    "One row per paragraph of the scan's address cell ('adresas'), as printed: the streets after 'Zarasų miestas:' (printed in bold), then the settlements of the second paragraph. The comma after the last settlement is left out.",
+    "'days': the cell under each month of 'mėnuo' (sausis to gruodis), as printed ('8 ir 18': the 8th and the 18th).",
+    "Checked against the scan: rendered at 200 dpi, turned upright, and each line of the address cell and the two rows of the table read again from crops about 800 px wide, then compared word by word with this file.",
+    "Compared with the 2026 scan: the same 48 streets of Zarasai in the same order; other days in every month but January, March and April; 'Užtiltės k.' is no longer after 'Dusetų m., Dusetų vs.' (looked up in both scans)."
+  ],
+  "schedules": [
+    {
+      "schedule": "1 grafikas",
+      "kind": "MAISTO ATLIEKOS (rudos spalvos konteineris)",
+      "months": [
+        "sausis",
+        "vasaris",
+        "kovas",
+        "balandis",
+        "gegužė",
+        "birželis",
+        "liepa",
+        "rugpjūtis",
+        "rugsėjis",
+        "spalis",
+        "lapkritis",
+        "gruodis"
+      ],
+      "days": [
+        "12",
+        "12",
+        "16",
+        "13",
+        "7 ir 31",
+        "8 ir 29",
+        "9 ir 30",
+        "9 ir 30",
+        "10 ir 29",
+        "8 ir 29",
+        "10",
+        "10"
+      ],
+      "addresses": [
+        "Zarasų miestas: Aukštaičių g., Aušros g., Aušros skg., Bajorų g., Bažnyčios g., Birutės g., D. Bukonto g., K. Būgos g., Petro Cvirkos g., Dariaus ir Girėno g., K. Donelaičio g., K. Donelaičio skg., Griežto g., Juozo Gruodžio g., Jauneikių g., Kauno g., Kauno skg., Fausto Kiršos g., Malūno g., S. Nėries g., Pakalnės g., Palaukės g., Igno Pašilio g., E. Pliaterytės g., E. Pliaterytės skg., Pušyno g., Salos g., Savanorių g., Savanorių skg., Sėlių a., Sinagogos g., Smėlynės g., Statybininkų g., Šaltupės g., Šaltupės skg., Šiaulių g., P. Širvio g., Taikos g., Turmanto g., Turmanto skg., Valstiečių g., Vilniaus g., Vytauto g., Vytauto skg., Zarasų g., Žalioji g., Žemaitės g., Žemaitės skg.",
+        "Dusetų m., Dusetų vs."
+      ]
+    }
+  ]
+}
