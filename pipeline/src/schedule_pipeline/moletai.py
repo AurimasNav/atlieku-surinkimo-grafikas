@@ -41,7 +41,7 @@ DĖMESĮ, KAD PAANKSTINAMAS KIEKVIENO MĖNESIO PIRMAS ATLIEKŲ RINKIMAS (perkeli
 reported otherwise.
 
 The places are read by aratc.Routes. Next year's file of an eldership continues this year's
-routes if they cover the same places (raseiniai.combine). A file that can't be downloaded or read
+routes whose places it covers (raseiniai.combine). A file that can't be downloaded or read
 keeps its rows of yesterday's data, and the other files are still updated (as raseiniai.py does).
 
 Writes <out>/schedule.json and <out>/addresses.json in the format of the Vilniaus r. files.

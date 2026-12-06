@@ -32,7 +32,7 @@ streets: the town's two routes are for all of it, and the app asks which bank. T
 antrą savaitę" over the town's routes was there in 2025, when mixed waste was collected every
 other week; the 2026 dates are once a month (twice in January), and are read as they are.
 
-Next year's file continues this year's routes that cover the same places (raseiniai.combine). A
+Next year's file continues this year's routes whose places it covers (raseiniai.combine). A
 file that can't be downloaded or read keeps its rows of yesterday's data, and the other file is
 still updated (as raseiniai.py does).
 

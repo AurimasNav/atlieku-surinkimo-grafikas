@@ -5,7 +5,7 @@ import dataclasses
 import io
 import json
 import re
-from collections import defaultdict
+from collections import defaultdict, namedtuple
 from datetime import date
 from urllib.parse import unquote
 
@@ -13,9 +13,9 @@ import openpyxl
 import pytest
 from test_parsers import FIXTURES, fixture
 
-from schedule_pipeline import status, tratc
+from schedule_pipeline import raseiniai, status, tratc
 from schedule_pipeline.build import ValidationError, build_dataset, merge_parts
-from schedule_pipeline.locations import Index, RouteList, SectionRoutes
+from schedule_pipeline.locations import Clause, Index, RouteList, SectionRoutes
 from schedule_pipeline.model import Area, ParseResult, SourceFile
 from schedule_pipeline.registry import Registry
 
@@ -416,6 +416,272 @@ def test_a_changed_route_waits_for_its_year():
     assert next_year.areas == []
     assert len(warnings) == 2 and "the 2027 route 'Seda'" in warnings[0]
     assert "the 2026 route 'Seda, Užežerė' has no dates for 2027" in warnings[1]
+
+
+# --- next year's route with all the places of this year's, and more ---------------------
+
+DECEMBER, JANUARY = date(2026, 12, 6), date(2027, 1, 1)
+
+
+def joined(this_year, next_year, today=DECEMBER):
+    file = SourceFile("household", "https://x/h.xlsx", "h.xlsx")
+    return tratc.combine([(file, this_year), (file, next_year)], REGISTRY, today, NO_MINIMUM)
+
+
+def test_a_route_that_only_gained_places_continues():
+    # 2027's route has Viekšniai and Užežerė: Viekšniai gets its 2027 dates in December, so a
+    # pickup on 1 January shows and has its reminder on 31 December.
+    this_year = routes(("Viekšniai", date(2026, 12, 7)), ("Seda", date(2026, 12, 8)))
+    next_year = routes(("Viekšniai, Užežerė", JANUARY), ("Seda", date(2027, 1, 5)))
+    assert joined(this_year, next_year) == []
+    assert this_year.areas[0].dates == {date(2026, 12, 7), JANUARY}
+    assert this_year.areas[1].dates == {date(2026, 12, 8), date(2027, 1, 5)}
+    assert next_year.areas == []
+    # From 1 January it is the route in force, as before.
+    this_year = routes(("Viekšniai", date(2026, 12, 7)), ("Seda", date(2026, 12, 8)))
+    next_year = routes(("Viekšniai, Užežerė", JANUARY), ("Seda", date(2027, 1, 5)))
+    assert joined(this_year, next_year, date(2027, 1, 5)) == []
+    assert [a.name for a in next_year.areas] == ["Viekšniai, Užežerė", "Seda"]
+
+
+def test_two_routes_merged_into_one_both_continue():
+    this_year = routes(
+        ("Viekšniai", date(2026, 12, 7)),
+        ("Užežerė", date(2026, 12, 9)),
+        ("Seda", date(2026, 12, 8)),
+    )
+    next_year = routes(("Viekšniai, Užežerė, Laižuva", JANUARY), ("Seda", date(2027, 1, 5)))
+    assert joined(this_year, next_year) == []
+    assert [max(a.dates) for a in this_year.areas] == [JANUARY, JANUARY, date(2027, 1, 5)]
+
+
+def test_a_route_that_lost_a_place_waits_and_the_one_that_got_it_continues():
+    this_year = routes(("Viekšniai, Užežerė", date(2026, 12, 7)), ("Seda", date(2026, 12, 8)))
+    next_year = routes(("Viekšniai, Laižuva", JANUARY), ("Seda, Užežerė", date(2027, 1, 5)))
+    assert joined(this_year, next_year) == [
+        "household: the 2027 route 'Viekšniai, Laižuva' doesn't match one 2026 route; its dates "
+        "are left out until 2027",
+        "household: the 2026 route 'Viekšniai, Užežerė' has no dates for 2027",
+    ]
+    assert this_year.areas[0].dates == {date(2026, 12, 7)}
+    # Seda's route has all of Seda in 2027 too, alone.
+    assert this_year.areas[1].dates == {date(2026, 12, 8), date(2027, 1, 5)}
+
+
+def test_a_place_another_changed_route_takes_waits():
+    # From 1 January Seda is on the Laižuva route too, which changed: Seda's houses could be
+    # on either, so the Viekšniai route waits. Laižuva's route has all of Laižuva, alone.
+    this_year = routes(("Viekšniai, Seda", date(2026, 12, 7)), ("Laižuva", date(2026, 12, 8)))
+    next_year = routes(("Viekšniai, Seda, Užežerė", JANUARY), ("Seda, Laižuva", date(2027, 1, 5)))
+    assert len(joined(this_year, next_year)) == 2
+    assert this_year.areas[0].dates == {date(2026, 12, 7)}
+    assert this_year.areas[1].dates == {date(2026, 12, 8), date(2027, 1, 5)}
+
+
+def test_a_place_shared_the_same_way_both_years_continues():
+    # Seda is on the Laižuva route in both years (Igliaukos k. and the Gudeliai route's
+    # "Igliaukos k. (tik Simno g. 2)" in Marijampolės sav.): those choosing the Viekšniai
+    # route for it have it next year too.
+    this_year = routes(("Viekšniai, Seda", date(2026, 12, 7)), ("Seda, Laižuva", date(2026, 12, 8)))
+    next_year = routes(("Viekšniai, Seda, Užežerė", JANUARY), ("Seda, Laižuva", date(2027, 1, 5)))
+    assert joined(this_year, next_year) == []
+    assert this_year.areas[0].dates == {date(2026, 12, 7), JANUARY}
+
+
+def test_a_place_shared_the_same_way_with_a_route_that_changed_continues():
+    # The other route that has Seda gained Židikai but has Seda as before (Zarasų r.'s
+    # "Kiviškių k. Suvieko kel. 21, 22" on a route that gained Knipiškės): both go on.
+    this_year = routes(("Viekšniai, Seda", date(2026, 12, 7)), ("Seda, Laižuva", date(2026, 12, 8)))
+    next_year = routes(
+        ("Viekšniai, Seda, Užežerė", JANUARY), ("Seda, Laižuva, Židikai", date(2027, 1, 5))
+    )
+    assert joined(this_year, next_year) == []
+    assert [max(a.dates) for a in this_year.areas] == [JANUARY, date(2027, 1, 5)]
+
+
+def test_a_route_two_routes_of_next_year_have_waits():
+    # Viekšniai is on three routes this year and on two next year, each the same route as this
+    # year's: which one goes on from the one that has only Viekšniai can't be told.
+    this_year = routes(
+        ("Viekšniai", date(2026, 12, 7)),
+        ("Viekšniai, Seda", date(2026, 12, 8)),
+        ("Viekšniai, Laižuva", date(2026, 12, 9)),
+    )
+    next_year = routes(("Viekšniai, Seda", JANUARY), ("Viekšniai, Laižuva", date(2027, 1, 5)))
+    assert joined(this_year, next_year) == [
+        "household: the 2026 route 'Viekšniai' has no dates for 2027"
+    ]
+    assert this_year.areas[0].dates == {date(2026, 12, 7)}
+
+
+def test_routes_of_this_year_read_as_the_same_places_wait():
+    # One per river bank, both read as all of Viekšniai (Anykščiai's two town routes).
+    this_year = routes(("Viekšniai", date(2026, 12, 7)), ("Viekšniai (dalis)", date(2026, 12, 8)))
+    next_year = routes(("Viekšniai, Užežerė", JANUARY))
+    assert len(joined(this_year, next_year)) == 3
+    assert [len(a.dates) for a in this_year.areas] == [1, 1]
+
+
+def test_a_settlement_a_route_alone_names_some_streets_of_waits_for_another_naming_it():
+    # Only the Viekšniai route names Viekšniai this year, by one street: the app gives it all of
+    # Viekšniai, without asking for the street. Next year another route names another street of
+    # it, which goes to that route from 1 January.
+    this_year = routes(("Viekšniai (Ventos g.)", date(2026, 12, 7)), ("Seda", date(2026, 12, 8)))
+    next_year = routes(
+        ("Viekšniai (Ventos g.), Užežerė", JANUARY),
+        ("Viekšniai (Akmenės g.), Seda", date(2027, 1, 5)),
+    )
+    assert joined(this_year, next_year) == [
+        "household: the 2027 route 'Viekšniai (Ventos g.), Užežerė' doesn't match one 2026 "
+        "route; its dates are left out until 2027",
+        "household: the 2026 route 'Viekšniai (Ventos g.)' has no dates for 2027",
+    ]
+    # Seda's route has all of Seda next year too, alone.
+    assert [len(a.dates) for a in this_year.areas] == [1, 2]
+    # Alone next year too: it goes on.
+    this_year = routes(("Viekšniai (Ventos g.)", date(2026, 12, 7)), ("Seda", date(2026, 12, 8)))
+    next_year = routes(("Viekšniai (Ventos g.), Užežerė", JANUARY), ("Seda", date(2027, 1, 5)))
+    assert joined(this_year, next_year) == []
+    assert this_year.areas[0].dates == {date(2026, 12, 7), JANUARY}
+
+
+def test_a_place_another_elderships_file_takes_waits():
+    # raseiniai.combine joins each eldership's files on their own; next year's file of another
+    # eldership names a street of Viekšniai, which goes to that route from 1 January.
+    def files(group):
+        return SourceFile("household", f"https://x/{group}.xlsx", f"{group}.xlsx", group=group)
+
+    def join(other_next_year):
+        this_year = routes(("Viekšniai", date(2026, 12, 7)))
+        next_year = routes(("Viekšniai, Užežerė", JANUARY))
+        parsed = [
+            (files("a"), this_year),
+            (files("a"), next_year),
+            (files("b"), routes(("Seda", date(2026, 12, 8)))),
+            (files("b"), routes(other_next_year)),
+        ]
+        warnings = raseiniai.combine(parsed, REGISTRY, DECEMBER, NO_MINIMUM)
+        return this_year.areas[0].dates, warnings
+
+    dates, warnings = join(("Seda, Viekšniai (Ventos g.)", date(2027, 1, 5)))
+    assert dates == {date(2026, 12, 7)}
+    assert "household: the 2026 route 'Viekšniai' has no dates for 2027" in warnings
+    dates, warnings = join(("Seda, Laižuva", date(2027, 1, 5)))
+    assert dates == {date(2026, 12, 7), JANUARY}
+    assert not [w for w in warnings if "Viekšniai" in w]
+
+
+def test_an_unrecognised_route_never_continues():
+    # Places we don't recognise: nothing tells which route of next year has them.
+    this_year = routes(("Nežinomas kaimas", date(2026, 12, 7)))
+    next_year = routes(("Viekšniai", JANUARY))
+    assert len(joined(this_year, next_year)) == 2
+    assert this_year.areas[0].dates == {date(2026, 12, 7)}
+
+
+class Clauses:
+    """A reader that reads each route as written in `read`: {name: {code: [Clause]}}."""
+
+    def __init__(self, read):
+        self.read = read
+
+    def clauses(self, area):
+        found = self.read[area.name]
+        return [(Settlement(code), c) for code, clauses in found.items() for c in clauses], False
+
+
+Settlement = namedtuple("Settlement", "code")
+
+
+def area(name, day):
+    return Area("household", name, dates={day}, provider="mazeikiai")
+
+
+def test_how_routes_read_decides_what_continues():
+    def gained(read, this_year, next_year):
+        reader = Clauses(read)
+        old = [area(name, date(2026, 12, 7)) for name in this_year]
+        new = [area(name, JANUARY) for name in next_year]
+        return [(a.name, b.name) for a, b in tratc.gained_places(reader, old, old[:1], new)]
+
+    def clause(streets=None, **kwargs):
+        return Clause("x", None if streets is None else set(streets), **kwargs)
+
+    # All of X this year, all of it but s1 next year: s1 isn't on it.
+    read = {"A": {1: [clause()]}, "A'": {1: [clause(excluded=frozenset({"s1"}))], 2: [clause()]}}
+    assert gained(read, ["A"], ["A'"]) == []
+    read["A'"] = {1: [clause()], 2: [clause()]}
+    assert gained(read, ["A"], ["A'"]) == [("A", "A'")]
+    # Streets of X we don't recognise: read the same next year only.
+    read = {"A": {1: [clause(set())]}, "A'": {1: [clause({"s5"})], 2: [clause()]}}
+    assert gained(read, ["A"], ["A'"]) == []
+    read["A'"] = {1: [clause(set())], 2: [clause()]}
+    assert gained(read, ["A"], ["A'"]) == [("A", "A'")]
+    # s1 of X: all of X next year, but another route has all of it but s1, so s1 has no route
+    # from 1 January.
+    read = {
+        "A": {1: [clause({"s1"})]},
+        "B": {1: [clause(excluded=frozenset({"s1"}))]},
+        "A'": {1: [clause()], 2: [clause()]},
+    }
+    assert gained(read, ["A", "B"], ["A'", "B"]) == []
+    assert gained(read, ["A", "B"], ["A'"]) == [("A", "A'")]
+
+
+def reading(streets=None, *, extra=False, excluded=(), bound=False, fallback=False):
+    streets = None if streets is None else frozenset(streets)
+    return tratc._Reading(streets, extra, frozenset(excluded), bound, False, fallback)
+
+
+def readings(*found):
+    return frozenset(found)
+
+
+def test_what_next_years_route_has_of_a_settlement():
+    covers, whole = tratc._covers, readings(reading())
+    # All of it, leaving out no street this year's has.
+    assert covers(whole, whole, alone=False)
+    assert covers(readings(reading(excluded={"s1"})), whole, alone=False)
+    assert not covers(whole, readings(reading(excluded={"s1"})), alone=False)
+    # Its streets: named, or all of the settlement where no other route names a part of it.
+    street = readings(reading({"s1"}))
+    assert covers(street, readings(reading({"s1", "s2"})), alone=False)
+    assert covers(street, whole, alone=True)
+    assert not covers(street, whole, alone=False)
+    assert not covers(street, readings(reading(excluded={"s1"})), alone=True)
+    assert not covers(street, readings(reading({"s1"}, extra=True)), alone=True)
+    # Some houses of a street: the reading doesn't keep their numbers, so never.
+    houses = readings(reading({"s1"}, extra=True))
+    assert not covers(houses, houses, alone=True)
+    # A stretch of a street (its ends), the eldership's villages: read the same only.
+    stretch = readings(reading({"s1"}), reading({"s2", "s3"}, bound=True))
+    assert covers(stretch, stretch, alone=False)
+    assert not covers(stretch, readings(reading({"s1"}), reading({"s2"}, bound=True)), alone=True)
+    villages = readings(reading(fallback=True))
+    assert covers(villages, villages, alone=False)
+    assert not covers(villages, whole, alone=True)
+    assert not covers(whole, villages, alone=True)
+
+
+def test_what_another_route_can_take():
+    takes = tratc._takes
+    # A street named beats all of the settlement; the end of a stretch goes to its route only
+    # if nothing else names it; some houses of the street are one more choice for it.
+    street = readings(reading({"s1"}))
+    assert not takes(street, readings(reading()))
+    assert not takes(street, readings(reading({"s2"})))
+    assert not takes(street, readings(reading({"s1"}, bound=True)))
+    assert takes(street, readings(reading({"s1"})))
+    assert takes(street, readings(reading({"s1"}, extra=True)))
+    # All of a settlement but s9: any other part of it, but s9 or the end of a stretch.
+    village = readings(reading(excluded={"s9"}))
+    assert takes(village, readings(reading()))
+    assert takes(village, readings(reading({"s1"})))
+    assert takes(village, readings(reading(set(), extra=True)))
+    assert not takes(village, readings(reading({"s9"})))
+    assert not takes(village, readings(reading({"s1"}, bound=True)))
+    # Anything, of a settlement read other than plainly.
+    assert takes(readings(reading(fallback=True)), readings(reading({"s9"}, bound=True)))
 
 
 PACKAGING_2027 = "2027-pakuotes-stiklas-grafikas-MAZEIKAI.xlsx"
@@ -846,11 +1112,15 @@ def test_telsiai_2027_continues_the_routes_of_the_same_places(parts):
         gardens = next(a for a in rows if a["name"].startswith("Sodai : Aitvaras"))
         assert gardens["name"].endswith("Siraičiai)")
         assert gardens["dates"][-1] > "2027"
-        # 11 of the 20 routes cover the same places in 2027. The other 9 changed theirs (Luokės
-        # sen. is two routes now); their 2027 dates wait for 1 January.
-        assert sum(a["dates"][-1] > "2027" for a in rows) == 11
-        assert sum(w.startswith(f"{kind}: the 2027 route") for w in warnings) == 10
-        assert sum(w.startswith(f"{kind}: the 2026 route") for w in warnings) == 9
+        # 11 of the 20 routes cover the same places in 2027, and Ryškėnų and Viešvėnų sen.'s
+        # gained some ("..., Išdegos Pušies g., Užgirių g. 21, Telšiai", Sakalai I): those 13 go
+        # on into 2027. The other 7 changed theirs (Luokės sen. is two routes now); their 2027
+        # dates wait for 1 January.
+        assert sum(a["dates"][-1] > "2027" for a in rows) == 13
+        for name in ("Ryškėnų seniūnija:", "Viešvėnų seniūnija:"):
+            assert next(a for a in rows if a["name"].startswith(name))["dates"][-1] > "2027"
+        assert sum(w.startswith(f"{kind}: the 2027 route") for w in warnings) == 8
+        assert sum(w.startswith(f"{kind}: the 2026 route") for w in warnings) == 7
 
 
 def test_a_part_without_a_name_after_sodai_is_unknown():

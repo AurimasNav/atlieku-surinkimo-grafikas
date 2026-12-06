@@ -51,7 +51,7 @@ a warning.
 
 The places are read by Routes (aratc.Routes): a town street no route names is left to the app,
 since the apartment buildings' shared containers have no file and nothing says a street has none.
-Next year's file continues this year's routes if they cover the same places (raseiniai.combine).
+Next year's file continues this year's routes whose places it covers (raseiniai.combine).
 A file that can't be downloaded or read keeps its rows of yesterday's data, and the other file is
 still read (as raseiniai.py does).
 

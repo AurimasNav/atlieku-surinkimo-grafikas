@@ -34,8 +34,8 @@ or dates without places, a title whose year or eldership isn't its link's raise 
 
 The places are read by aratc.Routes, each row in its eldership's section. Streets of Kėdainiai
 that no route names are left to the app: the shared containers' files aren't read, so nothing
-says a street has none. Next year's files continue the routes of this year that cover the same
-places (tratc.combine).
+says a street has none. Next year's files continue the routes of this year whose places they
+cover (tratc.combine).
 
 A file that can't be read keeps its eldership's rows of yesterday's data (build.published_rows),
 and the others are still read. kedainiai.lt answers GitHub's runners 403, so when the page or a

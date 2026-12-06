@@ -889,33 +889,35 @@ def built(day, monkeypatch):
 
 
 def test_until_new_year_next_years_routes_continue_this_years(scan, monkeypatch):
-    """In December, a 2027 route that covers the places of one 2026 route gives it its dates;
-    the others wait for 2027, with a warning."""
+    """In December, a 2027 route that covers the places of one 2026 route (or those and more)
+    gives it its dates; the others wait for 2027, with a warning."""
     files, data, warnings = built(date(2026, 12, 4), monkeypatch)
     assert len(files) == 4
     # The same route both years: Dusetos, the first and third Wednesdays, into 2028.
     dusetos = dates_of(data, "Dusetos", kind_of_place="m.")
     assert (dusetos[0], dusetos[-1]) == ("2026-11-04", "2028-01-05")
     assert "2027-01-06" in dusetos
-    # A route that gained a place (Salaviškis): its 2027 dates wait for 2027.
+    # A route that gained a place (Salaviškis) goes on too, from its first 2027 pickup on 1
+    # January (its reminder is due on 31 December); Salaviškis itself waits for 2027.
     bikunai = dates_of(data, "Bikūnai")
-    assert bikunai[-1] == "2026-12-04"
+    assert {"2026-12-04", "2027-01-01", "2027-12-03"} <= set(bikunai)
     assert "household" not in place(data, "Salaviškis", "Imbrado").get("schedule", {})
     # The last Wednesday's: Užtiltė's Vasaknų g. both years ("Dusetų m. (Užtiltės k.) Vasaknų
     # g. 12, 14, ..." in 2027, the houses being Užtiltė's), so it goes on into 2027.
     vasaknos = dates_of(data, "Vasaknos")
     assert (vasaknos[0], vasaknos[-1]) == ("2026-11-25", "2027-12-29")
-    # Packaging and glass: the same, a route of a new place (Gipėnai) waits.
+    # Packaging and glass: the same; the Rokėnai route gained Gipėnai and goes on too.
     rokenai = rows_of(data, "Rokėnai", "packaging")
     assert starting(rokenai, "Kaimai ir miesteliai: Rokėnų k., Dusetų m.")
-    assert rokenai[0]["dates"][-1] == "2026-12-22"
+    assert {"2026-12-22", "2027-01-21", "2027-12-22"} <= set(rokenai[0]["dates"])
     first = rows_of(data, "Zarasai", "packaging", street="S. Nėries g.")
     assert first[0]["dates"][-1] == "2027-12-20"
     combined = [w for w in warnings if "route" in w]
-    assert len([w for w in combined if "doesn't match one 2026 route" in w]) == 10
-    assert len([w for w in combined if "has no dates for 2027" in w]) == 10
+    assert len([w for w in combined if "doesn't match one 2026 route" in w]) == 5
+    assert len([w for w in combined if "has no dates for 2027" in w]) == 5
+    assert not [w for w in combined if "Bikūnų k." in w or "Rokėnų k." in w]
     assert (
-        "household: the 2027 route 'Imbrado sen. Kiviškių k., Raginės k., Grybinės k., Bikūnų k.'"
+        "household: the 2027 route 'Imbrado sen. Zablatiškių k., Julijanavos k., Karčiomkos k., '"
         " doesn't match one 2026 route; its dates are left out until 2027"
     ) in warnings
     assert data["coverage"]["packaging"]["to"] == "2027-12-28"

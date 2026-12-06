@@ -32,7 +32,7 @@ apartment buildings have no file here, and no file says a street has none.
 
 The places are read by aratc.Routes, a route's being those of the eldership of its file or
 heading ("Betygalos sen.: Armonų k., ..."). Next year's file of an eldership continues the routes
-of this year that cover the same places (tratc.combine).
+of this year whose places it covers (tratc.combine).
 
 A file that can't be downloaded or read keeps its rows of yesterday's data, with a warning, and
 the other files are still updated: the municipality is 25 files, and one broken file shouldn't
@@ -647,14 +647,19 @@ def combine(
 ) -> list[str]:
     """tratc.combine for each eldership's files on their own (`SourceFile.group`; here also the
     green waste file, jonava.py the town's): next year's files may be posted one eldership at a
-    time. Next year's routes of an eldership aren't counted against the municipality's minimum."""
+    time. Next year's routes of an eldership aren't counted against the municipality's minimum.
+    The routes of the other elderships' files can share places with them (tratc.gained_places).
+    """
     groups: dict[str, list[tuple[SourceFile, ParseResult]]] = defaultdict(list)
     for file, result in parsed:
         groups[file.group].append((file, result))
+    # As read: joining an eldership's files takes its next year's routes out.
+    read = [(file.group, area) for file, result in parsed for area in result.areas]
     municipality = replace(municipality, min_areas={})
     warnings: list[str] = []
-    for files in groups.values():
-        warnings += tratc.combine(files, registry, today, municipality)
+    for group, files in groups.items():
+        others = [area for other, area in read if other != group]
+        warnings += tratc.combine(files, registry, today, municipality, others)
     return warnings
 
 

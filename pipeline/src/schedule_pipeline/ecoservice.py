@@ -55,7 +55,7 @@ of its houses ("Gėlių g. (nelyginiai numeriai iki 25 ...)", "Gilijos g. (1, 3,
 street: the routes that name it are the choices the app gives. No street gets "no pickup": the
 files list the streets of private houses, nothing says the others have none.
 
-Next year's files continue the routes of this year that cover the same places (tratc.combine).
+Next year's files continue the routes of this year whose places they cover (tratc.combine).
 
 Two folders, a part (model.Provider) per municipality, as maatc writes its five:
 

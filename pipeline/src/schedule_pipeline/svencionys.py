@@ -57,7 +57,7 @@ goes on over a page):
 Those rules are the year's: the file's titles name the year and its notes the months ("kas
 antrą mėnesį (01, 03, ..., 11)" for glass), so they become the dates of that year only, and the
 file runs out as a yearly file does. Next year's file is read as soon as the page links it, its
-rows continuing this year's that cover the same places (tratc.combine).
+rows continuing this year's whose places they cover (tratc.combine).
 
 Strict: a title, a heading or text next to the tables other than these, a weekday or weeks of the
 month we don't read, a column across two weekdays, places of no known kind or under no eldership,
@@ -987,7 +987,7 @@ MUNICIPALITY = maatc.Municipality(
 def combine(
     parsed: list[tuple[SourceFile, ParseResult]], registry: Registry, today: date
 ) -> list[str]:
-    """Next year's packaging file continues this year's rows that cover the same places
+    """Next year's packaging file continues this year's rows whose places it covers
     (tratc.combine). Not mixed waste: its rules' rows are one file's, whatever the year of their
     first date."""
     return tratc.combine(

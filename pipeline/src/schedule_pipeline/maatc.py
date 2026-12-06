@@ -36,7 +36,7 @@ letters only:
 
 The places are read by aratc.Routes, the reader of the Alytus county files, which are written in
 the same ways (sections of elderships, a town's streets, "(išskyrus ...)", "(tik ...)", "(nuo
-... iki ...)"). Next year's files continue the routes of this year that cover the same places
+... iki ...)"). Next year's files continue the routes of this year whose places they cover
 (tratc.combine). The centre marks its edits of a route in the text, as plain words: "PAKEITIMAS
 PRIDĖTA <section>" adds that section to the route, "PAKEITIMAS NUIMTA <section>" takes it off
 (_changes).

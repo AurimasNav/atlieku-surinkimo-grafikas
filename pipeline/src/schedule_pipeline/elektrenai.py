@@ -35,7 +35,7 @@ collected a day earlier: its own row) raise.
 A route is named by its places as the page writes them, read by Routes. The towns' individual
 houses ("Elektrėnų individualių namų kvartalo", "Vievio miesto individualūs namai") are the
 town; a street of a town in another route ("Marių g. Elektrėnų m.") is that route's. Next year's
-page is read as soon as it is listed; its routes continue this year's that cover the same places
+page is read as soon as it is listed; its routes continue this year's whose places they cover
 (tratc.combine). A year that has ended keeps its routes' last dates until the next is read.
 
 Writes <out>/schedule.json and <out>/addresses.json in the format of the Vilniaus r. files.
@@ -684,7 +684,7 @@ MUNICIPALITY = maatc.Municipality(
 def combine(
     parsed: list[tuple[SourceFile, ParseResult]], registry: Registry, today: date
 ) -> list[str]:
-    """Next year's routes continue this year's that cover the same places (tratc.combine);
+    """Next year's routes continue this year's whose places they cover (tratc.combine);
     too few routes in next year's pages raise ValueError."""
     return tratc.combine(parsed, registry, today, MUNICIPALITY)
 
