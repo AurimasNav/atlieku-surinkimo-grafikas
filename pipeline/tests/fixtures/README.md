@@ -103,6 +103,9 @@ zaliavu-konteineriu-aptarnavimo-grafikas.pdf"), `kazluruda-household-2027.pdf` (
 Rudos-sav.-individualiu-valdu-misriu-komunaliniu-atlieku-pakuociu-ir-antriniu-zaliavu-
 konteineriu-aptarnavimo-grafikas-.pdf") and `sakiai-household-2027.pdf` ("2027-m.-Sakiu-rajono-
 sav.-individualiu-valdu-misriu-komunaliniu-atlieku-konteineriu-aptarnavimo-grafikas.pdf").
+`sakiai-glass-2027.pdf` is Šakių r.'s 2027 glass file ("2027-m.-Sakiu-rajono-sav.-stiklo-pakuociu-
+atlieku-surinkimo-is-individualiu-konteineriu-grafikas.pdf"), downloaded on 2026-12-08: its cells
+of days have a run of spaces in a smaller font under the digits.
 
 `ecoservice/` has the schedules of UAB "Ecoservice" for Šilutės r., Trakų r. and Šalčininkų r.,
 downloaded on 2026-11-21 and renamed `<provider id>-<kind>.pdf`, with the pages that link them
