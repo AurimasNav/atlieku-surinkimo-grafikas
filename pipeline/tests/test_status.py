@@ -230,8 +230,9 @@ def test_interval_days_is_the_shorter_of_the_last_two():
     # Weekly in summer, every two weeks since.
     weekly = [date(2026, 9, d) for d in (2, 9, 16, 23, 30)]
     assert interval_days([*weekly, date(2026, 10, 14), date(2026, 10, 28)]) == 14
-    # A pickup moved a day later for a holiday: the shorter interval counts.
+    # A pickup moved a day for a holiday, later or earlier: the shorter interval counts.
     assert interval_days([date(2026, 12, 3), date(2026, 12, 18), date(2026, 12, 31)]) == 13
+    assert interval_days([date(2026, 12, 3), date(2026, 12, 16), date(2026, 12, 31)]) == 13
 
 
 def test_drop_old_dates_keeps_the_interval_of_all_dates():
