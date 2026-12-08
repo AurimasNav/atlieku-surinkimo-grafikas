@@ -667,7 +667,7 @@ def _readable(page):
     two-digit days), and pdfplumber ends a word at every blank character between its letters, so
     "12" reads "1 2". A space between two words lies beside their letters, not on them: one
     more than half covered by characters of its line is dropped. Its line is pdfplumber's: tops
-    at most LINE_TOLERANCE apart (the padding's top is up to 2 points above the digits'), not
+    at most LINE_TOLERANCE apart (the padding's top is within 2.2 points of the digits'), not
     the next line's letters that touch it (Šalčininkų r.'s "K - Jazminų g" over "ALBERTINOS")."""
     upright = page.filter(_upright)
     chars = upright.chars
