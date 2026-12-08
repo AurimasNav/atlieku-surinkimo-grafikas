@@ -301,7 +301,7 @@ def test_anything_else_in_a_months_cell_fails(text):
         maatc._days(text, "x")
 
 
-def parsed_2027(copy, municipality):
+def parsed_2027(copy, municipality, kind="household"):
     """A 2027 file of individual houses (fixtures/maatc/<copy>), under its name on the page."""
     names = {
         "marijampole-household-2027.pdf": "2027-m.-Marijampoles-sav.-individualiu-valdu-misriu-"
@@ -310,8 +310,10 @@ def parsed_2027(copy, municipality):
         "komunaliniu-atlieku-pakuociu-ir-antriniu-zaliavu-konteineriu-aptarnavimo-grafikas-.pdf",
         "sakiai-household-2027.pdf": "2027-m.-Sakiu-rajono-sav.-individualiu-valdu-misriu-"
         "komunaliniu-atlieku-konteineriu-aptarnavimo-grafikas.pdf",
+        "sakiai-glass-2027.pdf": "2027-m.-Sakiu-rajono-sav.-stiklo-pakuociu-atlieku-surinkimo-is-"
+        "individualiu-konteineriu-grafikas.pdf",
     }
-    file = SourceFile("household", f"{UPLOADS}2026/12/{names[copy]}", names[copy])
+    file = SourceFile(kind, f"{UPLOADS}2026/12/{names[copy]}", names[copy])
     return file, maatc.parse_file(file, fixture(f"maatc/{copy}"), municipality)
 
 
@@ -350,6 +352,29 @@ def test_2027_files_with_full_stops_and_underscores_in_their_days():
         date(2027, 10, 15),
         date(2027, 12, 10),
     ]
+
+
+def test_two_digit_days_over_a_run_of_spaces():
+    # Šakių r.'s 2027 glass file: Excel filled the cells of its days with a run of spaces in a
+    # smaller font under the digits, and a space between "1" and "2" read the 12th as "1 2".
+    _, sakiai = parsed_2027("sakiai-glass-2027.pdf", maatc.SAKIAI, "glass")
+    assert len(sakiai.areas) == 32 and not sakiai.warnings
+    town = sakiai.areas[0]
+    # The spaces between words, beside the letters, stay.
+    assert town.name.startswith("Šakių sen.: Šakių m. (Bažnyčios g., Birutės g., Griškabūdžio g.")
+    assert sorted(town.dates) == [
+        date(2027, 1, 12),
+        date(2027, 3, 9),
+        date(2027, 5, 4),
+        date(2027, 6, 29),
+        date(2027, 8, 24),
+        date(2027, 10, 19),
+        date(2027, 12, 14),
+    ]
+    # Every route every eight weeks, on one weekday: no day read as two.
+    for area in sakiai.areas:
+        days = sorted(area.dates)
+        assert {(b - a).days for a, b in zip(days, days[1:], strict=False)} == {56}, area.name[:60]
 
 
 @pytest.mark.parametrize(
