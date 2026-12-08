@@ -111,11 +111,11 @@ class Routes(aratc.Routes):
     "Anykščių miestas"), looked up in the whole municipality, with three rules of its own:
 
     - Of a name several elderships have (Pienionys, Katlėriai, Vikonys, ...), the one whose
-      address points lie nearest the row's places of one eldership (`_closest`): the files
-      list a route's places mostly in the order it drives them, but not those added to it
-      later (2027's route 12 ends "..., Jurzdika, Miškininkų I k. Pilviškiai": Kurklių sen.'s
-      Pilviškiai, 1.2 km from the route's Klenuvka, not Skiemonių sen.'s, 13 km from its
-      places). Where the points can't tell, the one of the eldership of the nearest places
+      address points lie clearly nearest the row's places of one eldership (`_closest`): the
+      files list a route's places mostly in the order it drives them, but not those added to
+      it later (2027's route 12 ends "..., Jurzdika, Miškininkų I k. Pilviškiai": Kurklių
+      sen.'s Pilviškiai, 1.2 km from the route's Klenuvka, not Skiemonių sen.'s, 13 km from
+      its places). Where the points can't tell, the one of the eldership of the nearest places
       before or after it in the list that are of one of them ("Pienionys, Jokūbava,
       Ažuožeriai": Ažuožeriai is of Anykščių sen., so are that Pienionys and Jokūbava;
       "Mackeliškiai, Pienionys": of Kavarsko sen.), else of most of the row; if none, all of
@@ -182,8 +182,15 @@ class Routes(aratc.Routes):
         ]
         most = [d for d, _ in Counter(d for d in sure if d).most_common()]
         # The places of the row's lookups of one eldership: where they lie tells which of the
-        # places of a name several elderships have the row means (_closest).
-        anchors = [s for hits in read.lookups if len({s.district for s in hits}) == 1 for s in hits]
+        # places of a name several elderships have the row means (_closest). Not a lookup the
+        # row didn't keep (a word of "Aknystų SGN" is Aknystos', which the row doesn't name).
+        anchors = [
+            s
+            for hits in read.lookups
+            if len({s.district for s in hits}) == 1
+            for s in hits
+            if s.code in codes
+        ]
         dropped: set[int] = set()
         loose = read.loose - read.sure
         for i, hits in enumerate(read.lookups):
@@ -236,8 +243,10 @@ def _km(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 def _closest(hits: list[Settlement], anchors: list[Settlement]) -> str | None:
     """The eldership of `hits` (of two or more) whose settlement lies nearest one of `anchors`
-    (the middles of their address points); None if an eldership's have no points, none of
-    `anchors` has, or two are as near."""
+    (the middles of their address points), if it is clearly the nearest: less than half as
+    far as any other's. None if it isn't (the address points are refreshed every month, and a
+    close call could change with them), if an eldership's have no points, or if none of
+    `anchors` has."""
     centres = _centres(POINTS_FILE)
     nearest: dict[str, float] = {}
     for settlement in hits:
@@ -253,7 +262,7 @@ def _closest(hits: list[Settlement], anchors: list[Settlement]) -> str | None:
     if set(nearest) != {s.district for s in hits}:
         return None
     (first, near), (_, next_near) = sorted(nearest.items(), key=lambda item: item[1])[:2]
-    return first if near < next_near else None
+    return first if 2 * near < next_near else None
 
 
 def _nearest(elderships: list[str | None], i: int, wanted: set[str]) -> str | None:

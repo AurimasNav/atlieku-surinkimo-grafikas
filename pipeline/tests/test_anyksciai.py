@@ -323,14 +323,27 @@ def test_places_added_at_the_end_of_a_route():
     # The other names it is known by ("Miškininkių": one letter off, a typo to the reader).
     for text in ("Miškininkai I", "Miškininkių I k."):
         assert read(text) == ([("Miškiniškiai I", "Skiemonių")], [])
+    # A place the row doesn't name doesn't tell where the route is: "Aknystų SGN" isn't read,
+    # though a word of it is Aknystos (Debeikių sen.), 1.1 km from Debeikių sen.'s Jurzdikas
+    # and 19.5 km from Anykščių sen.'s. Both stay choices.
+    assert read("Aknystų SGN, Jurzdikas") == ([], ["Anykščių r.: Aknystų SGN"])
 
 
 def test_the_places_of_a_name_nearest_the_route(tmp_path, monkeypatch):
     def at(code, district):
         return Settlement(code, f"S{code}", f"S{code}", "k.", district)
 
-    # Points 1 apart in latitude are 111 km apart.
-    where = {1: (55.0, 25.0), 2: (55.1, 25.0), 3: (55.5, 25.0), 4: (55.05, 25.0), 5: (54.5, 25.0)}
+    # 0.1° of latitude is 11.1 km; 0.1° of longitude at 55° 6.4 km.
+    where = {
+        1: (55.0, 25.0),
+        2: (55.1, 25.0),
+        3: (55.5, 25.0),
+        4: (55.04, 25.0),
+        5: (54.5, 25.0),
+        7: (56.0, 25.0),
+        8: (55.0, 25.1),
+        9: (55.13, 25.0),
+    }
     path = tmp_path / "points.json"
     points = [
         [code, 0, "1", round(lat * 1e6), round(lon * 1e6)] for code, (lat, lon) in where.items()
@@ -339,9 +352,14 @@ def test_the_places_of_a_name_nearest_the_route(tmp_path, monkeypatch):
     monkeypatch.setattr(anyksciai, "POINTS_FILE", path)
     route = [at(1, "A")]
     assert anyksciai._closest([at(2, "B"), at(3, "C")], route) == "B"
-    # The nearest of an eldership's places of the name counts.
+    # East of the route: 6.4 km, less than half of 14.5 km to the north.
+    assert anyksciai._closest([at(8, "B"), at(9, "C")], route) == "B"
+    # The nearest of an eldership's places of the name counts, to the nearest of the route's.
     assert anyksciai._closest([at(4, "C"), at(3, "C"), at(2, "B")], route) == "C"
-    # As near, an eldership without points, or a route without: the list tells.
+    assert anyksciai._closest([at(4, "B"), at(3, "C")], [at(1, "A"), at(7, "A")]) == "B"
+    # Nearer, but not half as far (11.1 against 14.5 km), as near, an eldership without points,
+    # or a route without: the list tells.
+    assert anyksciai._closest([at(2, "B"), at(9, "C")], route) is None
     assert anyksciai._closest([at(3, "B"), at(5, "C")], route) is None
     assert anyksciai._closest([at(2, "B"), at(6, "C")], route) is None
     assert anyksciai._closest([at(2, "B"), at(3, "C")], [at(6, "A")]) is None
