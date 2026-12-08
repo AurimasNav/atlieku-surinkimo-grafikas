@@ -656,13 +656,19 @@ def _upright(obj: dict) -> bool:
     return abs(a) >= abs(b)
 
 
+# pdfplumber's default y_tolerance: characters whose tops are this close are one line.
+LINE_TOLERANCE = 3
+
+
 def _readable(page):
     """The page whose tables are read: its upright letters (_upright), without the blank
     characters drawn over other characters. Excel can fill a cell with a run of spaces in a
     smaller font that lies under the cell's own text (Šakių r.'s 2027 glass file, in its cells of
     two-digit days), and pdfplumber ends a word at every blank character between its letters, so
     "12" reads "1 2". A space between two words lies beside their letters, not on them: one
-    more than half covered by other characters of its line is dropped."""
+    more than half covered by characters of its line is dropped. Its line is pdfplumber's: tops
+    at most LINE_TOLERANCE apart (the padding's top is up to 2 points above the digits'), not
+    the next line's letters that touch it (Šalčininkų r.'s "K - Jazminų g" over "ALBERTINOS")."""
     upright = page.filter(_upright)
     chars = upright.chars
     letters = sorted((c for c in chars if c["text"].strip()), key=lambda c: c["x0"])
@@ -678,7 +684,7 @@ def _readable(page):
         covered = sum(
             max(0.0, min(blank["x1"], c["x1"]) - max(blank["x0"], c["x0"]))
             for c in near
-            if c["top"] < blank["bottom"] and blank["top"] < c["bottom"]
+            if abs(c["top"] - blank["top"]) <= LINE_TOLERANCE
         )
         if covered > width / 2:
             hidden.add(id(blank))
