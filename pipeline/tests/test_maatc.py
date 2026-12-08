@@ -15,7 +15,7 @@ from schedule_pipeline import build, maatc, status
 from schedule_pipeline.build import build_dataset, merge_parts
 from schedule_pipeline.locations import Index, street_key
 from schedule_pipeline.model import Area, ParseResult, SourceFile
-from schedule_pipeline.registry import Registry
+from schedule_pipeline.registry import Registry, Street
 
 TODAY = date(2026, 11, 21)
 UPLOADS = "https://maatc.lt/wp-content/uploads/"
@@ -563,6 +563,23 @@ def test_sakiai_2027_glass_houses_with_their_flats(sakiai_glass_2027):
         )
 
 
+def test_sakiai_2027_glass_a_village_its_town_lists_as_a_street(sakiai_glass_2027):
+    # "Lukšių sen.: Lepšių k., Lukšių mstl.(Beržų g., ..., Lukšių g., ...)": the town has no
+    # Lukšių g.; the houses of its namesake Lukšiai k., which has no streets, get the route.
+    data, warnings = sakiai_glass_2027
+    # The only part of the file not read: Šakiai has no P. Cvirkos g.
+    assert [w for w in warnings if w.startswith("not a settlement")] == [
+        "not a settlement or a street: glass: Šakių m.: P. Cvirkos g."
+    ]
+    route = row(data, schedule_of(data, "Lukšiai", "glass", kind="k.")["area"])["name"]
+    assert route.startswith("Lukšių sen.: Lepšių k., Lukšių mstl.(Beržų g.")
+    # The town keeps the streets of each route: Lauciškių g. is its own, though Laučiškiai k.
+    # has no streets either.
+    (lauciskiu,) = street_rows(data, "Lukšiai", "glass", "Lauciškių g.", kind="mstl.")
+    assert row(data, lauciskiu)["name"] == route
+    assert "glass" not in place(data, "Laučiškiai").get("schedule", {})
+
+
 def read_places(text, changed=None):
     """What maatc.Routes reads of one Šakių r. glass route: (settlement, type, its streets or
     None for all, some houses only) per place, and the parts it doesn't know. `changed`
@@ -597,6 +614,71 @@ def read_places(text, changed=None):
 )
 def test_a_house_with_its_flat_is_a_house_of_the_street(text):
     assert read_places(text) == ([("Kudirkos Naumiestis", "m.", ["Vytauto g."], True)], [])
+
+
+def _street_of_its_own(places):
+    town = places[("Lukšių", "mstl.")]
+    town.streets = [*town.streets, Street(1, "Lukšių", "g.")]
+
+
+def _village_elsewhere(places):
+    places[("Lukšių", "k.")].district = "Sintautų"
+
+
+@pytest.mark.parametrize(
+    ("text", "changed", "places", "unknown"),
+    [
+        (
+            "Lukšių sen.: Lukšių mstl.(Beržų g., Lukšių g.)",
+            None,
+            [("Lukšiai", "k.", None, False), ("Lukšiai", "mstl.", ["Beržų g."], False)],
+            [],
+        ),
+        # Only the village's houses: none of the town's.
+        ("Lukšių sen.: Lukšių mstl.(Lukšių g.)", None, [("Lukšiai", "k.", None, False)], []),
+        # The town's own street of that name.
+        (
+            "Lukšių sen.: Lukšių mstl.(Lukšių g.)",
+            _street_of_its_own,
+            [("Lukšiai", "mstl.", ["Lukšių g."], False)],
+            [],
+        ),
+        # Left out of the town's route; a village with streets of its own, or of another
+        # eldership; another village's name; another type of street: the bracket's, unknown.
+        (
+            "Lukšių sen.: Lukšių mstl.(išskyrus Beržų g., Lukšių g.)",
+            None,
+            [("Lukšiai", "mstl.", None, False)],
+            ["Lukšių mstl.: Lukšių g."],
+        ),
+        (
+            "Lekėčių sen.: Lekėčių mstl.(Lekėčių g.)",
+            None,
+            [("Lekėčiai", "mstl.", None, False)],
+            ["Lekėčių mstl.: Lekėčių g."],
+        ),
+        (
+            "Lukšių sen.: Lukšių mstl.(Lukšių g.)",
+            _village_elsewhere,
+            [("Lukšiai", "mstl.", None, False)],
+            ["Lukšių mstl.: Lukšių g."],
+        ),
+        (
+            "Lukšių sen.: Lukšių mstl.(Beržų g., Kuprių g.)",
+            None,
+            [("Lukšiai", "mstl.", ["Beržų g."], False)],
+            ["Lukšių mstl.: Kuprių g."],
+        ),
+        (
+            "Lukšių sen.: Lukšių mstl.(Lukšių tak.)",
+            None,
+            [("Lukšiai", "mstl.", None, False)],
+            ["Lukšių mstl.: Lukšių tak."],
+        ),
+    ],
+)
+def test_a_street_named_as_its_town_for_the_village_of_that_name(text, changed, places, unknown):
+    assert read_places(text, changed) == (places, unknown)
 
 
 def test_months_out_of_order_fail():

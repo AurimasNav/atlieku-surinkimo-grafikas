@@ -61,6 +61,7 @@ from . import build, http, snapshot
 from . import registry as address_register
 from .dates import WEEKDAY_NAMES
 from .locations import (
+    _EXCEPT,
     _HOUSE,
     _SECTION_ITEM,
     _SETTLEMENT_TYPES,
@@ -1098,8 +1099,49 @@ class Routes(SectionRoutes):
             current, last = [_Stop(s) for s in places], []
             stops += current
             if spec is not None:
-                self.spec(current, spec)
+                spec, namesakes = self.namesakes(current, spec)
+                if namesakes and not spec:
+                    # "Lukšių mstl. (Lukšių g.)": the houses of the village only.
+                    del stops[len(stops) - len(current) :]
+                    current = []
+                else:
+                    self.spec(current, spec)
+                stops += namesakes
         return stops
+
+    def namesakes(self, stops: list[_Stop], spec: str) -> tuple[str, list[_Stop]]:
+        """The bracket of the settlements `stops` without the streets in it named as one of them
+        that it doesn't have, and what those streets stand for: the settlement's namesakes of
+        its eldership without streets, whose houses have no street to write. Šakių r.'s 2027
+        glass file lists "Lukšių mstl.(Beržų g., ..., Lukšių g., ...)": the town has no Lukšių
+        g., Lukšiai k. by it has no streets, and Ekonovus' list of its containers writes that
+        village's house 1A as "Lukšiai, Lukšių 1A". Outside a bracket, section reads a street
+        named after a village as the village already ("Raudonėnų g."). A street left out
+        ("išskyrus") stays the bracket's, as does one whose namesake has streets."""
+        if _EXCEPT.match(spec.strip()):
+            return spec, []
+        kept: list[str] = []
+        found: dict[int, _Stop] = {}
+        for part in _section_parts(spec):
+            match = _SECTION_ITEM.fullmatch(part.strip(" ,;:"))
+            key = fold(match["name"]) if match and match["type"] == "g" else None
+            villages = [
+                village
+                for stop in stops
+                if key == fold(stop.settlement.genitive)
+                and not self.streets(stop.settlement, part, match["name"], "g")
+                for village in self.places[self.municipality.label]
+                if village.district == stop.settlement.district
+                and fold(village.genitive) == key
+                and not village.streets
+            ]
+            if not villages:
+                kept.append(part)
+            for village in villages:
+                found.setdefault(village.code, _Stop(village))
+        if not found:
+            return spec, []
+        return ", ".join(p.strip() for p in kept), list(found.values())
 
     def clauses(self, area: Area) -> tuple[list[tuple[Settlement, Clause]], bool]:
         self.unknown = []
