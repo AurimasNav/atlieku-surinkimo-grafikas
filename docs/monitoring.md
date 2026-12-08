@@ -426,6 +426,7 @@ The job therefore publishes the state of the data with every run:
 | `siuksliaveze_data_areas{source,kind}` | schedules per waste type |
 | `siuksliaveze_data_places{source}` | settlements (`nemencine`, `nemezio`; for `mazeikiai`, `telsiai`, `plunge`, `rietavas`, `klaipedos`, `jurbarkas`, `taurage`, `silale`, `pagegiai`, `siauliai`, `radviliskis`, `alytus`, `pasvalys`, `rokiskis`, `birzai`, `panevezio-r`, `marijampole`, `vilkaviskis`, `kalvarija`, `kazluruda`, `sakiai`, `raseiniai`, `jonava`, `kretinga`, `silute`, `trakai`, `salcininkai`, `kedainiai`, `moletai`, `skuodas`, `ukmerge`, `anyksciai`, `utena`, `ignalina`, `elektrenai`, `sirvintos`, `kupiskis`, `svencionys`, `zarasai` and `kaisiadorys` those with a schedule) or addresses (`kauno`; for `kauno-ekonovus` those that got its glass or packaging) covered |
 | `siuksliaveze_data_last_date_timestamp_seconds{source,kind}` | the last pickup date in the published schedules (not for `kauno`, whose dates are calculated ahead; `kauno-ekonovus` has Ekonovus' dates cut at 180 days ahead, so its last date is always about six months away; `kupiskis` mixed waste is calculated ahead too, to the end of the 13th month, and `svencionys` mixed waste, the end of its rules' rolling window, about 13 months ahead; `zarasai`'s mixed waste dates are calculated ahead too, so its last date is always about 13 months away) |
+| `siuksliaveze_data_next_due_timestamp_seconds{source,kind}` | when the first pickup the published schedules don't have is due: each schedule's last date plus the days between its last pickups (`intervalDays` of its row, which the build takes from all the dates of its file before it drops those older than a month; without it, from its published dates), the earliest of them after the waste type's last date. A schedule whose next pickup falls on or before that date has stopped (a route that ends in autumn, a row a newer file replaced, last year's routes next to next year's file) and doesn't count; with no schedule left to count (one date each and no interval), the last date. `ScheduleDataRunsOut` reads this |
 | `siuksliaveze_data_warnings{source}` | warnings of the last build, e.g. rows not linked to a settlement |
 | `siuksliaveze_data_new_warnings{source}` | warnings of the last build that [`pipeline/known-warnings.json`](../pipeline/known-warnings.json) doesn't list: new typos and renamed places show up here (see [Build warnings](#build-warnings)) |
 | `siuksliaveze_status_checked_timestamp_seconds` | when the daily job last wrote this file |
@@ -801,63 +802,63 @@ groups:
       # [45m] keeps it firing through two failed fetches in a row.
       - alert: ScheduleDataRunsOut
         expr: |-
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source=~"mazeikiai|telsiai|plunge"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source=~"mazeikiai|telsiai|plunge"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source=~"klaipedos|jurbarkas|siauliai|rietavas",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source=~"klaipedos|jurbarkas|siauliai|rietavas",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="alytus",kind="household"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="alytus",kind="household"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="radviliskis",kind=~"household|packaging"}[45m]) - time() < 2 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="radviliskis",kind=~"household|packaging"}[45m]) - time() < 2 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="silale"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="silale"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="taurage",kind=~"household|packaging|food"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="taurage",kind=~"household|packaging|food"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="pagegiai",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="pagegiai",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source=~"pasvalys|rokiskis|birzai|panevezio-r",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source=~"pasvalys|rokiskis|birzai|panevezio-r",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source=~"marijampole|vilkaviskis|kalvarija|kazluruda|sakiai",kind=~"household|packaging|food"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source=~"marijampole|vilkaviskis|kalvarija|kazluruda|sakiai",kind=~"household|packaging|food"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="raseiniai",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="raseiniai",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="jonava",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="jonava",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kretinga",kind=~"household|packaging|food"}[45m]) - time() < 2 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kretinga",kind=~"household|packaging|food"}[45m]) - time() < 2 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source=~"silute|trakai|salcininkai"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source=~"silute|trakai|salcininkai"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kedainiai",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kedainiai",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="moletai",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="moletai",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="skuodas",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="skuodas",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="ukmerge",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="ukmerge",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="anyksciai",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="anyksciai",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="utena",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="utena",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="ignalina",kind=~"household|packaging"}[45m]) - time() < 2 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="ignalina",kind=~"household|packaging"}[45m]) - time() < 2 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="elektrenai",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="elektrenai",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind="household"}[45m]) - time() < 2 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind="household"}[45m]) - time() < 2 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind=~"packaging|glass"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind=~"packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="packaging"}[45m]) - time() < 2 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="packaging"}[45m]) - time() < 2 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="svencionys",kind="packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="svencionys",kind="packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind=~"packaging|glass"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind=~"packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind=~"household|food"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind=~"household|food"}[45m]) - time() < 7 * 86400
         for: 1h
         labels: { severity: warning }
         annotations:
-          summary: "{{ $labels.source }}: the {{ $labels.kind }} schedule ends within a week"
+          summary: "{{ $labels.source }}: the next {{ $labels.kind }} pickup, due within a week, isn't published"
       # A source the site should have is missing from metrics.txt while the file itself is
       # fetched: ScheduleDataStale can't fire for a series that no longer exists. Its build
       # failed and there was nothing to keep, or the file was cut short.

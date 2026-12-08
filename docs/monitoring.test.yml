@@ -417,237 +417,237 @@ tests:
             exp_annotations:
               summary: "metrics.txt can't be fetched from GitHub Pages"
 
-  - name: yearly schedules end within a week
+  - name: the next pickup after yearly schedules is due within a week
     interval: 15m
     input_series:
-      # Ends in 6 days: alerts.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="mazeikiai",kind="household"}'
+      # The first pickup the published schedules don't have is due in 6 days: alerts.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="mazeikiai",kind="household"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="klaipedos",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="klaipedos",kind="household"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="jurbarkas",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="jurbarkas",kind="packaging"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="siauliai",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="siauliai",kind="household"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="telsiai",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="telsiai",kind="glass"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="plunge",kind="food"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="plunge",kind="food"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="rietavas",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="rietavas",kind="household"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="alytus",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="alytus",kind="household"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="pasvalys",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="pasvalys",kind="household"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="panevezio-r",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="panevezio-r",kind="glass"}'
         values: "518400x20"
       # Panevėžio r.'s mixed waste, from its Word document.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="panevezio-r",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="panevezio-r",kind="household"}'
         values: "518400x20"
-      # Radviliškio r.'s quarterly mixed waste: ends tomorrow.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="radviliskis",kind="household"}'
+      # Radviliškio r.'s quarterly mixed waste: next pickup due tomorrow.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="radviliskis",kind="household"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="taurage",kind="food"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="taurage",kind="food"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="silale",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="silale",kind="glass"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="pagegiai",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="pagegiai",kind="glass"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="marijampole",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="marijampole",kind="household"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="sakiai",kind="food"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="sakiai",kind="food"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="raseiniai",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="raseiniai",kind="glass"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="jonava",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="jonava",kind="packaging"}'
         values: "518400x20"
-      # Kretingos r.'s half-yearly mixed waste: ends tomorrow.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kretinga",kind="household"}'
+      # Kretingos r.'s half-yearly mixed waste: next pickup due tomorrow.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kretinga",kind="household"}'
         values: "86400x20"
       # Ecoservice's Šilutės r., Trakų r. and Šalčininkų r.: every kind.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="silute",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="silute",kind="household"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="salcininkai",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="salcininkai",kind="glass"}'
         values: "518400x20"
       # Kėdainių r. in January, before next year's files: the last date has passed.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kedainiai",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kedainiai",kind="household"}'
         values: "-864000x20"
       # Molėtų r.'s mixed waste.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="moletai",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="moletai",kind="household"}'
         values: "518400x20"
       # Skuodo r.'s yearly mixed waste.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="skuodas",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="skuodas",kind="household"}'
         values: "518400x20"
-      # Ukmergės r.'s packaging of January-May or June-December: ends in 6 days, and the
+      # Ukmergės r.'s packaging of January-May or June-December: next pickup due in 6 days, and the
       # next period's files reach the site only once the daily refresh of its copy takes them.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="ukmerge",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="ukmerge",kind="packaging"}'
         values: "518400x20"
       # Anykščių r.: mixed waste, packaging and glass.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="anyksciai",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="anyksciai",kind="glass"}'
         values: "518400x20"
       # Utenos r.'s yearly packaging.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="utena",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="utena",kind="packaging"}'
         values: "518400x20"
-      # Ignalinos r.'s half-yearly mixed waste (November to April): ends tomorrow.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="ignalina",kind="household"}'
+      # Ignalinos r.'s half-yearly mixed waste (November to April): next pickup due tomorrow.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="ignalina",kind="household"}'
         values: "86400x20"
-      # Elektrėnų sav.'s yearly mixed waste: ends in 6 days.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="elektrenai",kind="household"}'
+      # Elektrėnų sav.'s yearly mixed waste: next pickup due in 6 days.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="elektrenai",kind="household"}'
         values: "518400x20"
-      # Širvintų r.: its mixed waste of a period ends tomorrow; its yearly glass in 6 days.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind="household"}'
+      # Širvintų r.: its mixed waste's next pickup is due tomorrow, its glass's in 6 days.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind="household"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind="glass"}'
         values: "518400x20"
-      # Kupiškio r.'s half-yearly packaging: ends tomorrow.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="packaging"}'
+      # Kupiškio r.'s half-yearly packaging: next pickup due tomorrow.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="packaging"}'
         values: "86400x20"
-      # Švenčionių r.'s yearly packaging (dates and the year's rules): ends in 6 days.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="svencionys",kind="packaging"}'
+      # Švenčionių r.'s yearly packaging (dates and the year's rules): next pickup due in 6 days.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="svencionys",kind="packaging"}'
         values: "518400x20"
       # Zarasų r.'s yearly packaging.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind="packaging"}'
         values: "518400x20"
-      # Zarasų r.'s yearly food waste (Zarasai and Dusetos): ends in 6 days, not watched (a late
+      # Zarasų r.'s yearly food waste (Zarasai and Dusetos): next pickup due in 6 days, not watched (a late
       # scan is nobody's to fix; an untranscribed one fails the build): no alert.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind="food"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind="food"}'
         values: "518400x20"
-      # Ends in 30 days: no alert.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="mazeikiai",kind="glass"}'
+      # Due in 30 days: no alert.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="mazeikiai",kind="glass"}'
         values: "2592000x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="klaipedos",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="klaipedos",kind="packaging"}'
         values: "2592000x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="jurbarkas",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="jurbarkas",kind="household"}'
         values: "2592000x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="siauliai",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="siauliai",kind="packaging"}'
         values: "2592000x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="rokiskis",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="rokiskis",kind="packaging"}'
         values: "2592000x20"
       # Klaipėdos r. and Jurbarko r. glass and green waste, and the quarterly Vilniaus r. files,
-      # routinely get this close to their last date: no alert.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="klaipedos",kind="glass"}'
+      # aren't watched, even this close: no alert.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="klaipedos",kind="glass"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="klaipedos",kind="green"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="klaipedos",kind="green"}'
         values: "172800x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="jurbarkas",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="jurbarkas",kind="glass"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="jurbarkas",kind="green"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="jurbarkas",kind="green"}'
         values: "172800x20"
       # Šiaulių RATC: glass (quarterly), green and food waste neither.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="siauliai",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="siauliai",kind="glass"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="siauliai",kind="green"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="siauliai",kind="green"}'
         values: "172800x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="siauliai",kind="food"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="siauliai",kind="food"}'
         values: "172800x20"
       # Rietavo sav. glass too.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="rietavas",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="rietavas",kind="glass"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="nemencine",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="nemencine",kind="household"}'
         values: "259200x20"
       # Alytaus RATC's food waste, packaging and glass: not watched.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="alytus",kind="food"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="alytus",kind="food"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="alytus",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="alytus",kind="packaging"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="alytus",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="alytus",kind="glass"}'
         values: "86400x20"
       # Radviliškio r.: its files are posted in the last days before their periods, so its
-      # packaging 3 days before its end raises nothing, nor do its glass and green waste.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="radviliskis",kind="packaging"}'
+      # packaging due in 3 days raises nothing, nor do its glass and green waste.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="radviliskis",kind="packaging"}'
         values: "259200x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="radviliskis",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="radviliskis",kind="glass"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="radviliskis",kind="green"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="radviliskis",kind="green"}'
         values: "86400x20"
       # Tauragės r. glass (quarterly) and Pagėgių sav. green waste: not watched.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="taurage",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="taurage",kind="glass"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="pagegiai",kind="green"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="pagegiai",kind="green"}'
         values: "172800x20"
       # Panevėžio RATC's food waste, last collected on 10-23 December: not watched.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="pasvalys",kind="food"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="pasvalys",kind="food"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="birzai",kind="food"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="birzai",kind="food"}'
         values: "86400x20"
       # Glass of Marijampolė county's municipalities (every four weeks): not watched.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kazluruda",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kazluruda",kind="glass"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="vilkaviskis",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="vilkaviskis",kind="packaging"}'
         values: "2592000x20"
       # Raseinių r. green waste (to November) and Jonavos r. glass (four times a year): not
       # watched.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="raseiniai",kind="green"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="raseiniai",kind="green"}'
         values: "172800x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="jonava",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="jonava",kind="glass"}'
         values: "86400x20"
       # Kretingos r.: its files are posted a week or two before their periods, so its food waste
-      # 3 days before its end raises nothing, nor do its glass and green waste.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kretinga",kind="food"}'
+      # due in 3 days raises nothing, nor do its glass and green waste.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kretinga",kind="food"}'
         values: "259200x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kretinga",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kretinga",kind="glass"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kretinga",kind="green"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kretinga",kind="green"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="trakai",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="trakai",kind="packaging"}'
         values: "2592000x20"
       # Kėdainių r. glass (four times a year, last in October): not watched.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kedainiai",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kedainiai",kind="glass"}'
         values: "86400x20"
       # Molėtų r. glass (four times a year) and the town's green waste (last in mid-December):
       # not watched.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="moletai",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="moletai",kind="glass"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="moletai",kind="green"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="moletai",kind="green"}'
         values: "172800x20"
       # Skuodo r. glass (five times a year, last in early December): not watched.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="skuodas",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="skuodas",kind="glass"}'
         values: "86400x20"
-      # Ukmergės r.: its mixed waste 10 days before its end raises nothing, nor does its glass
+      # Ukmergės r.: its mixed waste due in 10 days raises nothing, nor does its glass
       # (once or twice a period, weeks before its end).
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="ukmerge",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="ukmerge",kind="household"}'
         values: "864000x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="ukmerge",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="ukmerge",kind="glass"}'
         values: "86400x20"
       # Anykščiai's green waste, last collected on 21-22 December: not watched.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="anyksciai",kind="green"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="anyksciai",kind="green"}'
         values: "86400x20"
       # Utenos r. glass (four times a year) and the town's green waste (last in mid-December):
       # not watched.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="utena",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="utena",kind="glass"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="utena",kind="green"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="utena",kind="green"}'
         values: "172800x20"
       # Ignalinos r.: its files are made in the last days before their periods, so its
-      # packaging 3 days before its end raises nothing, nor do its food waste (last in mid-April
+      # packaging due in 3 days raises nothing, nor do its food waste (last in mid-April
       # and mid-October) and glass (twice a year).
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="ignalina",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="ignalina",kind="packaging"}'
         values: "259200x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="ignalina",kind="food"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="ignalina",kind="food"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="ignalina",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="ignalina",kind="glass"}'
         values: "86400x20"
       # Elektrėnų sav. glass (four times a year): not watched.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="elektrenai",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="elektrenai",kind="glass"}'
         values: "86400x20"
       # Kupiškio r.: its mixed waste is calculated a year ahead from the page's rules (a page
       # that can't be read fails the build instead), its glass is collected twice a half year
       # and its food waste last on 22-23 December: none of them watched.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="household"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="glass"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="food"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="food"}'
         values: "86400x20"
       # Švenčionių r.: glass (four times a year, every other month in Pabradė) and mixed waste
       # (rules whose dates run ~13 months ahead, moved on by every build) are not watched.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="svencionys",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="svencionys",kind="glass"}'
         values: "86400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="svencionys",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="svencionys",kind="household"}'
         values: "86400x20"
       # Zarasų r.'s mixed waste: rules, whose dates the build calculates ahead; a changed scan
       # shows as ScheduleDataStale instead. Not watched, even this close.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind="household"}'
         values: "86400x20"
     alert_rule_test:
       - eval_time: 40m
@@ -661,245 +661,245 @@ tests:
               kind: household
               severity: warning
             exp_annotations:
-              summary: "mazeikiai: the household schedule ends within a week"
+              summary: "mazeikiai: the next household pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: klaipedos
               kind: household
               severity: warning
             exp_annotations:
-              summary: "klaipedos: the household schedule ends within a week"
+              summary: "klaipedos: the next household pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: jurbarkas
               kind: packaging
               severity: warning
             exp_annotations:
-              summary: "jurbarkas: the packaging schedule ends within a week"
+              summary: "jurbarkas: the next packaging pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: siauliai
               kind: household
               severity: warning
             exp_annotations:
-              summary: "siauliai: the household schedule ends within a week"
+              summary: "siauliai: the next household pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: telsiai
               kind: glass
               severity: warning
             exp_annotations:
-              summary: "telsiai: the glass schedule ends within a week"
+              summary: "telsiai: the next glass pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: plunge
               kind: food
               severity: warning
             exp_annotations:
-              summary: "plunge: the food schedule ends within a week"
+              summary: "plunge: the next food pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: rietavas
               kind: household
               severity: warning
             exp_annotations:
-              summary: "rietavas: the household schedule ends within a week"
+              summary: "rietavas: the next household pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: alytus
               kind: household
               severity: warning
             exp_annotations:
-              summary: "alytus: the household schedule ends within a week"
+              summary: "alytus: the next household pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: radviliskis
               kind: household
               severity: warning
             exp_annotations:
-              summary: "radviliskis: the household schedule ends within a week"
+              summary: "radviliskis: the next household pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: taurage
               kind: food
               severity: warning
             exp_annotations:
-              summary: "taurage: the food schedule ends within a week"
+              summary: "taurage: the next food pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: silale
               kind: glass
               severity: warning
             exp_annotations:
-              summary: "silale: the glass schedule ends within a week"
+              summary: "silale: the next glass pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: pagegiai
               kind: glass
               severity: warning
             exp_annotations:
-              summary: "pagegiai: the glass schedule ends within a week"
+              summary: "pagegiai: the next glass pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: pasvalys
               kind: household
               severity: warning
             exp_annotations:
-              summary: "pasvalys: the household schedule ends within a week"
+              summary: "pasvalys: the next household pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: panevezio-r
               kind: glass
               severity: warning
             exp_annotations:
-              summary: "panevezio-r: the glass schedule ends within a week"
+              summary: "panevezio-r: the next glass pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: panevezio-r
               kind: household
               severity: warning
             exp_annotations:
-              summary: "panevezio-r: the household schedule ends within a week"
+              summary: "panevezio-r: the next household pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: marijampole
               kind: household
               severity: warning
             exp_annotations:
-              summary: "marijampole: the household schedule ends within a week"
+              summary: "marijampole: the next household pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: sakiai
               kind: food
               severity: warning
             exp_annotations:
-              summary: "sakiai: the food schedule ends within a week"
+              summary: "sakiai: the next food pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: raseiniai
               kind: glass
               severity: warning
             exp_annotations:
-              summary: "raseiniai: the glass schedule ends within a week"
+              summary: "raseiniai: the next glass pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: jonava
               kind: packaging
               severity: warning
             exp_annotations:
-              summary: "jonava: the packaging schedule ends within a week"
+              summary: "jonava: the next packaging pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: kretinga
               kind: household
               severity: warning
             exp_annotations:
-              summary: "kretinga: the household schedule ends within a week"
+              summary: "kretinga: the next household pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: silute
               kind: household
               severity: warning
             exp_annotations:
-              summary: "silute: the household schedule ends within a week"
+              summary: "silute: the next household pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: salcininkai
               kind: glass
               severity: warning
             exp_annotations:
-              summary: "salcininkai: the glass schedule ends within a week"
+              summary: "salcininkai: the next glass pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: kedainiai
               kind: household
               severity: warning
             exp_annotations:
-              summary: "kedainiai: the household schedule ends within a week"
+              summary: "kedainiai: the next household pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: moletai
               kind: household
               severity: warning
             exp_annotations:
-              summary: "moletai: the household schedule ends within a week"
+              summary: "moletai: the next household pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: skuodas
               kind: household
               severity: warning
             exp_annotations:
-              summary: "skuodas: the household schedule ends within a week"
+              summary: "skuodas: the next household pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: ukmerge
               kind: packaging
               severity: warning
             exp_annotations:
-              summary: "ukmerge: the packaging schedule ends within a week"
+              summary: "ukmerge: the next packaging pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: anyksciai
               kind: glass
               severity: warning
             exp_annotations:
-              summary: "anyksciai: the glass schedule ends within a week"
+              summary: "anyksciai: the next glass pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: utena
               kind: packaging
               severity: warning
             exp_annotations:
-              summary: "utena: the packaging schedule ends within a week"
+              summary: "utena: the next packaging pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: ignalina
               kind: household
               severity: warning
             exp_annotations:
-              summary: "ignalina: the household schedule ends within a week"
+              summary: "ignalina: the next household pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: elektrenai
               kind: household
               severity: warning
             exp_annotations:
-              summary: "elektrenai: the household schedule ends within a week"
+              summary: "elektrenai: the next household pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: sirvintos
               kind: household
               severity: warning
             exp_annotations:
-              summary: "sirvintos: the household schedule ends within a week"
+              summary: "sirvintos: the next household pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: sirvintos
               kind: glass
               severity: warning
             exp_annotations:
-              summary: "sirvintos: the glass schedule ends within a week"
+              summary: "sirvintos: the next glass pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: svencionys
               kind: packaging
               severity: warning
             exp_annotations:
-              summary: "svencionys: the packaging schedule ends within a week"
+              summary: "svencionys: the next packaging pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: kupiskis
               kind: packaging
               severity: warning
             exp_annotations:
-              summary: "kupiskis: the packaging schedule ends within a week"
+              summary: "kupiskis: the next packaging pickup, due within a week, isn't published"
           - exp_labels:
               job: siuksliaveze-data
               source: zarasai
               kind: packaging
               severity: warning
             exp_annotations:
-              summary: "zarasai: the packaging schedule ends within a week"
+              summary: "zarasai: the next packaging pickup, due within a week, isn't published"
 
   - name: Zarasų r. with a changed scan keeps yesterday's data
     interval: 15m
@@ -911,9 +911,9 @@ tests:
       # The job publishes at 0h00 and 24h00.
       - series: 'siuksliaveze_status_checked_timestamp_seconds{job="siuksliaveze-data"}'
         values: "0x95 86400x44"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind="household"}'
         values: "34000000x140"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind="packaging"}'
         values: "2592000x140"
     alert_rule_test:
       - eval_time: 30h10m
@@ -931,19 +931,19 @@ tests:
               summary: "Schedule data of zarasai is 1d 7h 10m 0s old"
               description: *stale
 
-  - name: Kaišiadorių r. food waste a week before its end
+  - name: Kaišiadorių r. food waste due within a week
     interval: 15m
     input_series:
       # Food waste comes from the operator's PDF, a few months at a time, and is collected all
-      # year: 6 days before its last date it is watched, as mixed waste is. Green waste, glass and
+      # year: due in 6 days, it is watched, as mixed waste is. Green waste, glass and
       # packaging have a normal gap over winter and are not watched.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind="food"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind="food"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind="green"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind="green"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind="glass"}'
         values: "518400x20"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind="household"}'
         values: "2592000x20"
     alert_rule_test:
       - eval_time: 40m
@@ -957,29 +957,48 @@ tests:
               kind: food
               severity: warning
             exp_annotations:
-              summary: "kaisiadorys: the food schedule ends within a week"
+              summary: "kaisiadorys: the next food pickup, due within a week, isn't published"
 
-  - name: Kupiškio r. packaging 3 days before its end
+  - name: Kupiškio r. packaging due in 3 days
     interval: 15m
     input_series:
-      # A file a half year, posted around its start: 2 days' notice, so 3 days before the end
+      # A file a half year, posted around its start: 2 days' notice, so a pickup due in 3 days
       # raises nothing.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="packaging"}'
         values: "259200x20"
     alert_rule_test:
       - eval_time: 2h10m
         alertname: ScheduleDataRunsOut
 
-  - name: Širvintų r. mixed waste 3 days before its end
+  - name: Širvintų r. mixed waste due in 3 days
     interval: 15m
     input_series:
       # Its files come for periods of their own, posted around their starts: 2 days' notice,
-      # so 3 days before the end raises nothing.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind="household"}'
+      # so a pickup due in 3 days raises nothing.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind="household"}'
         values: "259200x20"
-      # Its packaging 30 days before its end neither.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind="packaging"}'
+      # Its packaging due in 30 days neither.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind="packaging"}'
         values: "2592000x20"
+    alert_rule_test:
+      - eval_time: 2h10m
+        alertname: ScheduleDataRunsOut
+
+  - name: the last pickup in days, the first one the data doesn't have weeks away
+    interval: 15m
+    input_series:
+      # Molėtų r. on 8 December 2026: mixed waste once a month in winter, its last pickup in the
+      # data 6 days away, the first one the data doesn't have 28 days away; Šilalės r.
+      # packaging 7 and 27 days. The old rule on the last date fired for both; this one fires a
+      # week before the first missed pickup, so nothing yet.
+      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="moletai",kind="household"}'
+        values: "518400x20"
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="moletai",kind="household"}'
+        values: "2419200x20"
+      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="silale",kind="packaging"}'
+        values: "604800x20"
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="silale",kind="packaging"}'
+        values: "2332800x20"
     alert_rule_test:
       - eval_time: 2h10m
         alertname: ScheduleDataRunsOut
@@ -1134,7 +1153,7 @@ tests:
         values: "100x96 80 _ _ 80x6"
       # mazeikiai: mixed waste ends 5 days after the start, so ScheduleDataRunsOut is pending
       # from 0h00 and fires at 1h00; the fetches at 24h30 and 24h45 fail here too.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="mazeikiai",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="mazeikiai",kind="household"}'
         values: "432000x97 _ _ 432000x6"
       - series: 'up{job="siuksliaveze-data"}'
         values: "1x97 0 0 1x6"
@@ -1158,7 +1177,7 @@ tests:
               kind: household
               severity: warning
             exp_annotations:
-              summary: "mazeikiai: the household schedule ends within a week"
+              summary: "mazeikiai: the next household pickup, due within a week, isn't published"
     promql_expr_test:
       # Neither went back to pending or away while the two fetches failed.
       - expr: group by (alertname, alertstate) (last_over_time(ALERTS{alertname="ScheduleDataRunsOut",alertstate="pending"}[24h]))
@@ -1318,58 +1337,58 @@ tests:
         values: "3x191"
       - series: 'siuksliaveze_data_new_warnings{job="siuksliaveze-data",source="nemencine"}'
         values: "0x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="mazeikiai",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="mazeikiai",kind="household"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="klaipedos",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="klaipedos",kind="household"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="jurbarkas",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="jurbarkas",kind="household"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="siauliai",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="siauliai",kind="household"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="plunge",kind="food"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="plunge",kind="food"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="alytus",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="alytus",kind="household"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="radviliskis",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="radviliskis",kind="household"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="silale",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="silale",kind="household"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="rokiskis",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="rokiskis",kind="glass"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kalvarija",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kalvarija",kind="packaging"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="raseiniai",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="raseiniai",kind="household"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="jonava",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="jonava",kind="household"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kretinga",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kretinga",kind="household"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="trakai",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="trakai",kind="household"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="moletai",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="moletai",kind="packaging"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="skuodas",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="skuodas",kind="household"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="ukmerge",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="ukmerge",kind="household"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="anyksciai",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="anyksciai",kind="household"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="utena",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="utena",kind="household"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="ignalina",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="ignalina",kind="household"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="elektrenai",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="elektrenai",kind="packaging"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind="household"}'
         values: "25920000x191"
       # Kupiškio r.'s mixed waste, calculated 13 months ahead.
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="household"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="household"}'
         values: "34128000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="packaging"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="svencionys",kind="packaging"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="svencionys",kind="packaging"}'
         values: "25920000x191"
-      - series: 'siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind="glass"}'
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind="glass"}'
         values: "25920000x191"
       - series: 'up{job="siuksliaveze-data"}'
         values: "1x191"
