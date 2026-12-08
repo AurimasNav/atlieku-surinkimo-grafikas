@@ -1263,7 +1263,10 @@ _SECTION_ITEM = re.compile(
     r"(?:\s*(?P<houses>\d+\s*[A-Za-z]?(?:\s*[,;]\s*\d+\s*[A-Za-z]?)*))?",
     re.U,
 )
-_HOUSE = re.compile(r"\d+\s*[A-Za-z]?")
+# More houses of the street before it, in a list: "15", "2B", and a house with its flat after a
+# hyphen ("47-6": house 47, flat 6, as a flat's address is written; "34A-1"). Šakių r.'s 2027
+# glass file lists "Vytauto g.1, 2-3, 3, ...". A range of houses ("11-17") is some houses too.
+_HOUSE = re.compile(r"\d+\s*[A-Za-z]?(?:\s*-\s*\d+\s*[A-Za-z]?)?")
 # The spellings of the publisher, as the register writes them: "Kalnėnų kaimas", "Jurbarko
 # miestas", "Skirsnemunės mst.", "Pilies I k,", "Jokūbaičių k. I (...)".
 _SPELLINGS = (

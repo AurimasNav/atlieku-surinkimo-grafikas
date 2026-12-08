@@ -3,6 +3,7 @@ their routes, and the one folder for the five."""
 
 import dataclasses
 import json
+import re
 from collections import defaultdict
 from datetime import date
 from urllib.parse import unquote
@@ -12,7 +13,7 @@ from test_parsers import FIXTURES, fixture
 
 from schedule_pipeline import build, maatc, status
 from schedule_pipeline.build import build_dataset, merge_parts
-from schedule_pipeline.locations import Index
+from schedule_pipeline.locations import Index, street_key
 from schedule_pipeline.model import Area, ParseResult, SourceFile
 from schedule_pipeline.registry import Registry
 
@@ -533,6 +534,69 @@ def test_sakiai_2027_some_houses_of_a_villages_street():
         row(data, r)["name"] for r in street_rows(data, "Aržuolupiai", "household", "Striūpų g.")
     ]
     assert sorted(name[:12] for name in rows) == ["Šakių m.: Be", "Šakių sen.: "]
+
+
+@pytest.fixture(scope="module")
+def sakiai_glass_2027():
+    """Šakių r.'s 2027 glass file, its places as on 5 January."""
+    file, _ = parsed_2027("sakiai-glass-2027.pdf", maatc.SAKIAI, "glass")
+    return on_5_january(file, "sakiai-glass-2027.pdf", maatc.SAKIAI)
+
+
+def test_sakiai_2027_glass_houses_with_their_flats(sakiai_glass_2027):
+    # "Kudirkos Naumiesčio m.(..., Vytauto g.1, 2-3, 3, ..., 47-6, 47C, ...)", "Kudirkos
+    # Naumiesčio m.Bažnyčios g.2, ..., Dariaus ir Girėno g.2, 3-1, 6, ...", "Šakių m. (...,
+    # Vasario 16-osios g.2, ..., 37, 37-2, 41, 45, ...)": a house with its flat is one more
+    # house of the street, as "3" is, not a street the town doesn't have.
+    data, warnings = sakiai_glass_2027
+    assert not [w for w in warnings if re.search(r": \d+[A-Z]?-\d+$", w)]
+    whole = "Kudirkos Naumiesčio sen.: Kudirkos Naumiesčio m.(Baltkalnio g."
+    for street, houses in (
+        ("Vytauto g.", "Kudirkos Naumiesčio sen.: Kudirkos Naumiesčio m.(J. Bagdono g."),
+        ("Dariaus ir Girėno g.", "Kudirkos Naumiesčio sen.: Kudirkos Naumiesčio m.Bažnyčios g."),
+    ):
+        names = [
+            row(data, r)["name"] for r in street_rows(data, "Kudirkos Naumiestis", "glass", street)
+        ]
+        assert sorted(next(p for p in (whole, houses) if n.startswith(p)) for n in names) == sorted(
+            [whole, houses]
+        )
+
+
+def read_places(text, changed=None):
+    """What maatc.Routes reads of one Šakių r. glass route: (settlement, type, its streets or
+    None for all, some houses only) per place, and the parts it doesn't know. `changed`
+    edits the register first."""
+    found_in = registry("sakiai")
+    if changed:
+        changed({(s.genitive, s.abbr): s for s in found_in.settlements})
+    reader = maatc.Routes(Index(found_in), maatc.SAKIAI.provider, defaultdict(dict))
+    area = Area(kind="glass", name=text, district="Šakių r.", provider="sakiai")
+    reader.prepare([area])
+    clauses, _ = reader.clauses(area)
+    labels = {street_key(t): t.label for s, _ in clauses for t in s.streets}
+    places = sorted(
+        (
+            s.name,
+            s.abbr,
+            None if c.streets is None else sorted(labels[key] for key in c.streets),
+            c.extra,
+        )
+        for s, c in clauses
+    )
+    return places, reader.unknown
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # In the town's bracket (SectionRoutes.spec) and after the town (aratc.Routes.section).
+        "Kudirkos Naumiesčio sen.: Kudirkos Naumiesčio m.(Vytauto g.1, 2-3, 3, 47-6, 47C)",
+        "Kudirkos Naumiesčio sen.: Kudirkos Naumiesčio m.Vytauto g.1, 2-3, 3, 47 - 6, 47C",
+    ],
+)
+def test_a_house_with_its_flat_is_a_house_of_the_street(text):
+    assert read_places(text) == ([("Kudirkos Naumiestis", "m.", ["Vytauto g."], True)], [])
 
 
 def test_months_out_of_order_fail():
