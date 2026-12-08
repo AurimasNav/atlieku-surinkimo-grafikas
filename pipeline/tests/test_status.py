@@ -206,7 +206,7 @@ def test_a_schedule_whose_next_pickup_is_in_the_data_has_stopped():
 
 def test_without_an_interval_a_schedule_counts_its_published_dates_or_nothing():
     # Data built before the builds published intervalDays, or a schedule with one date in its
-    # file: the published dates give the interval (the shortest of the last three), and a
+    # file: the published dates give the interval (the shorter of the last two), and a
     # schedule with one date and no interval doesn't count.
     areas = [
         _area("packaging", ["2026-11-10", "2026-12-01", "2026-12-22", "2027-01-11"]),
@@ -219,16 +219,19 @@ def test_without_an_interval_a_schedule_counts_its_published_dates_or_nothing():
     }
 
 
-def test_interval_days_is_the_shortest_of_the_last_three():
+def test_interval_days_is_the_shorter_of_the_last_two():
     assert interval_days([date(2026, 12, 1)]) is None
     assert interval_days([date(2026, 12, 1), date(2026, 12, 1)]) is None
     assert interval_days([date(2026, 12, 1), date(2026, 12, 29)]) == 28
-    # Weekly in summer, every two weeks since: the summer's weeks are older than the last three.
+    # Molėtų r.'s main settlements: twice a month from April to September, monthly since. The
+    # September interval (18 days) is older than the last two.
+    dubingiai = [date(2026, 9, 1), date(2026, 9, 18), date(2026, 10, 6)]
+    assert interval_days([*dubingiai, date(2026, 11, 3), date(2026, 12, 1)]) == 28
+    # Weekly in summer, every two weeks since.
     weekly = [date(2026, 9, d) for d in (2, 9, 16, 23, 30)]
-    fortnightly = [date(2026, 10, 14), date(2026, 10, 28), date(2026, 11, 11)]
-    assert interval_days(weekly + fortnightly) == 14
-    # A pickup moved a day earlier for a holiday: the shorter interval counts.
-    assert interval_days([date(2026, 12, 3), date(2026, 12, 17), date(2026, 12, 30)]) == 13
+    assert interval_days([*weekly, date(2026, 10, 14), date(2026, 10, 28)]) == 14
+    # A pickup moved a day later for a holiday: the shorter interval counts.
+    assert interval_days([date(2026, 12, 3), date(2026, 12, 18), date(2026, 12, 31)]) == 13
 
 
 def test_drop_old_dates_keeps_the_interval_of_all_dates():

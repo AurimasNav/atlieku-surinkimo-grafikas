@@ -22,10 +22,11 @@ def clean_text(value: object) -> str:
 
 
 def interval_days(dates: Iterable[date]) -> int | None:
-    """The days between a schedule's last pickups: the shortest of its last three intervals, so
-    a pickup moved for a holiday, or a route that is collected weekly in summer, doesn't make
-    the next one look later than it is. None: fewer than two dates."""
-    last = sorted(set(dates))[-4:]
+    """The days between a schedule's last pickups: the shorter of its last two intervals. One
+    pickup moved for a holiday doesn't make the next one look later than it is, and a route that
+    goes from twice a month in summer to monthly in winter counts the winter's interval once it
+    has two of them (the third last would still be summer's). None: fewer than two dates."""
+    last = sorted(set(dates))[-3:]
     gaps = [(b - a).days for a, b in zip(last, last[1:], strict=False)]
     return min(gaps) if gaps else None
 
