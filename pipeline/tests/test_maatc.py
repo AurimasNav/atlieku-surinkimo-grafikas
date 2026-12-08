@@ -634,8 +634,21 @@ def _village_elsewhere(places):
             [("Lukšiai", "k.", None, False), ("Lukšiai", "mstl.", ["Beržų g."], False)],
             [],
         ),
-        # Only the village's houses: none of the town's.
+        # Only the village's houses: none of the town's, but the streets after the bracket.
         ("Lukšių sen.: Lukšių mstl.(Lukšių g.)", None, [("Lukšiai", "k.", None, False)], []),
+        (
+            "Lukšių sen.: Lukšių mstl.(Lukšių g.), Parko g.",
+            None,
+            [("Lukšiai", "k.", None, False), ("Lukšiai", "mstl.", ["Parko g."], False)],
+            [],
+        ),
+        # The house numbers after it are the village's, not the street's before it.
+        (
+            "Lukšių sen.: Lukšių mstl.(Beržų g., Lukšių g. 1, 3, Parko g.)",
+            None,
+            [("Lukšiai", "k.", None, False), ("Lukšiai", "mstl.", ["Beržų g.", "Parko g."], False)],
+            [],
+        ),
         # The town's own street of that name.
         (
             "Lukšių sen.: Lukšių mstl.(Lukšių g.)",
@@ -668,6 +681,13 @@ def _village_elsewhere(places):
             None,
             [("Lukšiai", "mstl.", ["Beržų g."], False)],
             ["Lukšių mstl.: Kuprių g."],
+        ),
+        # A village's street named as the village itself: not the village again.
+        (
+            "Lukšių sen.: Kuprių k.(Kuprių g.)",
+            None,
+            [("Kupriai", "k.", None, False)],
+            ["Kuprių k.: Kuprių g."],
         ),
         (
             "Lukšių sen.: Lukšių mstl.(Lukšių tak.)",

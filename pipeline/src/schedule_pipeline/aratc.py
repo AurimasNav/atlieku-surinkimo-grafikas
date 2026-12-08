@@ -1101,28 +1101,34 @@ class Routes(SectionRoutes):
             if spec is not None:
                 spec, namesakes = self.namesakes(current, spec)
                 if namesakes and not spec:
-                    # "Lukšių mstl. (Lukšių g.)": the houses of the village only.
+                    # "Lukšių mstl. (Lukšių g.)": the houses of the village only. The town stays
+                    # `current`, for streets of it written after the bracket.
                     del stops[len(stops) - len(current) :]
-                    current = []
                 else:
                     self.spec(current, spec)
                 stops += namesakes
         return stops
 
     def namesakes(self, stops: list[_Stop], spec: str) -> tuple[str, list[_Stop]]:
-        """The bracket of the settlements `stops` without the streets in it named as one of them
-        that it doesn't have, and what those streets stand for: the settlement's namesakes of
-        its eldership without streets, whose houses have no street to write. Šakių r.'s 2027
-        glass file lists "Lukšių mstl.(Beržų g., ..., Lukšių g., ...)": the town has no Lukšių
-        g., Lukšiai k. by it has no streets, and Ekonovus' list of its containers writes that
-        village's house 1A as "Lukšiai, Lukšių 1A". Outside a bracket, section reads a street
-        named after a village as the village already ("Raudonėnų g."). A street left out
-        ("išskyrus") stays the bracket's, as does one whose namesake has streets."""
+        """The bracket of the settlements `stops` without the streets in it that are named as
+        one of them and that it doesn't have, and the namesakes those streets name: the
+        settlements of that name in the same eldership that have no streets. Šakių r.'s 2027
+        glass file lists "Lukšių mstl.(Beržų g., ..., Lukšių g., ...)". The register has no
+        Lukšių g. in the town (nor anywhere in the municipality), so the part isn't one of the
+        town's streets; named as the town, it names Lukšiai k., the village by it, whose houses
+        (1 to 5) have no street, and which Ekonovus' container list writes "Lukšiai, Lukšių 1A".
+        Outside a bracket, section already reads a street named after a village as the village
+        ("Raudonėnų g."). House numbers after such a street are the village's. The street stays
+        the bracket's (and a warning) in a bracket of streets left out ("išskyrus"), and when
+        the namesake has streets of its own (Lekėčiai k.): its houses would be named by them."""
         if _EXCEPT.match(spec.strip()):
             return spec, []
         kept: list[str] = []
         found: dict[int, _Stop] = {}
+        taken = False  # the part before was a namesake's: its house numbers are the village's
         for part in _section_parts(spec):
+            if taken and _HOUSE.fullmatch(part.strip()):
+                continue
             match = _SECTION_ITEM.fullmatch(part.strip(" ,;:"))
             key = fold(match["name"]) if match and match["type"] == "g" else None
             villages = [
@@ -1132,9 +1138,11 @@ class Routes(SectionRoutes):
                 and not self.streets(stop.settlement, part, match["name"], "g")
                 for village in self.places[self.municipality.label]
                 if village.district == stop.settlement.district
+                and village.code != stop.settlement.code
                 and fold(village.genitive) == key
                 and not village.streets
             ]
+            taken = bool(villages)
             if not villages:
                 kept.append(part)
             for village in villages:
