@@ -189,19 +189,30 @@ def test_next_due_is_the_earliest_schedules_last_date_plus_its_interval():
     assert status.last_dates(areas) == {"glass": "2026-10-23", "household": "2026-12-14"}
 
 
-def test_a_schedule_whose_next_pickup_is_in_the_data_has_stopped():
-    # A route that ends in autumn, or a row a newer file replaced, would have its next pickup in
-    # the data if it still ran: it doesn't make the type look as if it ran out.
+def test_a_schedule_two_intervals_behind_the_last_date_has_stopped():
+    # A route that ends in autumn, or a row a newer file replaced: two of its pickups would be
+    # in the data if it still ran. It doesn't make the type look as if it ran out.
     areas = [
         _area("household", ["2026-12-31"], 14),
-        _area("household", ["2026-11-19"], 14),  # its 3 December pickup isn't there
-        _area("household", ["2026-12-17"], 14),  # 31 December: in the data (another row's)
+        _area("household", ["2026-11-19"], 14),  # 3 and 17 December aren't there
+        _area("household", [], 14),  # no dates: nothing to count from
     ]
     assert status.next_due(areas) == {"household": "2027-01-14"}
     # Last year's routes next to next year's file that couldn't be continued (tratc.combine):
     # next year's dates count, not the January pickups the old routes would have had.
     areas.append(_area("household", ["2027-12-30"], 14))
     assert status.next_due(areas) == {"household": "2028-01-13"}
+
+
+def test_a_schedule_whose_estimate_falls_in_the_data_is_due_after_it():
+    # Elektrėnų sav. packaging on the first Tuesday of each month (28 or 35 days apart): 1
+    # December + 28 days is 29 December, the type's last date, but its next pickup is on 5
+    # January. It counts as due the day after the type's last date, not as stopped.
+    areas = [
+        _area("packaging", ["2026-11-03", "2026-12-01"], 28),
+        _area("packaging", ["2026-12-29"], 14),
+    ]
+    assert status.next_due(areas) == {"packaging": "2026-12-30"}
 
 
 def test_without_an_interval_a_schedule_counts_its_published_dates_or_nothing():
@@ -255,6 +266,11 @@ def test_drop_old_dates_keeps_the_interval_of_all_dates():
     assert again.interval_days == 91
     again.dates |= {date(2026, 12, 4)}
     assert build.drop_old_dates([again], date(2026, 11, 20))[0].interval_days == 14
+    # A row kept for its note after all its dates are dropped publishes no interval.
+    note = Area(kind="glass", name="Route 2", note="once a quarter", dates=dates)
+    [note] = build.drop_old_dates([note], date(2027, 1, 1))
+    assert note.dates == set()
+    assert "intervalDays" not in note.to_json()
 
 
 def test_merge_areas_keeps_the_shorter_interval():

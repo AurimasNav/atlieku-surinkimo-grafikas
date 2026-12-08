@@ -69,22 +69,29 @@ def next_due(areas: list[dict]) -> dict[str, str]:
 
     A schedule's next pickup is its last date plus the days between its last pickups (its
     `intervalDays`, from all the dates of its file: build.drop_old_dates; without it, from its
-    published dates). The earliest of them counts, among the schedules whose next pickup is
-    after the type's last date: one that falls on or before it would be in the data if the
-    schedule still ran (a route that ends in autumn, a row a newer file replaced, last year's
-    routes next to next year's file). Schedules with one date and no interval don't count. A
-    type with no schedule left to count gets its last date, so an alert on this is never later
-    than one on the last date."""
+    published dates). The earliest of them counts. One that falls on or before the type's last
+    date isn't in the data although the data goes that far: the estimate was short (a row
+    collected on the first Tuesday of each month, 28 or 35 days apart; a quarterly row moved by
+    a few weeks), so it counts as due the day after the type's last date. Only a schedule two
+    intervals behind the type's last date has stopped and doesn't count: a route that ends in
+    autumn, a row a newer file replaced, last year's routes next to next year's file. Schedules
+    with one date and no interval don't count. A type with no schedule left to count gets its
+    last date, so an alert on this is never earlier than one on the last date."""
     due: dict[str, str] = {}
     for kind, last in last_dates(areas).items():
+        after_last = (date.fromisoformat(last) + timedelta(days=1)).isoformat()
         nexts = []
         for area in areas:
             if area["kind"] != kind or not area.get("dates"):
                 continue
             dates = [date.fromisoformat(d) for d in area["dates"]]
-            days = area.get("intervalDays") or interval_days(dates)
-            if days and (expected := max(dates) + timedelta(days=days)).isoformat() > last:
-                nexts.append(expected.isoformat())
+            if not (days := area.get("intervalDays") or interval_days(dates)):
+                continue
+            expected = (max(dates) + timedelta(days=days)).isoformat()
+            if expected > last:
+                nexts.append(expected)
+            elif (max(dates) + timedelta(days=2 * days)).isoformat() > last:
+                nexts.append(after_last)
         due[kind] = min(nexts, default=last)
     return due
 

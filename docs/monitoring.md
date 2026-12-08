@@ -427,7 +427,7 @@ The job therefore publishes the state of the data with every run:
 | `siuksliaveze_data_areas{source,kind}` | schedules per waste type |
 | `siuksliaveze_data_places{source}` | settlements (`nemencine`, `nemezio`; for `mazeikiai`, `telsiai`, `plunge`, `rietavas`, `klaipedos`, `jurbarkas`, `taurage`, `silale`, `pagegiai`, `siauliai`, `radviliskis`, `alytus`, `pasvalys`, `rokiskis`, `birzai`, `panevezio-r`, `marijampole`, `vilkaviskis`, `kalvarija`, `kazluruda`, `sakiai`, `raseiniai`, `jonava`, `kretinga`, `silute`, `trakai`, `salcininkai`, `kedainiai`, `moletai`, `skuodas`, `ukmerge`, `anyksciai`, `utena`, `ignalina`, `elektrenai`, `sirvintos`, `kupiskis`, `svencionys`, `zarasai` and `kaisiadorys` those with a schedule) or addresses (`kauno`; for `kauno-ekonovus` those that got its glass or packaging) covered |
 | `siuksliaveze_data_last_date_timestamp_seconds{source,kind}` | the last pickup date in the published schedules (not for `kauno`, whose dates are calculated ahead; `kauno-ekonovus` has Ekonovus' dates cut at 180 days ahead, so its last date is always about six months away; `kupiskis` mixed waste is calculated ahead too, to the end of the 13th month, and `svencionys` mixed waste, the end of its rules' rolling window, about 13 months ahead; `zarasai`'s mixed waste dates are calculated ahead too, so its last date is always about 13 months away) |
-| `siuksliaveze_data_next_due_timestamp_seconds{source,kind}` | when the first pickup the published schedules don't have is due: each schedule's last date plus the days between its last pickups (`intervalDays` of its row, which the build takes from all the dates of its file before it drops those older than a month; without it, from its published dates), the earliest of them after the waste type's last date. A schedule whose next pickup falls on or before that date has stopped (a route that ends in autumn, a row a newer file replaced, last year's routes next to next year's file) and doesn't count; with no schedule left to count (one date each and no interval), the last date. `ScheduleDataRunsOut` reads this |
+| `siuksliaveze_data_next_due_timestamp_seconds{source,kind}` | when the first pickup the published schedules don't have is due: each schedule's last date plus the days between its last pickups (`intervalDays` of its row, which the build takes from all the dates of its file before it drops those older than a month; without it, from its published dates), the earliest of them. A schedule whose next pickup falls on or before the waste type's last date counts as due the day after that date (its interval was short: a row on the first Tuesday of each month is 28 or 35 days apart); one two intervals behind that date has stopped (a route that ends in autumn, a row a newer file replaced, last year's routes next to next year's file) and doesn't count; with no schedule left to count (one date each and no interval), the last date. Never before the last date. `ScheduleDataRunsOut` reads this |
 | `siuksliaveze_data_warnings{source}` | warnings of the last build, e.g. rows not linked to a settlement |
 | `siuksliaveze_data_new_warnings{source}` | warnings of the last build that [`pipeline/known-warnings.json`](../pipeline/known-warnings.json) doesn't list: new typos and renamed places show up here (see [Build warnings](#build-warnings)) |
 | `siuksliaveze_status_checked_timestamp_seconds` | when the daily job last wrote this file |
@@ -645,7 +645,9 @@ groups:
       # year's isn't posted, or the job no longer recognises it, the build stays green while
       # the reminders stop after the last date. The rule watches the first pickup after it:
       # siuksliaveze_data_next_due_timestamp_seconds, each schedule's last date plus the shorter
-      # of its last two intervals, the earliest after the waste type's last date. So it fires a
+      # of its last two intervals, the earliest after the waste type's last date (a schedule whose
+      # estimate falls inside the data counts as due the day after it; one two intervals behind
+      # has stopped). So it fires a
       # week before someone would miss a pickup, not a week before the last date: a provider
       # that collects once a month in winter and posts next year's files in mid-December raises
       # nothing weeks ahead with nothing to do (Molėtų r.'s mixed waste and Šilalės r.'s packaging
@@ -748,8 +750,8 @@ groups:
       # Utenos r.: calendar-year files, the town's and the elderships' (the 2026 PDFs were made
       # on 1 and 9 December 2025 and uploaded on 23 December). Mixed waste ends on 30 December
       # 2026 (the town's; the elderships' rules give 1-14 December) and packaging on 30 December;
-      # the first pickup after the data is due on 3 January, so this fires from 27 December
-      # until next year's files are read. Not glass (four times
+      # the first mixed waste pickup after the data is due on 31 December, so this fires from 24
+      # December until next year's files are read. Not glass (four times
       # a year, last on 30 October) nor the town's green waste (last on 15-17 December). As for
       # Ukmergės r., a late file of the town or of the elderships doesn't fire while the other's
       # newer file is read.

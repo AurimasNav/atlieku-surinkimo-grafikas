@@ -70,7 +70,7 @@ class Area:
             if getattr(self, key):
                 data[key] = getattr(self, key)
         data["dates"] = [d.isoformat() for d in sorted(self.dates)]
-        if self.interval_days:
+        if self.interval_days and self.dates:
             data["intervalDays"] = self.interval_days
         if self.current:
             data["current"] = True
