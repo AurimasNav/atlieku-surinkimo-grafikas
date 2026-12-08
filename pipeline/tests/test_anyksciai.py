@@ -10,7 +10,9 @@ from test_parsers import FIXTURES, fixture
 
 from schedule_pipeline import anyksciai, build, regions, status
 from schedule_pipeline.build import build_dataset, merge_parts
-from schedule_pipeline.registry import Registry
+from schedule_pipeline.locations import Index
+from schedule_pipeline.model import Area
+from schedule_pipeline.registry import Registry, Settlement
 
 TODAY = date(2026, 11, 21)
 UPLOADS = "http://anykom.lt/assets/uploads"
@@ -19,8 +21,19 @@ TOWN = f"{UPLOADS}/2025/12/02c3dd29.pdf"
 # The files the page links, and their copies in fixtures/anyksciai.
 COPIES = {VILLAGES: "kaimai-2026.pdf", TOWN: "miestas-2026.pdf"}
 REGISTRY = "anyksciai/registry-anyksciu-r-2026-11-21.json"
+# The register's address points of 1 December 2026, one per settlement at the middle of its
+# points: the places are located by them (anyksciai.POINTS_FILE), and the monthly refresh of
+# the snapshot moves them.
+POINTS = "anyksciai/address-points-anyksciu-r-2026-12-01.json"
 RIGHT = "Anykščių miestas, DEŠINYSIS UPĖS KRANTAS"
 LEFT = "Anykščių miestas, KAIRYSIS UPĖS KRANTAS"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def points():
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(anyksciai, "POINTS_FILE", FIXTURES / POINTS)
+        yield
 
 
 def serve(url, timeout=0):
@@ -275,6 +288,81 @@ def test_places_of_one_name(built):
         assert rows(data, name, kind=kind)[0].startswith("Šližiai,")
     # A village two routes name: the app asks.
     assert len(rows(data, "Bajorai")) == 2
+
+
+def read(text):
+    """The settlements a route's text names, as (name, eldership), but fallbacks, and the parts
+    it can't place."""
+    registry = Registry.load(FIXTURES / REGISTRY)
+    routes = anyksciai.Routes(Index(registry), anyksciai.PROVIDER, {})
+    area = Area("household", text, district=anyksciai.LABEL, dates={TODAY}, provider="anyksciai")
+    found, _ = routes.clauses(area)
+    return [(s.name, s.district) for s, c in found if not c.fallback], routes.unknown
+
+
+# 2027's route 12: 2026's, "Jurzdikas" written "Jurzdika", and two places added at its end,
+# without a comma between them.
+ROUTE_12 = (
+    "Liūdiškiai, Storiai, Ažugojai, Lukošiškiai, Kirkiliškiai, Bimbai, Bliuvonys, Paulinava, "
+    "Kurkleliai, II Kurkliai, Moliakalnis, Kolonija, Adomava, Valakiniai, Desiukiškiai, "
+    "Sarickai, Gyvatynė, Pūstalaukiai, Dalinka, Užunvėžiai, Klenuvka, Šlavėnai, Katlėriai, "
+    "Jurzdika, Miškininkų I k. Pilviškiai"
+)
+
+
+def test_places_added_at_the_end_of_a_route():
+    found, unknown = read(ROUTE_12)
+    assert unknown == []
+    # "Miškininkų I k.": Miškiniškiai I (Skiemonių sen.), 0.6 km from the route's Pūstalaukiai;
+    # the register has no Miškininkai.
+    assert ("Miškiniškiai I", "Skiemonių") in found
+    # Pilviškiai: Kurklių sen.'s, 1.2 km from the route's Klenuvka, not Skiemonių sen.'s, 13 km
+    # from any of its places, though Miškiniškiai I of Skiemonių sen. is next to it in the list.
+    assert ("Pilviškiai", "Kurklių") in found
+    assert ("Pilviškiai", "Skiemonių") not in found
+    # The other names it is known by ("Miškininkių": one letter off, a typo to the reader).
+    for text in ("Miškininkai I", "Miškininkių I k."):
+        assert read(text) == ([("Miškiniškiai I", "Skiemonių")], [])
+    # A place the row doesn't name doesn't tell where the route is: "Aknystų SGN" isn't read,
+    # though a word of it is Aknystos (Debeikių sen.), 1.1 km from Debeikių sen.'s Jurzdikas
+    # and 19.5 km from Anykščių sen.'s. Both stay choices.
+    assert read("Aknystų SGN, Jurzdikas") == ([], ["Anykščių r.: Aknystų SGN"])
+
+
+def test_the_places_of_a_name_nearest_the_route(tmp_path, monkeypatch):
+    def at(code, district):
+        return Settlement(code, f"S{code}", f"S{code}", "k.", district)
+
+    # 0.1° of latitude is 11.1 km; 0.1° of longitude at 55° 6.4 km.
+    where = {
+        1: (55.0, 25.0),
+        2: (55.1, 25.0),
+        3: (55.5, 25.0),
+        4: (55.04, 25.0),
+        5: (54.5, 25.0),
+        7: (56.0, 25.0),
+        8: (55.0, 25.1),
+        9: (55.13, 25.0),
+    }
+    path = tmp_path / "points.json"
+    points = [
+        [code, 0, "1", round(lat * 1e6), round(lon * 1e6)] for code, (lat, lon) in where.items()
+    ]
+    path.write_text(json.dumps({"takenAt": "2026-12-01", "points": points}), encoding="utf-8")
+    monkeypatch.setattr(anyksciai, "POINTS_FILE", path)
+    route = [at(1, "A")]
+    assert anyksciai._closest([at(2, "B"), at(3, "C")], route) == "B"
+    # East of the route: 6.4 km, less than half of 14.5 km to the north.
+    assert anyksciai._closest([at(8, "B"), at(9, "C")], route) == "B"
+    # The nearest of an eldership's places of the name counts, to the nearest of the route's.
+    assert anyksciai._closest([at(4, "C"), at(3, "C"), at(2, "B")], route) == "C"
+    assert anyksciai._closest([at(4, "B"), at(3, "C")], [at(1, "A"), at(7, "A")]) == "B"
+    # Nearer, but not half as far (11.1 against 14.5 km), as near, an eldership without points,
+    # or a route without: the list tells.
+    assert anyksciai._closest([at(2, "B"), at(9, "C")], route) is None
+    assert anyksciai._closest([at(3, "B"), at(5, "C")], route) is None
+    assert anyksciai._closest([at(2, "B"), at(6, "C")], route) is None
+    assert anyksciai._closest([at(2, "B"), at(3, "C")], [at(6, "A")]) is None
 
 
 # --- a file that can't be read, and the folder -----------------------------------

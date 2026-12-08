@@ -207,7 +207,10 @@ downloaded on 2026-11-21 and renamed: `kaimai-2026.pdf` is `assets/uploads/2026/
 ("MIŠRIŲ IR ANTRINIŲ ATLIEKŲ IŠVEŽIMO GRAFIKAS 2026 M.", the villages and small towns, the
 revision of 30 March 2026) and `miestas-2026.pdf` `assets/uploads/2025/12/02c3dd29.pdf` ("MIŠRIŲ,
 ANTRINIŲ IR BIOLOGINIŲ ATLIEKŲ IŠVEŽIMO GRAFIKAS 2026 M." of Anykščiai). With the Address Register
-extract for Anykščių r. of the same day.
+extract for Anykščių r. of the same day. `address-points-anyksciu-r-2026-12-01.json` has one point
+per settlement, at the middle of its address points in the snapshot of 2026-12-01
+(`pipeline/data/address-points-anyksciu-r.json`, 648 settlements with points): where
+`anyksciai.Routes` locates the places of a name several elderships have.
 
 `utena/` has the waste page of UAB "Utenos komunalininkas" (Utenos r.) at
 <https://www.utenoskom.lt/paslaugos/atlieku-tvarkymas> and the two 2026 PDFs it links,

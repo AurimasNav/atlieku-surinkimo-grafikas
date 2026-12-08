@@ -44,12 +44,13 @@ from __future__ import annotations
 
 import argparse
 import io
+import math
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
-from functools import partial
+from functools import cache, partial
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urljoin, urlsplit
@@ -109,11 +110,16 @@ class Routes(aratc.Routes):
     without elderships' sections ("Vėjeliškis, Piktagalys, ...", "Kavarskas mst.", "Gylių k.",
     "Anykščių miestas"), looked up in the whole municipality, with three rules of its own:
 
-    - Of a name several elderships have (Pienionys, Katlėriai, Vikonys, ...), the one of the
-      eldership of the nearest places before or after it in the list that are of one of them
-      ("Pienionys, Jokūbava, Ažuožeriai": Ažuožeriai is of Anykščių sen., so are that Pienionys
-      and Jokūbava; "Mackeliškiai, Pienionys": of Kavarsko sen.), else of most of the row; if
-      none, all of them, as fallbacks.
+    - Of a name several elderships have (Pienionys, Katlėriai, Vikonys, ...), the one whose
+      address points lie clearly nearest the row's places of one eldership (`_closest`): the
+      files list a route's places mostly in the order it drives them, but not those added to
+      it later (2027's route 12 ends "..., Jurzdika, Miškininkų I k. Pilviškiai": Kurklių
+      sen.'s Pilviškiai, 1.2 km from the route's Klenuvka, not Skiemonių sen.'s, 13 km from
+      its places). Where the points can't tell, the one of the eldership of the nearest places
+      before or after it in the list that are of one of them ("Pienionys, Jokūbava,
+      Ažuožeriai": Ažuožeriai is of Anykščių sen., so are that Pienionys and Jokūbava;
+      "Mackeliškiai, Pienionys": of Kavarsko sen.), else of most of the row; if none, all of
+      them, as fallbacks.
     - A name without its type that a town and a village have ("Kavarskas", "Viešintos",
       "Kurkliai") means the village, and the town only as a fallback: the town's route is the
       one that names it with its type ("Kavarskas mst.").
@@ -175,13 +181,27 @@ class Routes(aratc.Routes):
             for hits in read.lookups
         ]
         most = [d for d, _ in Counter(d for d in sure if d).most_common()]
+        # The places of the row's lookups of one eldership: where they lie tells which of the
+        # places of a name several elderships have the row means (_closest). Not a lookup the
+        # row didn't keep (a word of "Aknystų SGN" is Aknystos', which the row doesn't name).
+        anchors = [
+            s
+            for hits in read.lookups
+            if len({s.district for s in hits}) == 1
+            for s in hits
+            if s.code in codes
+        ]
         dropped: set[int] = set()
         loose = read.loose - read.sure
         for i, hits in enumerate(read.lookups):
             districts = {s.district for s in hits}
             if len(districts) < 2:
                 continue
-            best = _nearest(sure, i, districts) or next((d for d in most if d in districts), None)
+            best = (
+                _closest(hits, anchors)
+                or _nearest(sure, i, districts)
+                or next((d for d in most if d in districts), None)
+            )
             if best:
                 dropped |= {s.code for s in hits if s.district != best}
             else:
@@ -194,6 +214,55 @@ class Routes(aratc.Routes):
                 clause.fallback = True
             result.append((settlement, clause))
         return result, skipped
+
+
+# The register's address points the places are located by (Routes, rule one): the committed
+# snapshot, as the settlements' codes it shares with the live register don't change.
+POINTS_FILE = snapshot.ANYKSCIAI_ADDRESSES_FILE
+
+
+@cache
+def _centres(path: Path) -> dict[int, tuple[float, float]]:
+    """The middle of each settlement's address points (latitude, longitude), by its code."""
+    points, _ = snapshot.load_points(path)
+    found: dict[int, list[tuple[float, float]]] = defaultdict(list)
+    for point in points:
+        found[point.settlement].append((point.lat, point.lon))
+    return {
+        code: (sum(lat for lat, _ in at) / len(at), sum(lon for _, lon in at) / len(at))
+        for code, at in found.items()
+    }
+
+
+def _km(a: tuple[float, float], b: tuple[float, float]) -> float:
+    """The distance between two points this close, in km."""
+    north = (a[0] - b[0]) * 111.2
+    east = (a[1] - b[1]) * 111.2 * math.cos(math.radians(a[0]))
+    return math.hypot(north, east)
+
+
+def _closest(hits: list[Settlement], anchors: list[Settlement]) -> str | None:
+    """The eldership of `hits` (of two or more) whose settlement lies nearest one of `anchors`
+    (the middles of their address points), if it is clearly the nearest: less than half as
+    far as any other's. None if it isn't (the address points are refreshed every month, and a
+    close call could change with them), if an eldership's have no points, or if none of
+    `anchors` has."""
+    centres = _centres(POINTS_FILE)
+    nearest: dict[str, float] = {}
+    for settlement in hits:
+        if settlement.code not in centres:
+            continue
+        distances = [
+            _km(centres[settlement.code], centres[a.code]) for a in anchors if a.code in centres
+        ]
+        if distances:
+            nearest[settlement.district] = min(
+                min(distances), nearest.get(settlement.district, math.inf)
+            )
+    if set(nearest) != {s.district for s in hits}:
+        return None
+    (first, near), (_, next_near) = sorted(nearest.items(), key=lambda item: item[1])[:2]
+    return first if 2 * near < next_near else None
 
 
 def _nearest(elderships: list[str | None], i: int, wanted: set[str]) -> str | None:
@@ -239,6 +308,11 @@ PROVIDER = Provider(
         ("Pavariai", "Pavarės I, Pavarės II, Pavarės III, Pavarės IV"),
         ("Pelyšėliai", "Pelyšėlės I ir II"),
         ("Kariūnai", "Karūniai"),
+        # No Miškininkai anywhere in the country, but Miškiniškiai I and II of Skiemonių sen.:
+        # the 2027 file's "Miškininkų I k." (route 12, 0.6 km from its Pūstalaukiai). The
+        # eldership's list of its seniūnaitijos writes it "Miškininkių I", next to Pūstalaukiai.
+        ("Miškininkų", "Miškiniškių"),
+        ("Miškininkai", "Miškiniškiai"),
     ),
     kinds=("household", "packaging", "glass", "green"),
     reader=Routes,
