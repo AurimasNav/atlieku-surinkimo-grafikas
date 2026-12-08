@@ -23,7 +23,7 @@ from . import addresses as address_points
 from . import http, nemezio, scrape, snapshot
 from . import registry as address_register
 from .locations import build_locations
-from .model import SCHEMA_VERSION, Area, Kind, ParseResult, Provider, SourceFile
+from .model import SCHEMA_VERSION, Area, Kind, ParseResult, Provider, SourceFile, interval_days
 from .pdf_parser import parse_pdf
 from .registry import Registry
 from .scrape import PAGE_URL, fetch, find_schedule_files
@@ -99,6 +99,7 @@ def merge_areas(areas: list[Area]) -> list[Area]:
         if existing:
             existing.dates |= area.dates
             existing.note = existing.note or area.note
+            existing.interval_days = _shortest(existing.interval_days, area.interval_days)
         else:
             merged[area.id] = area
     return list(merged.values())
@@ -124,11 +125,22 @@ def current_rows(parsed: list[tuple[SourceFile, ParseResult]], today: date) -> s
     return ids
 
 
+def _shortest(*days: int | None) -> int | None:
+    return min((d for d in days if d), default=None)
+
+
 def drop_old_dates(areas: list[Area], cutoff: date, keep: set[str] = frozenset()) -> list[Area]:
     """Drops dates before `cutoff`. Rows in `keep` stay with at least their last date, so the
-    app can tell their place is served and when the last pickup was."""
+    app can tell their place is served and when the last pickup was.
+
+    First each row gets the days between its last pickups (`interval_days`), from all its dates:
+    the published ones go back a month only, so a row collected once a month would soon have one
+    date left, and status.next_due couldn't tell when its next pickup is due. A row kept from the
+    published data (published_rows) has its dates cut already: it keeps the interval it was
+    published with, unless its dates give a shorter one."""
     result = []
     for area in areas:
+        area.interval_days = _shortest(interval_days(area.dates), area.interval_days)
         recent = {d for d in area.dates if d >= cutoff}
         if not recent and area.id in keep and area.dates:
             recent = {max(area.dates)}
@@ -293,6 +305,7 @@ def published_rows(published: dict, provider: Provider, keep: Callable[[dict], b
             note=row.get("note"),
             dates={date.fromisoformat(d) for d in row["dates"]},
             provider=row.get("provider"),
+            interval_days=row.get("intervalDays"),
         )
         # The same id, or it isn't the same row.
         if keep(row) and area.id == row["id"]:

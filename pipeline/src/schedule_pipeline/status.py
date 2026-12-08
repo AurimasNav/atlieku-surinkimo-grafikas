@@ -30,11 +30,12 @@ import os
 import re
 import sys
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .live_builds import BUILDS
+from .model import interval_days
 
 FIRST = "nemencine"  # the source of schedule.json rows without a `provider`
 # The warnings someone has checked, per source, as normalise() writes them.
@@ -50,6 +51,42 @@ EXPECTED = Path(__file__).resolve().parents[2] / "expected-sources.json"
 
 def _timestamp(iso: str) -> int:
     return int(datetime.fromisoformat(iso).timestamp())
+
+
+def last_dates(areas: list[dict]) -> dict[str, str]:
+    """The last pickup date per waste type: the schedules run out when the publisher doesn't
+    post the next period."""
+    return {
+        kind: max(dates)
+        for kind in sorted({a["kind"] for a in areas})
+        if (dates := [d for a in areas if a["kind"] == kind for d in a.get("dates", [])])
+    }
+
+
+def next_due(areas: list[dict]) -> dict[str, str]:
+    """When the first pickup the published schedules don't have is due, per waste type: what
+    the reminders stop before, if the publisher doesn't post the next period.
+
+    A schedule's next pickup is its last date plus the days between its last pickups (its
+    `intervalDays`, from all the dates of its file: build.drop_old_dates; without it, from its
+    published dates). The earliest of them counts, among the schedules whose next pickup is
+    after the type's last date: one that falls on or before it would be in the data if the
+    schedule still ran (a route that ends in autumn, a row a newer file replaced, last year's
+    routes next to next year's file). Schedules with one date and no interval don't count. A
+    type with no schedule left to count gets its last date, so an alert on this is never later
+    than one on the last date."""
+    due: dict[str, str] = {}
+    for kind, last in last_dates(areas).items():
+        nexts = []
+        for area in areas:
+            if area["kind"] != kind or not area.get("dates"):
+                continue
+            dates = [date.fromisoformat(d) for d in area["dates"]]
+            days = area.get("intervalDays") or interval_days(dates)
+            if days and (expected := max(dates) + timedelta(days=days)).isoformat() > last:
+                nexts.append(expected.isoformat())
+        due[kind] = min(nexts, default=last)
+    return due
 
 
 def collect(site: Path, known: dict[str, set[str]] | None = None) -> dict:
@@ -124,15 +161,11 @@ def read(site: Path) -> tuple[dict, dict[str, list[str] | None]]:
                 "areas": dict(sorted(Counter(a["kind"] for a in areas).items())),
                 "places": sum(1 for p in places if p.get("schedule") or not served_only),
                 "warnings": provider.get("warnings", 0),
-                # The last pickup date per waste type: the schedules run out when the
-                # publisher doesn't post the next period.
-                "lastDate": {
-                    kind: max(dates)
-                    for kind in sorted({a["kind"] for a in areas})
-                    if (
-                        dates := [d for a in areas if a["kind"] == kind for d in a.get("dates", [])]
-                    )
-                },
+                # The last pickup date per waste type, and when the first pickup after the
+                # published ones is due: the schedules run out when the publisher doesn't post
+                # the next period.
+                "lastDate": last_dates(areas),
+                "nextDue": next_due(areas),
             }
             texts[mine] = provider.get("warningTexts")
     path = site / "kauno-r" / "schedule.json"
@@ -157,11 +190,8 @@ def read(site: Path) -> tuple[dict, dict[str, list[str] | None]]:
                 "areas": dict(sorted(Counter(a["kind"] for a in areas).items())),
                 "places": provider["stats"]["addresses"],
                 "warnings": provider.get("warnings", 0),
-                "lastDate": {
-                    kind: max(dates)
-                    for kind in sorted({a["kind"] for a in areas})
-                    if (dates := [d for a in areas if a["kind"] == kind for d in a["dates"]])
-                },
+                "lastDate": last_dates(areas),
+                "nextDue": next_due(areas),
             }
             texts[provider["monitoringSource"]] = provider.get("warningTexts")
         # The other municipalities of Kauno švara's file, published with Kauno r.: built
@@ -545,6 +575,16 @@ def metrics(status: dict) -> str:
                 ({"source": s, "kind": kind}, _timestamp(f"{day}T00:00:00+00:00"))
                 for s, d in status["sources"].items()
                 for kind, day in d.get("lastDate", {}).items()
+            ],
+        ),
+        "siuksliaveze_data_next_due_timestamp_seconds": (
+            "When the first pickup after the published schedules of a source is due, per waste "
+            "type: each schedule's last date plus the days between its last pickups, the "
+            "earliest after the type's last date (that date if no schedule has an interval).",
+            [
+                ({"source": s, "kind": kind}, _timestamp(f"{day}T00:00:00+00:00"))
+                for s, d in status["sources"].items()
+                for kind, day in d.get("nextDue", {}).items()
             ],
         ),
         "siuksliaveze_data_places": (

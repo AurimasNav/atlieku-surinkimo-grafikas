@@ -245,6 +245,20 @@ def test_current_rows_keep_their_last_date_after_the_cutoff():
     assert row["dates"] == ["2026-10-16"]
 
 
+def test_a_row_keeps_the_days_between_its_last_pickups_after_the_cutoff():
+    # 20 December: the glass row has one date left (18 November), but its interval comes from
+    # all its dates (the quarter's file), so status.next_due can tell when its next is due.
+    dataset, _ = build_dataset(all_sources(), REGISTRY, today=date(2026, 12, 20), keep_days=31)
+    name = "Avižienių sen. kaimai : Bendor"
+    row = next(a for a in dataset["areas"] if a["name"].startswith(name))
+    assert row["kind"] == "glass"
+    assert row["dates"] == ["2026-11-18"]
+    assert row["intervalDays"] == 90
+    # A household row: every two weeks.
+    household = [a for a in dataset["areas"] if a["kind"] == "household" and a.get("intervalDays")]
+    assert [a["intervalDays"] for a in household].count(14) > len(household) / 2
+
+
 def test_latest_schedule_stays_current_until_the_next_is_published():
     dataset, _ = build_dataset(all_sources(), REGISTRY, today=date(2027, 1, 15), keep_days=31)
     assert glass_link(dataset, "Arvydai")

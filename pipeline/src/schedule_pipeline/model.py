@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Literal
@@ -19,6 +19,15 @@ def clean_text(value: object) -> str:
     if value is None:
         return ""
     return re.sub(r"\s+", " ", str(value)).strip()
+
+
+def interval_days(dates: Iterable[date]) -> int | None:
+    """The days between a schedule's last pickups: the shortest of its last three intervals, so
+    a pickup moved for a holiday, or a route that is collected weekly in summer, doesn't make
+    the next one look later than it is. None: fewer than two dates."""
+    last = sorted(set(dates))[-4:]
+    gaps = [(b - a).days for a, b in zip(last, last[1:], strict=False)]
+    return min(gaps) if gaps else None
 
 
 @dataclass
@@ -39,6 +48,11 @@ class Area:
     # Provider.id of a company added after the first one (Nemenčinė, None), whose rows were
     # published before providers existed: their ids must not change.
     provider: str | None = None
+    # The days between its last pickups (interval_days), set before old dates are dropped
+    # (build.drop_old_dates): the published dates go back a month, too little for a row
+    # collected once a month or a quarter. With its last date, when its next pickup is due
+    # (status.next_due). None: fewer than two dates.
+    interval_days: int | None = None
 
     @property
     def id(self) -> str:
@@ -55,6 +69,8 @@ class Area:
             if getattr(self, key):
                 data[key] = getattr(self, key)
         data["dates"] = [d.isoformat() for d in sorted(self.dates)]
+        if self.interval_days:
+            data["intervalDays"] = self.interval_days
         if self.current:
             data["current"] = True
         if self.provider:

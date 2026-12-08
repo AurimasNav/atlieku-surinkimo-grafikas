@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 
 from schedule_pipeline import build, status
-from schedule_pipeline.model import Provider
+from schedule_pipeline.model import Area, Provider, interval_days
 
 
 def test_metrics_for_both_sources(tmp_path):
@@ -122,6 +122,7 @@ def test_ekonovus_is_a_source_of_its_own(tmp_path):
         "places": 36926,
         "warnings": 1,
         "lastDate": {"glass": "2027-04-21", "packaging": "2027-05-26"},
+        "nextDue": {"glass": "2027-07-14", "packaging": "2027-05-26"},
         "newWarnings": 0,
     }
     text = status.metrics(published)
@@ -164,8 +165,127 @@ def test_kaisiadorys_comes_from_its_own_folder(tmp_path):
         "places": 1,
         "warnings": 1,
         "lastDate": {"glass": "2026-12-17", "household": "2026-12-29"},
+        "nextDue": {"glass": "2026-12-17", "household": "2026-12-29"},
         "newWarnings": 1,
     }
+
+
+def _area(kind, dates, interval=None, **extra):
+    interval = {"intervalDays": interval} if interval else {}
+    return {"kind": kind, "dates": dates, **interval, **extra}
+
+
+def test_next_due_is_the_earliest_schedules_last_date_plus_its_interval():
+    # Molėtų r. in December 2026: mixed waste every five weeks, the last pickups on 1-14
+    # December, January's not published. The reminders stop before the first expected pickup,
+    # 1 December + 35 days, not before the last date in the data.
+    areas = [
+        _area("household", ["2026-12-14"], 35),
+        _area("household", ["2026-12-01"], 35),
+        _area("household", ["2026-11-03", "2026-12-08"], 35),
+        _area("glass", ["2026-10-23"], 91),
+    ]
+    assert status.next_due(areas) == {"glass": "2027-01-22", "household": "2027-01-05"}
+    assert status.last_dates(areas) == {"glass": "2026-10-23", "household": "2026-12-14"}
+
+
+def test_a_schedule_whose_next_pickup_is_in_the_data_has_stopped():
+    # A route that ends in autumn, or a row a newer file replaced, would have its next pickup in
+    # the data if it still ran: it doesn't make the type look as if it ran out.
+    areas = [
+        _area("household", ["2026-12-31"], 14),
+        _area("household", ["2026-11-19"], 14),  # its 3 December pickup isn't there
+        _area("household", ["2026-12-17"], 14),  # 31 December: in the data (another row's)
+    ]
+    assert status.next_due(areas) == {"household": "2027-01-14"}
+    # Last year's routes next to next year's file that couldn't be continued (tratc.combine):
+    # next year's dates count, not the January pickups the old routes would have had.
+    areas.append(_area("household", ["2027-12-30"], 14))
+    assert status.next_due(areas) == {"household": "2028-01-13"}
+
+
+def test_without_an_interval_a_schedule_counts_its_published_dates_or_nothing():
+    # Data built before the builds published intervalDays, or a schedule with one date in its
+    # file: the published dates give the interval (the shortest of the last three), and a
+    # schedule with one date and no interval doesn't count.
+    areas = [
+        _area("packaging", ["2026-11-10", "2026-12-01", "2026-12-22", "2027-01-11"]),
+        _area("packaging", ["2027-01-20"]),
+    ]
+    assert status.next_due(areas) == {"packaging": "2027-01-31"}
+    # No schedule left to count: the last date, so the alert is never later than before.
+    assert status.next_due([_area("glass", ["2026-12-22"]), _area("glass", ["2026-12-15"])]) == {
+        "glass": "2026-12-22"
+    }
+
+
+def test_interval_days_is_the_shortest_of_the_last_three():
+    assert interval_days([date(2026, 12, 1)]) is None
+    assert interval_days([date(2026, 12, 1), date(2026, 12, 1)]) is None
+    assert interval_days([date(2026, 12, 1), date(2026, 12, 29)]) == 28
+    # Weekly in summer, every two weeks since: the summer's weeks are older than the last three.
+    weekly = [date(2026, 9, d) for d in (2, 9, 16, 23, 30)]
+    fortnightly = [date(2026, 10, 14), date(2026, 10, 28), date(2026, 11, 11)]
+    assert interval_days(weekly + fortnightly) == 14
+    # A pickup moved a day earlier for a holiday: the shorter interval counts.
+    assert interval_days([date(2026, 12, 3), date(2026, 12, 17), date(2026, 12, 30)]) == 13
+
+
+def test_drop_old_dates_keeps_the_interval_of_all_dates():
+    dates = {date(2026, 9, 18), date(2026, 12, 18)}
+    row = Area(kind="glass", name="Route 1", dates=dates, provider="moletai")
+    [kept] = build.drop_old_dates([row], date(2026, 11, 19), {row.id})
+    assert kept.dates == {date(2026, 12, 18)}
+    assert kept.to_json()["intervalDays"] == 91
+    # A row kept from the published data (build.published_rows) has its dates cut already: it
+    # keeps the interval it was published with, unless its dates give a shorter one.
+    published = {
+        "schemaVersion": 1,
+        "providers": [{"id": "moletai", "generatedAt": "2026-12-19T04:20:00+00:00"}],
+        "areas": [kept.to_json()],
+    }
+    provider = Provider("moletai", "UAB „Molėtų švara“", "", frozenset())
+    [again] = build.published_rows(published, provider, lambda r: True)
+    assert again.interval_days == 91
+    [again] = build.drop_old_dates([again], date(2026, 11, 20), {again.id})
+    assert again.interval_days == 91
+    again.dates |= {date(2026, 12, 4)}
+    assert build.drop_old_dates([again], date(2026, 11, 20))[0].interval_days == 14
+
+
+def test_merge_areas_keeps_the_shorter_interval():
+    def row(day, interval=None):
+        return Area(kind="household", name="Route 1", dates={day}, interval_days=interval)
+
+    [merged] = build.merge_areas([row(date(2026, 12, 3), 28), row(date(2026, 12, 17), 14)])
+    assert merged.interval_days == 14
+    [merged] = build.merge_areas([row(date(2026, 12, 17)), row(date(2026, 12, 3), 28)])
+    assert merged.interval_days == 28
+
+
+def test_metrics_have_the_next_due_date(tmp_path):
+    (tmp_path / "moletu-r").mkdir()
+    mine = {"provider": "moletai"}
+    (tmp_path / "moletu-r" / "schedule.json").write_text(
+        json.dumps(
+            {
+                "generatedAt": "2026-12-08T18:20:00+00:00",
+                "providers": [{"id": "moletai", "generatedAt": "2026-12-08T18:20:00+00:00"}],
+                "areas": [
+                    _area("household", ["2026-12-14"], 35, id="a", **mine),
+                    _area("household", ["2026-12-01"], 35, id="b", **mine),
+                ],
+                "locations": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    text = status.metrics(status.collect(tmp_path))
+    last = 'siuksliaveze_data_last_date_timestamp_seconds{source="moletai",kind="household"} '
+    due = 'siuksliaveze_data_next_due_timestamp_seconds{source="moletai",kind="household"} '
+    assert f"{last}1797206400" in text  # 2026-12-14
+    assert f"{due}1799107200" in text  # 2027-01-05
+    assert "# TYPE siuksliaveze_data_next_due_timestamp_seconds gauge" in text
 
 
 def test_no_data_is_an_error(tmp_path):
