@@ -278,6 +278,8 @@
   ],
   "kupiskis": [],
   "marijampole": [
+    "food: the # route 'Marijampolės m. Algimanto g., Gedimino g., K. Donelaičio g.,' doesn't match one # route; its dates are left out until #",
+    "food: the # route 'Marijampolės m. Algimanto g., Gedimino g., K. Donelaičio g.,' has no dates for #",
     "glass: the # route 'MARIJAMPOLĖS M.: A. Tatarės g., Akacijų g., Atgimimo g., Bal' doesn't match one # route; its dates are left out until #",
     "glass: the # route 'MARIJAMPOLĖS M.: A. Tatarės g., Akacijų g., Atgimimo g., Bal' has no dates for #",
     "glass: the # route 'MARIJAMPOLĖS M.: Algimanto g., K. Donelaičio g., Kalno g., L' has no dates for #",
