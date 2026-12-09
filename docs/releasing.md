@@ -67,17 +67,20 @@ See [Versions](#versions) for how releases are numbered.
   upload) are the number of commits on `main`, which only grows. Don't rewrite `main`'s
   history once releases exist.
 - **Crash reports stay readable:** the Release workflow uploads R8's mapping file with each
-  bundle, and the bundle carries the native libraries' symbol tables
+  bundle, and the bundle carries the symbol tables of the native libraries built with the app
   (`app/plugins/with-native-debug-symbols.js`), so Play Console shows readable Java and native
-  stack traces.
+  stack traces. Prebuilt libraries such as Hermes come already stripped, so Play Console still
+  warns that the bundle "contains native code, and you've not uploaded debug symbols". The
+  warning doesn't block a release; ignore it.
 
 ## Promoting a tested build to the public
 
-The app's first public release went to **open testing** (sent for review on 2026-12-02):
-anyone can find it on Google Play as early access and join the test, and their feedback is
-private and doesn't count as ratings. While the app is only there, promote tested builds to
-*Open testing* instead of *Production* in step 1; to leave early access, promote the open
-testing release to *Production*. Both are reviewed by Google.
+The app went public through **open testing** (early access) on 2026-12-02. Its first
+production release, available in Lithuania (*Production → Countries / regions*), was sent for
+review on 2026-12-09. Promote tested builds to *Production*, not to *Open testing*, and pause
+the open testing track once production is live (*Testing → Open testing → Pause track*). Its
+testers still get the production updates: Google Play gives each tester the highest version of
+the tracks they can use.
 
 In Google Play Console:
 
