@@ -73,16 +73,24 @@ class Clause:
 
 
 # House numbers as house_numbers reads them: a number, its letter, and the end of a range after a
-# hyphen or "iki" ("16 iki 66A", "17 nr. iki 47 nr."), then which side of the street; or one end
-# only ("nuo Nr. 36", "iki 12").
+# hyphen or "iki" ("16 iki 66A", "17 nr. iki 47 nr."), then which side of the street ("visi
+# lyginiai"); or one end only ("nuo Nr. 36", "iki 12").
 _NUMBERS = re.compile(
     r"(?:(?P<since>\bnuo\b)|(?P<until>\biki\b))?\s*(?:nr\b\.?)?\s*"
     r"(?P<first>\d+)\s*(?P<letter>[a-z](?![a-z]))?"
     r"(?:\s*(?:nr\b\.?)?\s*(?P<to>-|–|\biki\b)\s*(?:nr\b\.?)?\s*"
     r"(?P<last>\d+)\s*(?P<last_letter>[a-z](?![a-z]))?)?"
-    r"(?:\s*(?:nr\b\.?)?\s*(?P<side>(?:ne)?lygin\w*))?"
+    r"(?:\s*(?:nr\b\.?)?\s*(?:(?:visi|tik)\s+)?(?P<side>(?:ne)?lygin\w*))?"
 )
 _SIDE = re.compile(r"\b(?P<side>(?:ne)?lygin\w*)")
+# A text that names a street or a road besides its own: a stretch between them ("nuo Ajerų g.
+# iki A5", "nuo Salos g. iki Vytauto g. lyginė pusė"), whose houses house_numbers can't tell.
+_NAMES_A_STREET = re.compile(
+    r"[^\W\d_]{2}\s+(?:g|al|pl|pr|skg|aklg|tak|takas|kel|a)\b\.?|sankryz|\b[^\W\d_]+\d"
+)
+# The words a text of one side of a street may have besides it: "(tik lyginiai)", "g. (lyginė
+# pusė)".
+_SIDE_ONLY = re.compile(r"\b(?:g|al|pl|skg|aklg|tak|takas|a|tik|visi|nr|(?:ne)?lygin\w*|pus\w*)\b")
 
 
 def house_numbers(text: str) -> frozenset[str]:
@@ -90,11 +98,14 @@ def house_numbers(text: str) -> frozenset[str]:
     way: "Nr. 64" and "(tik 64)" are "64"; "11 A" is "11a"; "nuo 16 iki 66A lyginiai" and "16
     iki 66A lyginiai" are "16..66a even"; "nuo Nr. 36" is "36.."; "3-7" stays "3-7" (a range, or
     house 3 and its flat 7: the files write both so); "lyginiai" alone is "even". Neither the
-    order nor the words ("tik", "nr.", "ir") count. Empty: no numbers ("nuo Salos g. iki Vytauto
-    g. sankryžos").
+    order nor the words ("tik", "nr.", "ir") count. Empty: no numbers, or a text that names
+    another street or a road ("nuo Salos g. iki Vytauto g. sankryžos", "nuo Ajerų g. iki A5":
+    which houses isn't known).
     """
     plain = unicodedata.normalize("NFD", text.casefold())
     plain = "".join(c for c in plain if unicodedata.category(c) != "Mn")
+    if _NAMES_A_STREET.search(plain):
+        return frozenset()
     found: set[str] = set()
     for m in _NUMBERS.finditer(plain):
         first = m["first"] + (m["letter"] or "")
@@ -109,7 +120,7 @@ def house_numbers(text: str) -> frozenset[str]:
         if m["side"]:
             number += " odd" if m["side"].startswith("ne") else " even"
         found.add(number)
-    if not found:
+    if not found and not re.search(r"[^\W\d_]", _SIDE_ONLY.sub("", plain)):
         found = {"odd" if m["side"].startswith("ne") else "even" for m in _SIDE.finditer(plain)}
     return frozenset(found)
 
@@ -1446,7 +1457,7 @@ class SectionRoutes:
     # tratc.gained_places: the readers that write some houses as the house number "0" (mark)
     # then write each as a number of its own, read back by `numbers`. Off, they read as before.
     numbering = False
-    marks: dict[str, str] = {}  # noqa: RUF012 (set per row by clauses)
+    _marks: dict[str, str] = {}  # noqa: RUF012 (set per row by clauses)
 
     def mark(self, houses: str) -> str:
         """Some houses of a street, as the house number that stands for them in a route's text:
@@ -1454,8 +1465,8 @@ class SectionRoutes:
         starts with 0) that `numbers` reads back as `houses`."""
         if not self.numbering:
             return "0"
-        token = f"0{len(self.marks)}"
-        self.marks = {**self.marks, token: houses}
+        token = f"0{len(self._marks)}"
+        self._marks = {**self._marks, token: houses}
         return token
 
     def numbers(self, text: str | None) -> frozenset[str] | None:
@@ -1463,7 +1474,7 @@ class SectionRoutes:
         `numbering`, or when it writes none, or a "0" no mark gave: which houses isn't known."""
         if not self.numbering or not text:
             return None
-        written = re.sub(r"\b0\d+\b", lambda m: f" {self.marks.get(m[0], m[0])} ", text)
+        written = re.sub(r"\b0\d+\b", lambda m: f" {self._marks.get(m[0], m[0])} ", text)
         found = house_numbers(written)
         return found if found and "0" not in found else None
 
@@ -1623,7 +1634,7 @@ class SectionRoutes:
     def clauses(self, area: Area) -> tuple[list[tuple[Settlement, Clause]], bool]:
         self.unknown = []
         self.kind = area.kind
-        self.marks = {}
+        self._marks = {}
         text = clean_text(area.name)
         for written, registered in self.provider.aliases:
             text = text.replace(written, registered)

@@ -1049,6 +1049,36 @@ def test_next_year_continues_routes_with_the_same_ranges_of_houses():
     }
 
 
+@pytest.mark.parametrize(
+    ("key", "this_year", "next_year"),
+    [
+        # Next year's route has the even side only ("visi lyginiai"): the odd houses may be
+        # another route's from 1 January.
+        (
+            "marijampole",
+            "MARIJAMPOLĖS M.: Algimanto g., Vasaros g. (nuo Nr. 54 iki Nr. 186)",
+            "MARIJAMPOLĖS M.: Algimanto g., Kalno g., "
+            "Vasaros g. (nuo Nr. 54 iki Nr. 186 visi lyginiai)",
+        ),
+        # A stretch to a road ("iki A5") is no house 5.
+        (
+            "marijampole",
+            "MOKOLŲ SEN.: Skaisčiūnų k. (Ajerų g., Tarpučių g. (nuo Ajerų g. iki A5))",
+            "MOKOLŲ SEN.: Skaisčiūnų k. (Ajerų g., Tarpučių g. 5), Mokolų k.",
+        ),
+        # Birutės g.: house 64, and a stretch whose houses aren't known, in another part.
+        (
+            "sakiai",
+            "Šakių m.: Beržų g., Birutės g. (tik Nr. 64), "
+            "Šakių m. (Birutės g. (nuo Beržų g. iki Pievų g.))",
+            "Šakių m.: Beržų g., Rasų g., Birutės g. (tik Nr. 64)",
+        ),
+    ],
+)
+def test_next_year_doesnt_continue_a_route_whose_houses_are_not_known(key, this_year, next_year):
+    assert joined(key, [this_year], [next_year]) == {this_year: [2026]}
+
+
 def test_next_year_continues_a_route_with_the_same_houses_and_flats():
     # "47-6" (house 47, flat 6: Šakių r. 2027 glass) is a house as any other: the route that
     # gained Pušų g. goes on; with another flat, it waits.

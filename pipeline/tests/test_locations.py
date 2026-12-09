@@ -205,12 +205,19 @@ def test_a_street_named_only_where_a_part_of_another_starts_or_ends():
         # a house and its flat: "47-6").
         ("(nuo 16 iki 66A lyginiai)", {"16..66a even"}),
         ("41 iki 87 nelyginiai", {"41..87 odd"}),
+        ("g. (nuo Nr. 54 iki Nr. 186 visi lyginiai)", {"54..186 even"}),
         ("nuo Nr. 36", {"36.."}),
         ("Nr. 1-21 ir 2-14", {"1-21", "2-14"}),
         ("47-6", {"47-6"}),
         ("lyginiai", {"even"}),
-        # No numbers: a part named in words.
+        ("g. (tik lyginė pusė)", {"even"}),
+        # Not known: a part named in words, or a stretch to another street or a road (its own
+        # type, "g.", first, as the readers' marks write it).
         ("nuo Salos g. iki Vytauto g. sankryžos", set()),
+        ("g. (nuo Ajerų g. iki A5)", set()),
+        ("skg. (nuo Beržų g. iki Nr. 15)", set()),
+        ("(nuo Salos g. iki Vytauto g. lyginė pusė)", set()),
+        ("lyginė pusė nuo bažnyčios", set()),
     ],
 )
 def test_house_numbers(text, numbers):
@@ -222,7 +229,7 @@ def test_numbers_of_some_houses():
     reader = SectionRoutes.__new__(SectionRoutes)
     assert reader.mark("(tik Nr. 64)") == "0" and reader.numbers("15,16") is None
     reader.numbering = True
-    reader.marks = {}
+    reader._marks = {}
     assert reader.mark("(tik Nr. 64)") == "00" and reader.mark("nuo 1 iki 5") == "01"
     assert reader.numbers("00") == {"64"} and reader.numbers("01, 7") == {"1..5", "7"}
     assert reader.numbers("15,16") == {"15", "16"}

@@ -1177,7 +1177,7 @@ class Routes(SectionRoutes):
 
     def clauses(self, area: Area) -> tuple[list[tuple[Settlement, Clause]], bool]:
         self.unknown = []
-        self.marks = {}
+        self._marks = {}
         self.kind = area.kind
         self.municipality = {m.label: m for m in self.municipalities}[area.district or ""]
         self.town = _NO_TOWN

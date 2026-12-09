@@ -811,15 +811,24 @@ def _readings(reader, area: Area) -> tuple[dict[int, frozenset[_Reading]], dict[
             reader.numbering = numbering
     readings: dict[int, set[_Reading]] = defaultdict(set)
     numbers: dict[int, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    unknown: dict[int, set[str]] = defaultdict(set)
     for settlement, c in clauses:
         streets = None if c.streets is None else frozenset(c.streets)
         reading = _Reading(streets, c.extra, frozenset(c.excluded), c.bound, c.part, c.fallback)
         readings[settlement.code].add(reading)
         for street, number in c.numbers:
             numbers[settlement.code][street].add(number)
+        if c.extra:
+            # Some houses of a street whose numbers this clause doesn't keep: not known, even
+            # where another clause of the settlement names some ("Šakių m.: Birutės g. (tik Nr.
+            # 64), Šakių m. (Birutės g. (nuo Beržų g. iki Pievų g.))").
+            unknown[settlement.code] |= set(c.streets or ()) - {s for s, _ in c.numbers}
     return (
         {code: frozenset(found) for code, found in readings.items()},
-        {code: {k: frozenset(v) for k, v in found.items()} for code, found in numbers.items()},
+        {
+            code: {k: frozenset(v) for k, v in found.items() if k not in unknown[code]}
+            for code, found in numbers.items()
+        },
     )
 
 
