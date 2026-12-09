@@ -18,6 +18,7 @@ import {
   type GuideCategory,
   type GuideItem,
   type GuideLanguage,
+  guideCaption,
   guideItem,
   guideLanguage,
   isKind,
@@ -31,7 +32,7 @@ import {
   unknownKinds,
 } from '@/lib/guide';
 import { useMotion } from '@/lib/motion';
-import { placeLabel, resolvePlace, sourcePageUrl } from '@/lib/resolve';
+import { resolvePlace, sourcePageUrl } from '@/lib/resolve';
 import { useSchedule } from '@/store/schedule';
 import { useSettings } from '@/store/settings';
 import { fonts, radius, spacing, useTheme } from '@/theme';
@@ -73,7 +74,7 @@ export default function Guide() {
   const unknown = data ? unknownKinds(place, resolved) : [];
   // Containers whose tips of the region are another company's (Kaišiadorių r. food waste).
   const other = data ? otherBins(place, resolved) : [];
-  const placeName = placeLabel(place, resolved).name;
+  const caption = guideCaption(place, resolved);
   const browsing = !deferred.trim() && !category;
   const results = useMemo(
     () =>
@@ -102,7 +103,7 @@ export default function Guide() {
               returnKeyType="search"
             />
             <AppText variant="caption" muted>
-              {region && placeName ? t('guide.forPlace', { place: placeName }) : t('guide.general')}
+              {caption.key === 'forPlace' ? t('guide.forPlace', { place: caption.place }) : t(`guide.${caption.key}`)}
             </AppText>
           </View>
           <ScrollView

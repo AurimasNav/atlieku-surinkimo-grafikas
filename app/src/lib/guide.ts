@@ -1,5 +1,5 @@
 import { GUIDE_ITEMS } from './guide-items';
-import { isCustomArea, type Place, type Resolved } from './resolve';
+import { isCustomArea, type Place, placeLabel, type Resolved } from './resolve';
 import { normalizeForSearch, WASTE_KINDS, type WasteKind } from './schedule';
 
 /**
@@ -244,6 +244,23 @@ export function unknownKinds(place: Place | null, resolved: Resolved): WasteKind
 export function otherBins(place: Place | null, resolved: Resolved): WasteKind[] {
   if (!place || place.kauno) return [];
   return OTHER_BINS.get(resolved.location?.provider ?? '') ?? [];
+}
+
+/**
+ * The line above the guide's items: whose advice they are. `forPlace` names the place (its
+ * location or Kauno r. address); `forYourPlace` is a place without a name (rows picked by hand,
+ * or only the user's own schedules) whose containers are known; `general` is the advice without
+ * a place. A company without rules of a region here (regionOf) gets the general rules, but the
+ * advice is still the place's, as its containers decide where things go (food waste "not
+ * collected" where the data has no food waste row), so the caption names it too.
+ */
+export type GuideCaption = { key: 'forPlace'; place: string } | { key: 'forYourPlace' } | { key: 'general' };
+
+export function guideCaption(place: Place | null, resolved: Resolved): GuideCaption {
+  const { name } = placeLabel(place, resolved);
+  if (name) return { key: 'forPlace', place: name };
+  // Without a location, a company's rules come from a row the place has, so it has containers.
+  return availableKinds(place, resolved) ? { key: 'forYourPlace' } : { key: 'general' };
 }
 
 /** Where things go when the place has no container of `kind`. */

@@ -277,6 +277,7 @@
     "popular": "Dažni klausimai",
     "noResults": "Nieko nerasta. Pabandykite kitą žodį arba pasirinkite kategoriją.",
     "forPlace": "Taisyklės: {{place}}",
+    "forYourPlace": "Taisyklės jūsų vietovei",
     "general": "Bendrosios taisyklės. Pasirinkite savo vietovę, kad matytumėte, kas joje surenkama.",
     "notCollected": "{{kind}}: jūsų vietovėje nesurenkama. Vietoj to:",
     "withoutContainer": "{{kind}}: neturite konteinerio?",
