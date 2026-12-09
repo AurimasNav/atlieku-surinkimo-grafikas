@@ -73,6 +73,12 @@ See [Versions](#versions) for how releases are numbered.
 
 ## Promoting a tested build to the public
 
+The app's first public release went to **open testing** (sent for review on 2026-12-02):
+anyone can find it on Google Play as early access and join the test, and their feedback is
+private and doesn't count as ratings. While the app is only there, promote tested builds to
+*Open testing* instead of *Production* in step 1; to leave early access, promote the open
+testing release to *Production*. Both are reviewed by Google.
+
 In Google Play Console:
 
 1. *Test and release → Testing → Internal testing* → the release → **Promote release →
@@ -93,6 +99,9 @@ the build testers already have. Promote the newest internal release instead.
   the opt-in link from Play Console once; after that, test builds arrive as normal Play Store
   updates. Nobody else gets them.
 - **Larger groups:** use a *closed testing* track (email lists or Google Groups).
+- **Open testing track:** public, no list. Anyone joins from the app's Google Play page or the
+  opt-in link (*Open testing → Testers → Copy link*). Its countries are set on the track's
+  *Countries / regions* tab.
 - **New personal developer accounts** must run a *closed test* with at least 12 testers for
   14 days before they can publish to production. Check *Dashboard* in Play Console. If it
   applies, add a closed testing track and send builds there in addition to internal testing.
