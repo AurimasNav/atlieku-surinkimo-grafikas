@@ -73,11 +73,12 @@ See [Versions](#versions) for how releases are numbered.
 
 ## Promoting a tested build to the public
 
-The app's first public release went to **open testing** (sent for review on 2026-12-02):
-anyone can find it on Google Play as early access and join the test, and their feedback is
-private and doesn't count as ratings. While the app is only there, promote tested builds to
-*Open testing* instead of *Production* in step 1; to leave early access, promote the open
-testing release to *Production*. Both are reviewed by Google.
+The app went public through **open testing** (early access) on 2026-12-02. Its first
+production release, available in Lithuania (*Production → Countries / regions*), was sent for
+review on 2026-12-09. Promote tested builds to *Production*, not to *Open testing*, and pause
+the open testing track once production is live (*Testing → Open testing → Pause track*). Its
+testers still get the production updates: Google Play gives each tester the highest version of
+the tracks they can use.
 
 In Google Play Console:
 
