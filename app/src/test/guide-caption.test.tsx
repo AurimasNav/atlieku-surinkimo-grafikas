@@ -45,9 +45,9 @@ const data: ScheduleData = {
 
 const routes = { _layout: () => <Stack screenOptions={{ headerShown: false }} />, guide: Guide };
 
-async function open(place: Place | null, language: string) {
+async function open(place: Place | null, language: string, schedules: ScheduleData | null = data) {
   await i18n.changeLanguage(language);
-  useSchedule.setState({ data, error: null, refreshing: false, lastChecked: new Date().toISOString(), changes: [] });
+  useSchedule.setState({ data: schedules, error: null, refreshing: false, lastChecked: new Date().toISOString(), changes: [] });
   useSettings.setState({ onboarded: true, place, placeId: 'home', otherPlaces: [] });
   await renderRouter(routes, { initialUrl: '/guide' });
 }
@@ -71,4 +71,11 @@ it.each(LANGUAGES)('says "your place" for rows picked by hand (%s)', async (lang
 it.each(LANGUAGES)('gives the general rules without a place (%s)', async (language) => {
   await open(null, language);
   expect(await screen.findByText(i18n.t('guide.general'))).toBeOnTheScreen();
+});
+
+it('gives the general rules, as the advice does, before the schedules are on the phone', async () => {
+  // Own schedules are there without the data, but the advice doesn't use the place's containers.
+  await open({ choices: {}, custom: { household: { start: '2026-11-24', every: 2, unit: 'week' } } }, 'en', null);
+  expect(await screen.findByText(i18n.t('guide.general'))).toBeOnTheScreen();
+  expect(screen.queryByText(i18n.t('guide.forYourPlace'))).toBeNull();
 });

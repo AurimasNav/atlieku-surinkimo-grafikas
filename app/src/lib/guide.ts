@@ -248,19 +248,21 @@ export function otherBins(place: Place | null, resolved: Resolved): WasteKind[] 
 
 /**
  * The line above the guide's items: whose advice they are. `forPlace` names the place (its
- * location or Kauno r. address); `forYourPlace` is a place without a name (rows picked by hand,
- * or only the user's own schedules) whose containers are known; `general` is the advice without
- * a place. A company without rules of a region here (regionOf) gets the general rules, but the
- * advice is still the place's, as its containers decide where things go (food waste "not
- * collected" where the data has no food waste row), so the caption names it too.
+ * location or Kauno r. address). A company without rules of a region here (regionOf) gets the
+ * general rules, but the advice is still the place's: its containers decide where things go (food
+ * waste "not collected" where the data has no food waste row). `forYourPlace` is a place without
+ * a name (rows picked by hand, or only the user's own schedules) that has rows now, when the
+ * advice uses its containers (`available`, from availableKinds: none before the data is on the
+ * phone). `general` is everything else: no place, or one whose location or row is gone from the
+ * schedules (home asks to choose it again).
  */
 export type GuideCaption = { key: 'forPlace'; place: string } | { key: 'forYourPlace' } | { key: 'general' };
 
-export function guideCaption(place: Place | null, resolved: Resolved): GuideCaption {
+export function guideCaption(place: Place | null, resolved: Resolved, available: Set<WasteKind> | undefined): GuideCaption {
   const { name } = placeLabel(place, resolved);
   if (name) return { key: 'forPlace', place: name };
-  // Without a location, a company's rules come from a row the place has, so it has containers.
-  return availableKinds(place, resolved) ? { key: 'forYourPlace' } : { key: 'general' };
+  // Without a location, a company's rules come from a row the place has, so it has rows.
+  return available && resolved.areas.length ? { key: 'forYourPlace' } : { key: 'general' };
 }
 
 /** Where things go when the place has no container of `kind`. */

@@ -74,7 +74,7 @@ export default function Guide() {
   const unknown = data ? unknownKinds(place, resolved) : [];
   // Containers whose tips of the region are another company's (Kaišiadorių r. food waste).
   const other = data ? otherBins(place, resolved) : [];
-  const caption = guideCaption(place, resolved);
+  const caption = guideCaption(place, resolved, available);
   const browsing = !deferred.trim() && !category;
   const results = useMemo(
     () =>
