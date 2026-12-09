@@ -704,7 +704,7 @@ def combine(
         base = max(started) if started else min(years)
         current: dict[frozenset, list[Area]] = defaultdict(list)
         for _, area in years[base]:
-            current[reader.signature(area)].append(area)
+            current[_signature(reader, area)].append(area)
         for year in sorted(years):
             if year == base:
                 continue
@@ -714,7 +714,7 @@ def combine(
                     f"only {len(years[year])} {kind} routes in the {year} file "
                     f"(expected at least {minimum})"
                 )
-            signatures = {id(area): reader.signature(area) for _, area in years[year]}
+            signatures = {id(area): _signature(reader, area) for _, area in years[year]}
             times = Counter(signatures.values())
             continued: set[int] = set()
             continuing: set[int] = set()  # next year's routes that continue one of this year's
@@ -757,6 +757,22 @@ def combine(
                     if id(area) not in continued
                 ]
     return warnings
+
+
+def _signature(reader, area: Area) -> frozenset:
+    """What the route covers (the reader's signature), and the numbers of the houses of the
+    streets it has some houses of (_readings): a route of next year that reads the same but
+    names other houses of a street is not this year's (gained_places decides)."""
+    signature = reader.signature(area)
+    if not signature or getattr(reader, "numbering", None) is None:
+        return signature
+    _, houses = _readings(reader, area)
+    return signature | {
+        ("houses", code, street, number)
+        for code, found in houses.items()
+        for street, numbers in found.items()
+        for number in numbers
+    }
 
 
 class _Reading(NamedTuple):

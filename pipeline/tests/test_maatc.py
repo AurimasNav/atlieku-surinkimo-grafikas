@@ -1019,10 +1019,11 @@ SAKIU_M = "Šakių m.: Beržų g., Birutės g. (tik Nr. 64), V. Kudirkos g. (tik
         ("Birutės g. (tik Nr. 64), V. Kudirkos g. (tik 11, 11B, 13)", False),
     ],
 )
-def test_next_year_continues_a_route_with_the_same_houses_of_a_street(houses, continues):
-    # Next year's route also gains Pievų g. (a route that reads the same is the same route).
+@pytest.mark.parametrize("gained", ["", ", Pievų g."])
+def test_next_year_continues_a_route_with_the_same_houses_of_a_street(houses, continues, gained):
+    # Next year's route has the same streets, or Pievų g. more.
     other = "Šakių m.: Žalgirio g."
-    dates = joined("sakiai", [SAKIU_M, other], [f"Šakių m.: Beržų g., {houses}, Pievų g.", other])
+    dates = joined("sakiai", [SAKIU_M, other], [f"Šakių m.: Beržų g., {houses}{gained}", other])
     assert dates[SAKIU_M] == ([2026, 2027] if continues else [2026])
     assert dates[other] == [2026, 2027]
 
