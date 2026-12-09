@@ -165,11 +165,11 @@ _FIXES: tuple[tuple[re.Pattern[str], object], ...] = (
     (re.compile(r"\s*\(\s*įskaitant\b(?:[^()]|\([^()]*\))*\)"), ""),
     # A street's houses after a comma: "Miško g., (1, 1A, 3)", "Gedimino g., 1-18,".
     (re.compile(rf"\b({_STREET})\.\s*,\s*(?=\()"), r"\1. "),
-    (re.compile(rf"\b({_STREET})\.,\s*{_HOUSES}(?=\s*[,;.]|\s*$)"), r"\1. 0"),
+    (re.compile(rf"\b({_STREET})\.,\s*{_HOUSES}(?=\s*[,;.]|\s*$)"), aratc._houses_after),
     # Some houses of a street, as a house number tells aratc.Routes: one more choice for it;
     # in a bracket or not: "Miško g. (1, 1A, 3)", "Striūpų g. Tik nr. 64, 65, 67".
-    (re.compile(rf"\b({_STREET})\.\s*\(\s*(?:(?i:tik)\s+)?{_HOUSES}\s*\)\.?"), r"\1. 0"),
-    (re.compile(rf"\b({_STREET})\.\s+(?i:tik)\s+{_HOUSES}(?=\s*[,;.)]|\s*$)"), r"\1. 0"),
+    (re.compile(rf"\b({_STREET})\.\s*\(\s*(?:(?i:tik)\s+)?{_HOUSES}\s*\)\.?"), aratc._houses_after),
+    (re.compile(rf"\b({_STREET})\.\s+(?i:tik)\s+{_HOUSES}(?=\s*[,;.)]|\s*$)"), aratc._houses_after),
     # "Ramybės g. ir Jurginų g.": two streets.
     (re.compile(rf"\b({_STREET})\.\s+ir\s+(?=[{_UPPER}])"), r"\1., "),
     # "Puskelnių k. SB.": the garden community of the village, whose addresses are its.
@@ -235,9 +235,7 @@ class Routes(aratc.Routes):
         return BY_PROVIDER[provider.id]
 
     def spellings(self, text: str) -> str:
-        for pattern, replacement in _FIXES:
-            text = pattern.sub(replacement, text)
-        return text
+        return aratc.apply_fixes(_FIXES, text, self.mark)
 
     def prepare(self, areas: list[Area]) -> None:
         """The settlements the rows of each kind name, not as part of a whole eldership: a

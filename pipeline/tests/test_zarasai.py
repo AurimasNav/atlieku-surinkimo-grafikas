@@ -1215,13 +1215,14 @@ def test_until_new_year_next_years_routes_continue_this_years(scan, monkeypatch)
     first = rows_of(data, "Zarasai", "packaging", street="S. Nėries g.")
     assert first[0]["dates"][-1] == "2027-12-20"
     combined = [w for w in warnings if "route" in w and w.startswith("household")]
-    assert len([w for w in combined if "doesn't match one 2026 route" in w]) == 5
-    assert len([w for w in combined if "has no dates for 2027" in w]) == 5
+    assert len([w for w in combined if "doesn't match one 2026 route" in w]) == 2
+    assert len([w for w in combined if "has no dates for 2027" in w]) == 2
     assert not [w for w in warnings if "Bikūnų k." in w or "Rokėnų k." in w]
-    assert (
-        "household: the 2027 route 'Imbrado sen. Zablatiškių k., Julijanavos k., Karčiomkos k., '"
-        " doesn't match one 2026 route; its dates are left out until 2027"
-    ) in warnings
+    # A route with some houses of a street goes on when 2027's lists the same houses: Imbrado
+    # sen.'s, with "Kiviškių k. Suvieko kel. 21, 22" both years, gained Knipiškės.
+    assert not [w for w in combined if "Zablatiškių k." in w]
+    julijanava = dates_of(data, "Julijanava", district="Imbrado")
+    assert {"2026-12-15", "2027-01-19", "2027-12-21"} <= set(julijanava)
     assert data["coverage"]["packaging"]["to"] == "2027-12-28"
     # Food waste: each place 2027's scan names again gets its 2027 dates now (Zarasai's streets,
     # Dusetų m., Dusetų vs.); Užtiltės k., which it no longer names, keeps 2026's.

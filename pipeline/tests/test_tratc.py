@@ -650,9 +650,30 @@ def test_what_next_years_route_has_of_a_settlement():
     assert not covers(street, whole, alone=False)
     assert not covers(street, readings(reading(excluded={"s1"})), alone=True)
     assert not covers(street, readings(reading({"s1"}, extra=True)), alone=True)
-    # Some houses of a street: the reading doesn't keep their numbers, so never.
+    # Some houses of a street: each house this year's names, or all of the street.
     houses = readings(reading({"s1"}, extra=True))
+    numbers = {"s1": frozenset({"64", "7a..65 odd"})}
+    assert covers(houses, houses, alone=False, houses=(numbers, numbers))
+    more = {"s1": frozenset({"64", "7a..65 odd", "66"})}
+    assert covers(houses, houses, alone=False, houses=(numbers, more))
+    assert not covers(houses, houses, alone=False, houses=(numbers, {"s1": frozenset({"64"})}))
+    assert not covers(houses, houses, alone=False, houses=(numbers, {"s2": numbers["s1"]}))
+    assert covers(houses, readings(reading({"s1", "s2"})), alone=False, houses=(numbers, {}))
+    assert covers(houses, whole, alone=True, houses=(numbers, {}))
+    assert not covers(houses, whole, alone=False, houses=(numbers, {}))
+    # Numbers the reader doesn't keep, or of streets we don't recognise: never.
     assert not covers(houses, houses, alone=True)
+    assert not covers(houses, houses, alone=True, houses=({}, numbers))
+    unknown = readings(reading(set(), extra=True))
+    assert not covers(unknown, unknown, alone=True, houses=(numbers, numbers))
+    # The rest of the settlement as without them: a stretch the same, a street named.
+    stretch_houses = readings(reading({"s2"}, bound=True), reading({"s1"}, extra=True))
+    assert covers(stretch_houses, stretch_houses, alone=False, houses=(numbers, numbers))
+    gained = readings(*stretch_houses, reading({"s3"}, extra=True))
+    assert not covers(stretch_houses, gained, alone=False, houses=(numbers, numbers))
+    streets_houses = readings(reading({"s2"}), reading({"s1"}, extra=True))
+    assert not covers(streets_houses, houses, alone=False, houses=(numbers, numbers))
+    assert covers(streets_houses, readings(reading({"s2", "s4"}), *houses), False, (numbers, more))
     # A stretch of a street (its ends), the eldership's villages: read the same only.
     stretch = readings(reading({"s1"}), reading({"s2", "s3"}, bound=True))
     assert covers(stretch, stretch, alone=False)

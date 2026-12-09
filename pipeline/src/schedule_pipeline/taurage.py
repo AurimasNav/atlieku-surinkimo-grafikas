@@ -1015,7 +1015,7 @@ class Routes(SectionRoutes):
                 found = self.street_parts(targets, part, head, name, kind, houses)
                 if not any(keys for _, keys, *_ in found) and (kind or houses):
                     found = [
-                        (stop, keys, houses, set())
+                        (stop, keys, houses, set(), None)
                         for stop, keys in self.neighbour(targets, stops, head, name, kind)
                     ]
                 if any(keys for _, keys, *_ in found):

@@ -919,6 +919,140 @@ def test_next_year_continues_routes_of_the_same_places():
         )
 
 
+@pytest.mark.parametrize(
+    ("key", "text", "numbers"),
+    [
+        # maatc's spellings: in a bracket with "tik", after "Tik nr.", after a comma.
+        (
+            "sakiai",
+            "Šakių m.: Birutės g. (tik Nr. 64), V. Kudirkos g. (tik 11, 11A, 13)",
+            {"Birutės g.": {"64"}, "V. Kudirkos g.": {"11", "11a", "13"}},
+        ),
+        (
+            "sakiai",
+            "Šakių m.: Beržų g. Šakių sen.: Aržuolupių k (Striūpų g. Tik nr. 64, 65, 67)",
+            {"Striūpų g.": {"64", "65", "67"}},
+        ),
+        ("marijampole", "MARIJAMPOLĖS M.: Kalno g., 1-18, Algimanto g.", {"Kalno g.": {"1-18"}}),
+        # aratc's: a range in a bracket, or after the street.
+        (
+            "marijampole",
+            "MARIJAMPOLĖS M.: Vilkaviškio g. (nuo 16 iki 66A lyginiai).",
+            {"Vilkaviškio g.": {"16..66a even"}},
+        ),
+        (
+            "marijampole",
+            "MARIJAMPOLĖS M.: Algimanto g., Vilkaviškio g. nuo 1 iki 36, Kalno g.",
+            {"Vilkaviškio g.": {"1..36"}},
+        ),
+        # Written as numbers: a house with its flat, a hyphen after the street's type.
+        (
+            "sakiai",
+            "Kudirkos Naumiesčio sen.: Kudirkos Naumiesčio m.(Vytauto g. 2-3, 1, 47 - 6)",
+            {"Vytauto g.": {"1", "2-3", "47-6"}},
+        ),
+    ],
+)
+def test_some_houses_of_a_street_keep_their_numbers(key, text, numbers):
+    # For tratc.gained_places (SectionRoutes.numbering): the route reads as without them,
+    # its warnings too.
+    municipality = maatc.BY_PROVIDER[key]
+    reader = maatc.Routes(Index(registry(key)), municipality.provider, defaultdict(dict))
+    area = Area("household", text, district=municipality.label, provider=key)
+    reader.prepare([area])
+    plain, _ = reader.clauses(area)
+    unknown = reader.unknown
+    reader.numbering = True
+    numbered, _ = reader.clauses(area)
+    reader.numbering = False
+    assert reader.unknown == unknown
+    assert [(s, dataclasses.replace(c, numbers=frozenset())) for s, c in numbered] == plain
+    assert not any(c.numbers for _, c in plain)
+    labels = {street_key(t): t.label for s, _ in plain for t in s.streets}
+    _, houses = maatc.tratc._readings(reader, area)
+    assert not reader.numbering
+    assert {labels[k]: v for found in houses.values() for k, v in found.items()} == numbers
+
+
+def joined(key, this_year, next_year, kind="household"):
+    """The dates each route of this year has in December, its 2027 route's joined
+    (tratc.combine), by name."""
+    municipality = dataclasses.replace(maatc.BY_PROVIDER[key], min_areas={})
+
+    def read(year, names):
+        return ParseResult(
+            [
+                Area(
+                    kind,
+                    name,
+                    district=municipality.label,
+                    dates={date(year, 1, 4 + i)},
+                    provider=key,
+                )
+                for i, name in enumerate(names)
+            ]
+        )
+
+    before, after = read(2026, this_year), read(2027, next_year)
+    file = SourceFile(kind, f"{UPLOADS}x.pdf", "x.pdf")
+    maatc.tratc.combine([(file, before), (file, after)], registry(key), DECEMBER, municipality)
+    return {a.name: sorted(d.year for d in a.dates) for a in before.areas}
+
+
+DECEMBER = date(2026, 12, 9)
+SAKIU_M = "Šakių m.: Beržų g., Birutės g. (tik Nr. 64), V. Kudirkos g. (tik 11, 11A, 13)"
+
+
+@pytest.mark.parametrize(
+    ("houses", "continues"),
+    [
+        # Šakių r. 2027: the same houses. Written otherwise counts the same.
+        ("Birutės g. (tik Nr. 64), V. Kudirkos g. (tik 11, 11A, 13)", True),
+        ("Birutės g. (Nr. 64), V. Kudirkos g. (tik 13, 11 A, 11)", True),
+        # More houses of the street, or all of it: each of this year's houses is on it.
+        ("Birutės g. (tik Nr. 64, 66), V. Kudirkos g. (tik 11, 11A, 13)", True),
+        ("Birutės g., V. Kudirkos g. (tik 11, 11A, 13)", True),
+        # Another house, or one fewer: a house of this year's may be another route's from 1
+        # January.
+        ("Birutės g. (tik Nr. 66), V. Kudirkos g. (tik 11, 11A, 13)", False),
+        ("Birutės g. (tik Nr. 64), V. Kudirkos g. (tik 11, 13)", False),
+        ("Birutės g. (tik Nr. 64), V. Kudirkos g. (tik 11, 11B, 13)", False),
+    ],
+)
+def test_next_year_continues_a_route_with_the_same_houses_of_a_street(houses, continues):
+    # Next year's route also gains Pievų g. (a route that reads the same is the same route).
+    other = "Šakių m.: Žalgirio g."
+    dates = joined("sakiai", [SAKIU_M, other], [f"Šakių m.: Beržų g., {houses}, Pievų g.", other])
+    assert dates[SAKIU_M] == ([2026, 2027] if continues else [2026])
+    assert dates[other] == [2026, 2027]
+
+
+def test_next_year_continues_routes_with_the_same_ranges_of_houses():
+    # Marijampolė's 2027 file merges two town routes, each with one side of Vilkaviškio g.: both
+    # go on. A side that changed waits.
+    odd = "MARIJAMPOLĖS M.: A. Tatarės g., Vilkaviškio g. (nuo 7A iki 65 nelyginiai)"
+    even = "MARIJAMPOLĖS M.: Algimanto g., Vilkaviškio g. (nuo 16 iki 66A lyginiai)."
+    assert joined("marijampole", [odd, even], [f"{odd}, Kalno g. {even}"]) == {
+        odd: [2026, 2027],
+        even: [2026, 2027],
+    }
+    changed = odd.replace("nelyginiai", "lyginiai")
+    assert joined("marijampole", [odd, even], [f"{changed}, Kalno g. {even}"]) == {
+        odd: [2026],
+        even: [2026, 2027],
+    }
+
+
+def test_next_year_continues_a_route_with_the_same_houses_and_flats():
+    # "47-6" (house 47, flat 6: Šakių r. 2027 glass) is a house as any other: the route that
+    # gained Pušų g. goes on; with another flat, it waits.
+    route = "Kudirkos Naumiesčio sen.: Kudirkos Naumiesčio m.(Vytauto g.1, 2-3, 47-6)"
+    same = "Kudirkos Naumiesčio sen.: Kudirkos Naumiesčio m.(Pušų g., Vytauto g. 2-3, 1, 47 - 6)"
+    other = "Kudirkos Naumiesčio sen.: Kudirkos Naumiesčio m.(Pušų g., Vytauto g.1, 2-3, 47-7)"
+    assert joined("sakiai", [route], [same], "glass") == {route: [2026, 2027]}
+    assert joined("sakiai", [route], [other], "glass") == {route: [2026]}
+
+
 def test_one_folder_for_the_five(parts, tmp_path):
     built = [
         (maatc.BY_PROVIDER[key].provider, {**data, "warnings": len(warnings)})

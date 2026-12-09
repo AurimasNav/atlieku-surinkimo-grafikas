@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
@@ -65,6 +66,52 @@ class Clause:
     # A part of the settlement named in words ("nuo Klaipėdos pusės iki Pervalkos g."): a street
     # it leaves out is in the settlement's other parts, unless a row names it.
     part: bool = False
+    # The house numbers of an `extra` clause's streets, (street key, number as house_numbers
+    # writes it), where the reader keeps them (SectionRoutes.numbering): tratc.gained_places
+    # compares them; a street without any is some houses of it, which ones not kept.
+    numbers: frozenset[tuple[str, str]] = frozenset()
+
+
+# House numbers as house_numbers reads them: a number, its letter, and the end of a range after a
+# hyphen or "iki" ("16 iki 66A", "17 nr. iki 47 nr."), then which side of the street; or one end
+# only ("nuo Nr. 36", "iki 12").
+_NUMBERS = re.compile(
+    r"(?:(?P<since>\bnuo\b)|(?P<until>\biki\b))?\s*(?:nr\b\.?)?\s*"
+    r"(?P<first>\d+)\s*(?P<letter>[a-z](?![a-z]))?"
+    r"(?:\s*(?:nr\b\.?)?\s*(?P<to>-|–|\biki\b)\s*(?:nr\b\.?)?\s*"
+    r"(?P<last>\d+)\s*(?P<last_letter>[a-z](?![a-z]))?)?"
+    r"(?:\s*(?:nr\b\.?)?\s*(?P<side>(?:ne)?lygin\w*))?"
+)
+_SIDE = re.compile(r"\b(?P<side>(?:ne)?lygin\w*)")
+
+
+def house_numbers(text: str) -> frozenset[str]:
+    """The houses a text of some houses of a street names, written one way whatever the file's
+    way: "Nr. 64" and "(tik 64)" are "64"; "11 A" is "11a"; "nuo 16 iki 66A lyginiai" and "16
+    iki 66A lyginiai" are "16..66a even"; "nuo Nr. 36" is "36.."; "3-7" stays "3-7" (a range, or
+    house 3 and its flat 7: the files write both so); "lyginiai" alone is "even". Neither the
+    order nor the words ("tik", "nr.", "ir") count. Empty: no numbers ("nuo Salos g. iki Vytauto
+    g. sankryžos").
+    """
+    plain = unicodedata.normalize("NFD", text.casefold())
+    plain = "".join(c for c in plain if unicodedata.category(c) != "Mn")
+    found: set[str] = set()
+    for m in _NUMBERS.finditer(plain):
+        first = m["first"] + (m["letter"] or "")
+        number = first
+        if m["to"]:
+            last = m["last"] + (m["last_letter"] or "")
+            number = f"{first}-{last}" if m["to"] in "-–" else f"{first}..{last}"
+        elif m["since"]:
+            number = f"{first}.."
+        elif m["until"]:
+            number = f"..{first}"
+        if m["side"]:
+            number += " odd" if m["side"].startswith("ne") else " even"
+        found.add(number)
+    if not found:
+        found = {"odd" if m["side"].startswith("ne") else "even" for m in _SIDE.finditer(plain)}
+    return frozenset(found)
 
 
 @dataclass
@@ -1263,6 +1310,18 @@ _SECTION_ITEM = re.compile(
     r"(?:\s*(?P<houses>\d+\s*[A-Za-z]?(?:\s*[,;]\s*\d+\s*[A-Za-z]?)*))?",
     re.U,
 )
+# Where a street's house numbers start, after its type: "Vytauto g. 2-3, ..." (the item's
+# `houses` don't take a hyphen, "3").
+_AFTER_TYPE = re.compile(r"\b(?:g|al|pl|skg|aklg|tak|a)\b\.?\s*(?=\d)")
+
+
+def _houses_written(part: str, houses: str | None) -> str | None:
+    """The text of the house numbers of a street's part: after the street's type, else as the
+    item read them ("Pušų 14")."""
+    found = list(_AFTER_TYPE.finditer(part))
+    return part[found[-1].end() :] if found else houses
+
+
 # More houses of the street before it, in a list: "15", "2B", and a house with its flat after a
 # hyphen ("47-6": house 47, flat 6, as a flat's address is written; "34A-1"). Šakių r.'s 2027
 # glass file lists "Vytauto g.1, 2-3, 3, ...". A range of houses ("11-17") is some houses too.
@@ -1317,8 +1376,11 @@ class _Stop:
     excluded: set[str] = field(default_factory=set)
     # Streets where the route's part of another street starts or ends (street_range).
     bounds: set[str] = field(default_factory=set)
+    # The numbers of the houses of `houses` (house_numbers); None: some houses not kept.
+    numbers: dict[str, set[str] | None] = field(default_factory=dict)
 
-    def add(self, keys: set[str], houses: bool) -> None:
+    def add(self, keys: set[str], houses: bool, numbers: frozenset[str] | None = None) -> None:
+        """`numbers`: the numbers of the houses, if `houses` and the reader keeps them."""
         if not keys:
             return
         if self.streets is None:
@@ -1326,6 +1388,9 @@ class _Stop:
         if houses:
             self.houses |= keys
             self.streets -= keys
+            for key in keys:
+                known = self.numbers.get(key, set())
+                self.numbers[key] = None if known is None or not numbers else known | numbers
         else:
             self.streets |= keys
 
@@ -1334,7 +1399,10 @@ class _Stop:
             return [Clause(area_id, None, excluded=frozenset(self.excluded))]
         result = [Clause(area_id, set(self.streets))] if self.streets else []
         if houses := self.houses - self.streets:
-            result.append(Clause(area_id, houses, extra=True))
+            numbers = frozenset(
+                (key, number) for key in houses for number in self.numbers.get(key) or ()
+            )
+            result.append(Clause(area_id, houses, extra=True, numbers=numbers))
         if bounds := self.bounds - self.streets - self.houses:
             result.append(Clause(area_id, bounds, bound=True))
         # Only streets we don't recognise: some of the settlement, not the whole.
@@ -1374,6 +1442,30 @@ class SectionRoutes:
     # A settlement or a street with its type and house numbers: a reader of its own may know
     # more types (pratc.Places).
     item = _SECTION_ITEM
+    # Whether to keep the numbers of some houses of a street (Clause.numbers), for
+    # tratc.gained_places: the readers that write some houses as the house number "0" (mark)
+    # then write each as a number of its own, read back by `numbers`. Off, they read as before.
+    numbering = False
+    marks: dict[str, str] = {}  # noqa: RUF012 (set per row by clauses)
+
+    def mark(self, houses: str) -> str:
+        """Some houses of a street, as the house number that stands for them in a route's text:
+        "0"; when `numbering`, a number of their own ("00", "01", ...; no house number
+        starts with 0) that `numbers` reads back as `houses`."""
+        if not self.numbering:
+            return "0"
+        token = f"0{len(self.marks)}"
+        self.marks = {**self.marks, token: houses}
+        return token
+
+    def numbers(self, text: str | None) -> frozenset[str] | None:
+        """The house numbers a part writes (house_numbers), its marks read back; None when not
+        `numbering`, or when it writes none, or a "0" no mark gave: which houses isn't known."""
+        if not self.numbering or not text:
+            return None
+        written = re.sub(r"\b0\d+\b", lambda m: f" {self.marks.get(m[0], m[0])} ", text)
+        found = house_numbers(written)
+        return found if found and "0" not in found else None
 
     def __init__(self, index: Index, provider: Provider, variants: dict[int, dict[str, str]]):
         self.index = index
@@ -1484,14 +1576,15 @@ class SectionRoutes:
         kind: str | None,
         houses: bool,
         ranged: str | None = None,
-    ) -> list[tuple[_Stop, set[str], bool, set[str]]]:
+    ) -> list[tuple[_Stop, set[str], bool, set[str], frozenset[str] | None]]:
         """What a street of a section says about each settlement it may be of (`targets`): the
         streets (`head`, its `name`, `kind` and whether `houses` follow, as the reader reads the
-        part), whether only some houses of them, and the streets where the route's part of them
-        starts or ends (street_range, Clause.bound): "Dariaus ir Girėno g. nuo Stoties g." is
-        Dariaus ir Girėno g., with Stoties g. a bound; a range of house numbers ("Stoties g. nuo
-        5 iki 20") is read as the reader reads the part. `ranged`: the part as the file writes
-        it, where the reader has written its range otherwise (aratc.Routes).
+        part), whether only some houses of them, the streets where the route's part of them
+        starts or ends (street_range, Clause.bound), and the houses' numbers (`numbers`):
+        "Dariaus ir Girėno g. nuo Stoties g." is Dariaus ir Girėno g., with Stoties g. a bound;
+        a range of house numbers ("Stoties g. nuo 5 iki 20") is read as the reader reads the
+        part. `ranged`: the part as the file writes it, where the reader has written its range
+        otherwise (aratc.Routes).
 
         The readers of sections with a copy of `section` of their own share this, so a street's
         range is read the same way whichever reader reads its file."""
@@ -1501,24 +1594,27 @@ class SectionRoutes:
             street, bounds = self.ranged(target.settlement, ranged or part)
             item = self.item.fullmatch(street) if bounds else None
             if item:
-                some = bool(item["houses"])
+                some, written = bool(item["houses"]), _houses_written(street, item["houses"])
                 keys = self.streets(target.settlement, street, item["name"], item["type"], True)
             else:
                 some, bounds = houses, set()
+                own = self.item.fullmatch(head)
+                written = _houses_written(head, own and own["houses"])
                 keys = self.streets(target.settlement, head, name, kind, loose)
-            found.append((target, keys, some, bounds))
+            found.append((target, keys, some, bounds, self.numbers(written) if some else None))
         return found
 
     @staticmethod
     def add_streets(
-        found: list[tuple[_Stop, set[str], bool, set[str]]], stops: list[_Stop]
+        found: list[tuple[_Stop, set[str], bool, set[str], frozenset[str] | None]],
+        stops: list[_Stop],
     ) -> list[tuple[_Stop, set[str]]]:
         """Gives each settlement the streets street_parts found of it (and puts it in `stops`).
         The streets found, for house numbers after them."""
-        for target, keys, some, bounds in found:
+        for target, keys, some, bounds, numbers in found:
             if not keys:
                 continue
-            target.add(keys, some)
+            target.add(keys, some, numbers)
             target.bounds |= bounds
             if target not in stops:
                 stops.append(target)
@@ -1527,6 +1623,7 @@ class SectionRoutes:
     def clauses(self, area: Area) -> tuple[list[tuple[Settlement, Clause]], bool]:
         self.unknown = []
         self.kind = area.kind
+        self.marks = {}
         text = clean_text(area.name)
         for written, registered in self.provider.aliases:
             text = text.replace(written, registered)
@@ -1570,7 +1667,7 @@ class SectionRoutes:
             if _HOUSE.fullmatch(head):
                 # "Dariaus ir Girėno g. 138a, 103": more houses of that street.
                 for stop, keys in last:
-                    stop.add(keys, houses=True)
+                    stop.add(keys, houses=True, numbers=self.numbers(head))
                 continue
             match = _SECTION_ITEM.fullmatch(head)
             name, numerals, kind = match.group("name", "numerals", "type") if match else ("",) * 3
@@ -1610,7 +1707,7 @@ class SectionRoutes:
         for part in _section_parts(text):
             if _HOUSE.fullmatch(part):
                 for stop, keys in [] if excluding else last:
-                    stop.add(keys, houses=True)
+                    stop.add(keys, houses=True, numbers=self.numbers(part))
                 continue
             match = _SECTION_ITEM.fullmatch(part)
             if not match or not (_STREET_TYPE.search(f" {fold(part)} ") or match["houses"]):
@@ -1633,7 +1730,8 @@ class SectionRoutes:
                     # Only some houses left out: the rest of the street stays in the route.
                     stop.excluded |= set() if houses else keys
                 else:
-                    stop.add(keys, bool(item["houses"]))
+                    numbers = self.numbers(_houses_written(street, item["houses"]))
+                    stop.add(keys, bool(item["houses"]), numbers)
                     stop.bounds |= bounds
                     last.append((stop, keys))
 
@@ -1673,6 +1771,15 @@ class MixedRoutes:
 
     def reader(self, area: Area) -> RouteList | SectionRoutes:
         return self.sections if _SECTIONED.search(area.name) else self.routes
+
+    @property
+    def numbering(self) -> bool:
+        """SectionRoutes.numbering, of the reader of sections (RouteList keeps no numbers)."""
+        return self.sections.numbering
+
+    @numbering.setter
+    def numbering(self, value: bool) -> None:
+        self.sections.numbering = value
 
     def prepare(self, areas: list[Area]) -> None:
         self.sections.prepare([a for a in areas if self.reader(a) is self.sections])
