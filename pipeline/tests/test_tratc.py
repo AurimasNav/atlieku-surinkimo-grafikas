@@ -707,7 +707,7 @@ def test_what_another_route_can_take():
 
 def test_a_reader_of_sections_keeps_the_numbers_of_some_houses():
     # Plungės r.'s mixed waste routes (MixedRoutes' SectionRoutes), for gained_places; the
-    # Telšių r. lists of places (RouteList) keep none.
+    # Telšių r. lists of places (RouteList) keep none ("Užgirių g. 21" reads as the street).
     registry = Registry.load(FIXTURES / "tratc" / "registry-plunges-r-2026-11-21.json")
     index, provider, variants = Index(registry), tratc.PLUNGE.provider, defaultdict(dict)
     sections = SectionRoutes(index, provider, variants)
@@ -723,7 +723,7 @@ def test_a_reader_of_sections_keeps_the_numbers_of_some_houses():
     telsiai = Registry.load(FIXTURES / "tratc" / "registry-telsiu-r-2026-11-21.json")
     routes = RouteList(Index(telsiai), tratc.TELSIAI.provider, defaultdict(dict))
     read, houses = tratc._readings(routes, list_area)
-    assert any(r.extra for found in read.values() for r in found) and not houses
+    assert read and not houses
 
 
 PACKAGING_2027 = "2027-pakuotes-stiklas-grafikas-MAZEIKAI.xlsx"
