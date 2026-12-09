@@ -67,9 +67,11 @@ See [Versions](#versions) for how releases are numbered.
   upload) are the number of commits on `main`, which only grows. Don't rewrite `main`'s
   history once releases exist.
 - **Crash reports stay readable:** the Release workflow uploads R8's mapping file with each
-  bundle, and the bundle carries the native libraries' symbol tables
+  bundle, and the bundle carries the symbol tables of the native libraries built with the app
   (`app/plugins/with-native-debug-symbols.js`), so Play Console shows readable Java and native
-  stack traces.
+  stack traces. Prebuilt libraries such as Hermes come already stripped, so Play Console still
+  warns that the bundle "contains native code, and you've not uploaded debug symbols". The
+  warning doesn't block a release; ignore it.
 
 ## Promoting a tested build to the public
 
