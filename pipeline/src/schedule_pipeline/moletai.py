@@ -159,7 +159,7 @@ class Routes(aratc.Routes):
     def spellings(self, text: str) -> str:
         """The rows' names written as aratc.Routes reads them (self.kind is the row's)."""
         self.part = None
-        text = _SOME_HOUSES.sub(r"\1. 0", text)
+        text = _SOME_HOUSES.sub(lambda m: f"{m[1]}. {self.mark(m[0])}", text)
         if text.startswith("Molėtų m.:"):
             return f"{TOWN} sen.:{text.removeprefix('Molėtų m.:')}"
         route = _ROUTE.fullmatch(text)
