@@ -366,5 +366,5 @@ def test_some_houses_of_a_street_keep_their_numbers():
     area = Area("household", text, district=raseiniai.LABEL, provider="raseiniai")
     _, houses = tratc._readings(reader, area)
     (town,) = houses.values()
-    assert sorted(town.values()) == [{"1-14"}, {"36.."}]
+    assert sorted(sorted(v) for v in town.values()) == [["1-14"], ["36.."]]
     assert not reader.unknown

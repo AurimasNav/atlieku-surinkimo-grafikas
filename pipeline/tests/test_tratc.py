@@ -715,8 +715,8 @@ def test_a_reader_of_sections_keeps_the_numbers_of_some_houses():
     text = "Plungės miesto sen.: Plungė, Ryto g. 15, 16; Aušros g. 20, 22"
     area = Area("household", text, district="Plungės r.", provider="plunge")
     _, houses = tratc._readings(reader, area)
-    numbers = sorted(v for town in houses.values() for v in town.values())
-    assert numbers == [{"15", "16"}, {"20", "22"}]
+    numbers = sorted(sorted(v) for town in houses.values() for v in town.values())
+    assert numbers == [["15", "16"], ["20", "22"]]
     assert not sections.numbering
     text = "Ryškėnų seniūnija: Galkančiai, Užgirių g. 21, Telšiai"
     list_area = Area("household", text, provider="telsiai")
