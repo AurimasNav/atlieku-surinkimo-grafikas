@@ -951,6 +951,11 @@ def test_next_year_continues_routes_of_the_same_places():
             "Kudirkos Naumiesčio sen.: Kudirkos Naumiesčio m.(Vytauto g. 2-3, 1, 47 - 6)",
             {"Vytauto g.": {"1", "2-3", "47-6"}},
         ),
+        (
+            "sakiai",
+            "Kudirkos Naumiesčio sen.: Kudirkos Naumiesčio m.Vytauto g.1, 2-3, 47 - 6, 47C",
+            {"Vytauto g.": {"1", "2-3", "47-6", "47c"}},
+        ),
     ],
 )
 def test_some_houses_of_a_street_keep_their_numbers(key, text, numbers):

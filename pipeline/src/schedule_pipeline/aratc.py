@@ -1077,8 +1077,7 @@ class Routes(SectionRoutes):
             # "Vytauto g. (nuo Geležinkelio g. iki Vingio g.)": that part of the street
             # (street_parts); failing that, some of its houses, as a range of numbers. One in a
             # settlement's bracket is some houses (_some_houses says why).
-            written = part
-            part = _RANGE_OF_HOUSES.sub(lambda m: f"{m[1]}. {self.mark(m[0])}", part)
+            written, part = part, _RANGE_OF_HOUSES.sub(r"\1. 0", part)
             head, _, rest = part.partition("(")
             spec = rest.rsplit(")", 1)[0] if rest else None
             head = head.strip(" ,;:")

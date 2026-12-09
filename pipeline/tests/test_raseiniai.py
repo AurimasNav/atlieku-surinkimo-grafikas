@@ -3,6 +3,7 @@ packaging file per eldership, one green waste file), their routes, and yesterday
 file that can't be read."""
 
 import json
+from collections import defaultdict
 from datetime import date
 from urllib.parse import unquote
 
@@ -10,8 +11,9 @@ import pytest
 from pdfplumber.utils.exceptions import PdfminerException
 from test_parsers import FIXTURES, fixture
 
-from schedule_pipeline import build, raseiniai, regions, status
+from schedule_pipeline import build, raseiniai, regions, status, tratc
 from schedule_pipeline.build import build_dataset, merge_parts
+from schedule_pipeline.locations import Index
 from schedule_pipeline.model import Area, ParseResult, SourceFile
 from schedule_pipeline.registry import Registry
 
@@ -355,3 +357,14 @@ def test_a_file_of_no_year_has_its_workbooks():
     )
     areas = raseiniai.parse_file(file, fixture("raseiniai/raseiniu-m-mka.pdf")).areas
     assert len(areas) == 3 and {d.year for a in areas for d in a.dates} == {2026}
+
+
+def test_some_houses_of_a_street_keep_their_numbers():
+    # "Taurupio g. Nr. 1-14", "Vytauto g. nuo Nr. 36": what tratc.gained_places compares.
+    reader = raseiniai.Routes(Index(registry()), raseiniai.PROVIDER, defaultdict(dict))
+    text = "Ariogalos miesto sen.: Taurupio g. Nr. 1-14, Vytauto g. nuo Nr. 36, Vyturių g."
+    area = Area("household", text, district=raseiniai.LABEL, provider="raseiniai")
+    _, houses = tratc._readings(reader, area)
+    (town,) = houses.values()
+    assert sorted(town.values()) == [{"1-14"}, {"36.."}]
+    assert not reader.unknown

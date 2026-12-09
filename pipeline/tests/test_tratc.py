@@ -15,7 +15,7 @@ from test_parsers import FIXTURES, fixture
 
 from schedule_pipeline import raseiniai, status, tratc
 from schedule_pipeline.build import ValidationError, build_dataset, merge_parts
-from schedule_pipeline.locations import Clause, Index, RouteList, SectionRoutes
+from schedule_pipeline.locations import Clause, Index, MixedRoutes, RouteList, SectionRoutes
 from schedule_pipeline.model import Area, ParseResult, SourceFile
 from schedule_pipeline.registry import Registry
 
@@ -703,6 +703,27 @@ def test_what_another_route_can_take():
     assert not takes(village, readings(reading({"s1"}, bound=True)))
     # Anything, of a settlement read other than plainly.
     assert takes(readings(reading(fallback=True)), readings(reading({"s9"}, bound=True)))
+
+
+def test_a_reader_of_sections_keeps_the_numbers_of_some_houses():
+    # Plungės r.'s mixed waste routes (MixedRoutes' SectionRoutes), for gained_places; the
+    # Telšių r. lists of places (RouteList) keep none.
+    registry = Registry.load(FIXTURES / "tratc" / "registry-plunges-r-2026-11-21.json")
+    index, provider, variants = Index(registry), tratc.PLUNGE.provider, defaultdict(dict)
+    sections = SectionRoutes(index, provider, variants)
+    reader = MixedRoutes(RouteList(index, provider, variants), sections)
+    text = "Plungės miesto sen.: Plungė, Ryto g. 15, 16; Aušros g. 20, 22"
+    area = Area("household", text, district="Plungės r.", provider="plunge")
+    _, houses = tratc._readings(reader, area)
+    numbers = sorted(v for town in houses.values() for v in town.values())
+    assert numbers == [{"15", "16"}, {"20", "22"}]
+    assert not sections.numbering
+    text = "Ryškėnų seniūnija: Galkančiai, Užgirių g. 21, Telšiai"
+    list_area = Area("household", text, provider="telsiai")
+    telsiai = Registry.load(FIXTURES / "tratc" / "registry-telsiu-r-2026-11-21.json")
+    routes = RouteList(Index(telsiai), tratc.TELSIAI.provider, defaultdict(dict))
+    read, houses = tratc._readings(routes, list_area)
+    assert any(r.extra for found in read.values() for r in found) and not houses
 
 
 PACKAGING_2027 = "2027-pakuotes-stiklas-grafikas-MAZEIKAI.xlsx"
