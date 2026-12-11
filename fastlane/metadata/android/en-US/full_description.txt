@@ -1,9 +1,37 @@
+Unofficial app made by volunteers: it doesn't represent any government body or municipality and isn't affiliated with the companies and organisations named here or with the companies that collect the waste. Dates come from the schedules they publish (links below) and may contain mistakes; always check the official schedule if in doubt. Provided free of charge, without any warranty.
+
 Šiukšliavežė reminds you the evening before the garbage truck comes, so you never miss a pickup again. It covers the villages and towns of 51 municipalities: all 43 districts and Birštonas, Druskininkai, Elektrėnai, Kalvarija, Kazlų Rūda, Marijampolė, Pagėgiai and Rietavas municipalities. The cities of Vilnius, Kaunas, Klaipėda, Šiauliai, Panevėžys and Alytus aren't covered.
 
 Mixed waste, packaging and glass, and food and green waste where they're collected separately. The dates come from the schedules published by:
-• Regional waste centres: UAB „Telšių regiono atliekų tvarkymo centras“, UAB „Tauragės regiono atliekų tvarkymo centras“, UAB „Šiaulių regiono atliekų tvarkymo centras“, UAB „Alytaus regiono atliekų tvarkymo centras“, UAB „Panevėžio regiono atliekų tvarkymo centras“ and UAB „Marijampolės apskrities atliekų tvarkymo centras“.
-• Waste companies: UAB „Nemenčinės komunalininkas“, UAB „Nemėžio komunalininkas“, UAB „Kauno švara“ (by address), UAB „Ekonovus“ (glass and packaging in Kaunas district, read from its Power BI report), VšĮ „Gargždų švara“, UAB „Raseinių komunalinės paslaugos“, UAB „Jonavos paslaugos“, SĮ „Kretingos komunalininkas“, UAB „Ecoservice“, UAB „Molėtų švara“, UAB „Ukmergės autobusų parkas“, UAB „Anykščių komunalinis ūkis“, UAB „Utenos komunalininkas“, UAB „Elektrėnų komunalinis ūkis“, SĮ „Kompata“, UAB „Kupiškio komunalininkas“ and SĮ „Kaišiadorių paslaugos“ (its page also has the glass and packaging schedules of UAB „Ekonovus“).
-• Municipalities: Kėdainių rajono savivaldybės administracija, Skuodo rajono savivaldybė, Šilutės rajono savivaldybė, Širvintų rajono savivaldybė, Švenčionių rajono savivaldybė, Ukmergės rajono savivaldybė and Zarasų rajono savivaldybė.
+• Telšių RATC: https://tratc.lt
+• Tauragės RATC: https://uabtratc.lt
+• Šiaulių RATC: https://sratc.lt
+• Alytaus RATC: https://aratc.lt
+• Panevėžio RATC: https://pratc.lt
+• Marijampolės AATC: https://maatc.lt
+• Nemenčinės komunalininkas: https://nemenkom.lt
+• Nemėžio komunalininkas: https://nkom.lt
+• Kauno švara: https://grafikai.svara.lt
+• Ekonovus: https://ekonovus.lt
+• Gargždų švara: https://gargzdusvara.eu
+• Raseinių komunalinės paslaugos: https://rkp.lt
+• Jonavos paslaugos: https://jonavospaslaugos.lt
+• Kretingos komunalininkas: https://kretkom.lt
+• Ecoservice: https://ecoservice.lt
+• Molėtų švara: https://moletusvara.lt
+• Anykščių komunalinis ūkis: https://anykom.lt
+• Utenos komunalininkas: https://utenoskom.lt
+• Elektrėnų komunalinis ūkis: https://eku.lt
+• Kompata: https://kompata.lt
+• Kupiškio komunalininkas: http://kupkom.lt
+• Kaišiadorių paslaugos: https://kaisiadoriupaslaugos.lt
+• Kėdainių r. savivaldybė: https://kedainiai.lt
+• Skuodo r. savivaldybė: https://skuodas.lt
+• Šilutės r. savivaldybė: https://silute.lt
+• Širvintų r. savivaldybė: https://sirvintos.lt
+• Švenčionių r. savivaldybė: https://svencionys.lt
+• Ukmergės r. savivaldybė and Ukmergės autobusų parkas: https://ukmerge.lt
+• Zarasų r. savivaldybė: https://zarasai.lt
 
 How it works
 • Choose your village or town once, or let the app find your address. If pickup days in your place depend on the street or the kind of home, it asks about that too.
@@ -13,7 +41,6 @@ How it works
 • New schedules load automatically, and you hear right away when a pickup date changes.
 • Save more than one place, like a summer house, and get reminders for each.
 • Place not listed, or your bin is emptied on other days? Set your own schedule, every 1–4 weeks or every 1–3 months, and skip or move single dates around holidays.
-• No glass or packaging container? Turn off its reminders.
 • Not sure which bin something goes in? Look it up in the sorting guide.
 • In Lithuanian, English, Russian and Polish.
 
@@ -25,6 +52,4 @@ Private by design
 Free and open source
 The app is free, and its source code is open (Apache 2.0) on GitHub: github.com/AurimasNav/atlieku-surinkimo-grafikas. Wrong dates or a missing address? Report it right from the app.
 
-The schedules are checked every day. Settlement and street names come from the Address Register of VĮ Registrų centras (open data).
-
-Unofficial app made by volunteers, not affiliated with the companies and organisations named here or with the companies that collect the waste. Dates come from the schedules they publish and may contain mistakes; always check the official schedule if in doubt. Provided free of charge, without any warranty.
+The schedules are checked every day. Settlement and street names come from the Address Register of VĮ Registrų centras (open data): https://www.registrucentras.lt/aduomenys/
