@@ -60,26 +60,33 @@ data job reads them from its Power BI report on GitHub's servers, and the app ne
 | App access | All functionality is available without special access (no login) |
 | Target audience | **18 and over** recommended. Including under-13s brings the Families policy requirements, which add work and no benefit for this app. |
 | Content rating | Utility / productivity questionnaire; answer "No" to everything → rated for everyone |
-| Government apps | **Not** a government app. The store listing must not suggest it is official. Keep the disclaimer below in the description. |
+| Government apps | **Not** a government app. The store listing must not suggest it is official. Keep the disclaimer below at the top of the description, and a link to every source after its name. |
 | Account deletion | Not applicable, the app has no accounts |
 | Exact alarm permission | Not used. Reminders use inexact scheduling, which is accurate enough for a reminder the evening before. |
-| Location permissions | Foreground only (`ACCESS_FINE_LOCATION`/`ACCESS_COARSE_LOCATION`), used once to find the user's address on the device. Background location is blocked, so no location declaration form is needed. Data safety stays "No data collected": the location is processed only on the device. |
+| Location permissions | Foreground only (`ACCESS_FINE_LOCATION`/`ACCESS_COARSE_LOCATION`), used once to find the user's address on the device. Background location is blocked, so no location declaration form is needed. Data safety stays "No data collect## Store listing disclaimer
 
-## Store listing disclaimer
+Put this at the **top** of the description in both stores (and in the other languages you list).
+Google Play rejected the first production release (December 2026) under its Misleading Claims
+policy: an app that shows information of government bodies (here, the municipalities and their
+waste centres) must say in an easy-to-see place that it doesn't represent a government entity,
+and link to the original source of the information. So the description lists every publisher
+with a link to its website (`Telšių RATC: https://tratc.lt`), and the Address Register with
+`https://www.registrucentras.lt/aduomenys/`. The disclaimer refers to them instead of listing
+every company again:
 
-Put this at the end of the description in both stores (and in the other languages you list).
-The description lists every publisher (regional waste centres, waste companies and
-municipalities) after the areas the app covers, so the disclaimer refers to them instead of
-listing every company again:
+> Unofficial app made by volunteers: it doesn't represent any government body or municipality
+> and isn't affiliated with the companies and organisations named here or with the companies
+> that collect the waste. Dates come from the schedules they publish (links below) and may
+> contain mistakes; always check the official schedule if in doubt. Provided free of charge,
+> without any warranty.
 
-> Unofficial app made by volunteers, not affiliated with the companies and organisations named
-> here or with the companies that collect the waste. Dates come from the schedules they publish
-> and may contain mistakes; always check the official schedule if in doubt. Provided free of
-> charge, without any warranty.
-
-> Neoficiali savanorių sukurta programėlė, nesusijusi su čia minimomis įmonėmis ir įstaigomis ar
-> su atliekas išvežančiomis įmonėmis. Datos paimtos iš jų skelbiamų grafikų ir gali turėti
+> Neoficiali savanorių sukurta programėlė: ji neatstovauja jokiai valstybės ar savivaldybės
+> institucijai ir nėra susijusi su čia minimomis įmonėmis ir įstaigomis ar su atliekas
+> išvežančiomis įmonėmis. Datos paimtos iš jų skelbiamų grafikų (nuorodos žemiau) ir gali turėti
 > klaidų; kilus abejonių, pasitikrinkite oficialų grafiką. Teikiama nemokamai, be jokių
+> garantijų.
+
+ų grafiką. Teikiama nemokamai, be jokių
 > garantijų.
 
 In the app, the disclaimer in settings names every company (`COMPANIES` in

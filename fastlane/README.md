@@ -27,7 +27,12 @@ the other languages. Nothing uploads them automatically yet.
 ## Writing rules
 
 - Keep the disclaimer from [docs/store-privacy.md](../docs/store-privacy.md#store-listing-disclaimer)
-  at the end of every full description. The listing must not suggest the app is official.
+  at the top of every full description. The listing must not suggest the app is official.
+- Link every publisher whose schedules the app shows, one per line after its name
+  (`Telšių RATC: https://tratc.lt`), and add a new one with its provider. Google Play's
+  Misleading Claims policy requires a link to the original source of government information.
+- Full descriptions are at most 4000 characters, and the links leave little room: count before
+  adding text.
 - Use the same words as the app (`app/src/i18n/locales/`): "Mixed waste", "Packaging",
   "Glass", the menu items users have to find.
 - Don't promise what the app doesn't do, and update the texts in the same pull request as a
