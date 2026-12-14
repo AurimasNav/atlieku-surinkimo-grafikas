@@ -277,6 +277,7 @@
     "popular": "Częste pytania",
     "noResults": "Nic nie znaleziono. Spróbuj innego słowa lub wybierz kategorię.",
     "forPlace": "Zasady dla: {{place}}",
+    "forYourPlace": "Zasady dla Twojej miejscowości",
     "general": "Zasady ogólne. Wybierz swoją miejscowość, aby zobaczyć, co jest tam odbierane.",
     "notCollected": "{{kind}}: brak odbioru w Twojej miejscowości. Zamiast tego:",
     "withoutContainer": "{{kind}}: nie masz pojemnika?",

@@ -1,9 +1,37 @@
+Nieoficjalna aplikacja stworzona przez wolontariuszy: nie reprezentuje żadnego organu państwowego ani samorządu i nie jest powiązana z wymienionymi tu firmami i instytucjami ani z firmami, które odbierają odpady. Daty pochodzą z publikowanych przez nich harmonogramów (linki poniżej) i mogą zawierać błędy; w razie wątpliwości sprawdź oficjalny harmonogram. Udostępniana bezpłatnie, bez żadnych gwarancji.
+
 Šiukšliavežė przypomni wieczorem dzień wcześniej, że przyjedzie śmieciarka, więc już nie przegapisz odbioru odpadów. Aplikacja działa we wsiach i miastach 51 samorządów: wszystkie 43 rejony oraz samorządy birsztański, druskienicki, elektreński, kalwaryjski, kozłoworudzki, mariampolski, pojeski i retowski. Miasta Wilno, Kowno, Kłajpeda, Szawle, Poniewież i Olita nie są objęte.
 
 Odpady zmieszane, opakowania i szkło, a tam, gdzie zbiera się je osobno, także odpady spożywcze i zielone. Daty pochodzą z harmonogramów publikowanych przez:
-• Regionalne centra gospodarki odpadami: UAB „Telšių regiono atliekų tvarkymo centras“, UAB „Tauragės regiono atliekų tvarkymo centras“, UAB „Šiaulių regiono atliekų tvarkymo centras“, UAB „Alytaus regiono atliekų tvarkymo centras“, UAB „Panevėžio regiono atliekų tvarkymo centras“ i UAB „Marijampolės apskrities atliekų tvarkymo centras“.
-• Firmy odbierające odpady: UAB „Nemenčinės komunalininkas“, UAB „Nemėžio komunalininkas“, UAB „Kauno švara“ (według adresu), UAB „Ekonovus“ (szkło i opakowania w rejonie kowieńskim, odczytywane z jej raportu Power BI), VšĮ „Gargždų švara“, UAB „Raseinių komunalinės paslaugos“, UAB „Jonavos paslaugos“, SĮ „Kretingos komunalininkas“, UAB „Ecoservice“, UAB „Molėtų švara“, UAB „Ukmergės autobusų parkas“, UAB „Anykščių komunalinis ūkis“, UAB „Utenos komunalininkas“, UAB „Elektrėnų komunalinis ūkis“, SĮ „Kompata“, UAB „Kupiškio komunalininkas“ i SĮ „Kaišiadorių paslaugos“ (na jej stronie są też harmonogramy szkła i opakowań UAB „Ekonovus“).
-• Samorządy: Kėdainių rajono savivaldybės administracija, Skuodo rajono savivaldybė, Šilutės rajono savivaldybė, Širvintų rajono savivaldybė, Švenčionių rajono savivaldybė, Ukmergės rajono savivaldybė i Zarasų rajono savivaldybė.
+• Telšių RATC: https://tratc.lt
+• Tauragės RATC: https://uabtratc.lt
+• Šiaulių RATC: https://sratc.lt
+• Alytaus RATC: https://aratc.lt
+• Panevėžio RATC: https://pratc.lt
+• Marijampolės AATC: https://maatc.lt
+• Nemenčinės komunalininkas: https://nemenkom.lt
+• Nemėžio komunalininkas: https://nkom.lt
+• Kauno švara: https://grafikai.svara.lt
+• Ekonovus: https://ekonovus.lt
+• Gargždų švara: https://gargzdusvara.eu
+• Raseinių komunalinės paslaugos: https://rkp.lt
+• Jonavos paslaugos: https://jonavospaslaugos.lt
+• Kretingos komunalininkas: https://kretkom.lt
+• Ecoservice: https://ecoservice.lt
+• Molėtų švara: https://moletusvara.lt
+• Anykščių komunalinis ūkis: https://anykom.lt
+• Utenos komunalininkas: https://utenoskom.lt
+• Elektrėnų komunalinis ūkis: https://eku.lt
+• Kompata: https://kompata.lt
+• Kupiškio komunalininkas: http://kupkom.lt
+• Kaišiadorių paslaugos: https://kaisiadoriupaslaugos.lt
+• Kėdainių r. savivaldybė: https://kedainiai.lt
+• Skuodo r. savivaldybė: https://skuodas.lt
+• Šilutės r. savivaldybė: https://silute.lt
+• Širvintų r. savivaldybė: https://sirvintos.lt
+• Švenčionių r. savivaldybė: https://svencionys.lt
+• Ukmergės r. savivaldybė i Ukmergės autobusų parkas: https://ukmerge.lt
+• Zarasų r. savivaldybė: https://zarasai.lt
 
 W aplikacji miejscowości mają oficjalne litewskie nazwy (np. Nemenčinė, Riešė).
 
@@ -15,7 +43,6 @@ Jak to działa
 • Nowe harmonogramy wczytują się automatycznie, a o zmianie terminu odbioru dowiesz się od razu.
 • Zapisz kilka miejsc, np. działkę, i otrzymuj przypomnienia dla każdego.
 • Nie ma Twojej miejscowości albo pojemnik jest opróżniany w inne dni? Ustaw własny harmonogram – co 1–4 tygodnie lub co 1–3 miesiące – i pomijaj lub przenoś pojedyncze terminy w święta.
-• Nie masz pojemnika na szkło lub opakowania? Wyłącz jego przypomnienia.
 • Nie wiesz, do którego pojemnika coś wrzucić? Sprawdź w przewodniku segregacji.
 • Po litewsku, angielsku, rosyjsku i polsku.
 
@@ -27,6 +54,4 @@ Prywatność
 Bezpłatna i open source
 Aplikacja jest bezpłatna, a jej kod źródłowy jest otwarty (Apache 2.0) i dostępny na GitHubie: github.com/AurimasNav/atlieku-surinkimo-grafikas. Widzisz błędne daty albo brakuje adresu? Zgłoś to prosto z aplikacji.
 
-Harmonogramy są sprawdzane codziennie. Nazwy miejscowości i ulic pochodzą z Rejestru Adresów VĮ Registrų centras (otwarte dane).
-
-Nieoficjalna aplikacja stworzona przez wolontariuszy, niepowiązana z wymienionymi tu firmami i instytucjami ani z firmami, które odbierają odpady. Daty pochodzą z publikowanych przez nich harmonogramów i mogą zawierać błędy; w razie wątpliwości sprawdź oficjalny harmonogram. Udostępniana bezpłatnie, bez żadnych gwarancji.
+Harmonogramy są sprawdzane codziennie. Nazwy miejscowości i ulic pochodzą z Rejestru Adresów VĮ Registrų centras (otwarte dane): https://www.registrucentras.lt/aduomenys/

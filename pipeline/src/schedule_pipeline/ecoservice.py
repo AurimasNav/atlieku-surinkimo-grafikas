@@ -766,7 +766,7 @@ def _routes(source: SourceFile, content: bytes) -> list[_Route]:
         eldership = ""  # of the routes under an eldership's cell that spans them
         for page in pdf.pages:
             where = f"{source.file_name} page {page.page_number}"
-            for table in page.filter(maatc._upright).extract_tables():
+            for table in maatc._readable(page).extract_tables():
                 for row in table:
                     raw = [value or "" for value in row]
                     cells = [maatc._cell(value) for value in raw]

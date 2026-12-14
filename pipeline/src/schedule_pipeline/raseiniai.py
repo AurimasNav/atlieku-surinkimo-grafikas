@@ -106,14 +106,14 @@ FILE_KINDS: dict[Kind, tuple[Kind, ...]] = {
 _STREET_TYPES = "g|skg|al|pl|tak|a"
 _STREET = rf"(?:{_STREET_TYPES})"
 _HOUSE_RANGE = r"\d+[A-Za-z]?(?![A-Za-z])(?:\s*-\s*\d+[A-Za-z]?(?![A-Za-z]))?"
-_FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
+_FIXES: tuple[tuple[re.Pattern[str], object], ...] = (
     # Some houses of a street: "Taurupio g. Nr. 1-14", "Vytauto g. nuo Nr. 36", "Pašlaitės g.
     # Nr. 1-21 ir 2-14": one more choice for that street, as a house number tells aratc.Routes.
     (
         re.compile(
             rf"\b({_STREET})\.\s+(?:nuo\s+)?Nr\.\s*{_HOUSE_RANGE}(?:\s*(?:,|ir)\s*{_HOUSE_RANGE})*"
         ),
-        r"\1. 0",
+        aratc._houses_after,
     ),
     # A part of a street: "Savanorių g. (atkarpa nuo Vilniaus g. iki Spindulio g. sankryžos)",
     # read as aratc reads "(nuo ... iki ...)".
@@ -141,9 +141,7 @@ class Routes(aratc.Routes):
         self.towns_by_street: set[int] = set()
 
     def spellings(self, text: str) -> str:
-        for pattern, replacement in _FIXES:
-            text = pattern.sub(replacement, text)
-        return text
+        return aratc.apply_fixes(_FIXES, text, self.mark)
 
     def section(self, district: str, text: str) -> list[_Stop]:
         """aratc.Routes' section, with the streets of the town of a town's eldership ("Raseinių

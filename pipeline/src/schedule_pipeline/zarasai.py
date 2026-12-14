@@ -655,8 +655,11 @@ class Routes(aratc.Routes):
         for i, owner in owners.items():
             token = found[i]
             for one in self._owners(found, named, owner, token):
-                village = token.houses and one not in (_TOWN, None)
-                streets[one].append(f"{token.text} 0" if village else token.text)
+                if token.houses and one not in (_TOWN, None):
+                    # A village's street with some of its houses (Routes.mark).
+                    streets[one].append(f"{token.text} {self.mark(token.listed)}")
+                else:
+                    streets[one].append(token.text)
         parts = [f"{town[0].genitive} m. ({', '.join(streets[_TOWN])})"] if streets[_TOWN] else []
         for i in named:
             text = found[i].text

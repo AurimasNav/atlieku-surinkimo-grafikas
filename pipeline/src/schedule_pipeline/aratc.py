@@ -50,6 +50,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date
+from functools import partial
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
@@ -61,6 +62,7 @@ from . import build, http, snapshot
 from . import registry as address_register
 from .dates import WEEKDAY_NAMES
 from .locations import (
+    _EXCEPT,
     _HOUSE,
     _SECTION_ITEM,
     _SETTLEMENT_TYPES,
@@ -834,9 +836,13 @@ _RANGE_OF_HOUSES = re.compile(rf"\b({_STREET_TYPE_WORD})\.?\s*\(\s*(?i:nuo)\b[^(
 _NAMES_A_STREET = re.compile(rf"\([^()]*\b{_STREET_TYPE_WORD}\.")
 
 
-def _some_houses(match: re.Match[str]) -> str:
-    """A part of a street (_RANGE_OF_HOUSES) as some of its houses, "0"; one between two
-    streets, of a street not in a bracket, stays as it is, for Routes.section."""
+def _no_mark(houses: str) -> str:
+    return "0"
+
+
+def _some_houses(match: re.Match[str], mark: Callable[[str], str] = _no_mark) -> str:
+    """A part of a street (_RANGE_OF_HOUSES) as some of its houses, "0" (Routes.mark); one
+    between two streets, of a street not in a bracket, stays as it is, for Routes.section."""
     before = match.string[: match.start()]
     # A part between two streets inside a settlement's bracket is some houses as well, here and
     # in Routes.section (one more choice next to the street's other routes), not the part with
@@ -848,7 +854,17 @@ def _some_houses(match: re.Match[str]) -> str:
     # town route's stretch (test_maatc.test_a_village_street_that_goes_on_from_the_town).
     if _NAMES_A_STREET.search(match[0]) and before.count("(") <= before.count(")"):
         return match[0]
-    return f"{match[1]}. 0"
+    return f"{match[1]}. {mark(match[0])}"
+
+
+def _houses_after(match: re.Match[str], mark: Callable[[str], str] = _no_mark) -> str:
+    """Some houses of a street written after its type ("Kunigiškių g. nuo 1 iki 36"), as a house
+    number (Routes.mark)."""
+    return f"{match[1]}. {mark(match[0])}"
+
+
+# The fixes that write some houses of a street as one house number: Routes.mark gives it.
+_MARKED = (_some_houses, _houses_after)
 
 
 # The publisher's spellings, as SectionRoutes reads them.
@@ -885,7 +901,7 @@ _FIXES: tuple[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]], ...]
     # One between two streets ("Vytauto g. (nuo Geležinkelio g. iki Vingio g.)") stays as it is,
     # for Routes.section.
     (_RANGE_OF_HOUSES, _some_houses),
-    (re.compile(rf"\b({_STREET_TYPE_WORD})\.\s+nuo\s+\d+\s*\w?\s+iki\s+\d+\s*\w?"), r"\1. 0"),
+    (re.compile(rf"\b({_STREET_TYPE_WORD})\.\s+nuo\s+\d+\s*\w?\s+iki\s+\d+\s*\w?"), _houses_after),
     # "(be Jurginų g.)": but; "( tik Jurginų g.)": only.
     (re.compile(r"\(\s*be\s+"), "(išskyrus "),
     (re.compile(r"\(\s*tik\s+"), "("),
@@ -921,11 +937,20 @@ def _close(text: str) -> str:
     return text
 
 
-def normalize(text: str) -> str:
-    """The publisher's spellings, as SectionRoutes reads them."""
-    text = clean_text(text)
-    for pattern, replacement in _FIXES:
+def apply_fixes(fixes, text: str, mark: Callable[[str], str] = _no_mark) -> str:
+    """`fixes` (pattern, replacement) applied to `text` in turn; those that write some houses of
+    a street as one house number (_MARKED) write the number `mark` gives (Routes.mark)."""
+    for pattern, replacement in fixes:
+        if replacement in _MARKED:
+            replacement = partial(replacement, mark=mark)
         text = pattern.sub(replacement, text)
+    return text
+
+
+def normalize(text: str, mark: Callable[[str], str] = _no_mark) -> str:
+    """The publisher's spellings, as SectionRoutes reads them; some houses of a street as the
+    house number `mark` gives them (Routes.mark)."""
+    text = apply_fixes(_FIXES, clean_text(text), mark)
     text = _close(text)
     # A bracket closed that was never opened: "Navickai (Navickų g. 2, ... 15); Gintaro g., ...
     # Rasos g)".
@@ -1058,7 +1083,7 @@ class Routes(SectionRoutes):
             head = head.strip(" ,;:")
             if _HOUSE.fullmatch(head):
                 for stop, keys in last:
-                    stop.add(keys, houses=True)
+                    stop.add(keys, houses=True, numbers=self.numbers(head))
                 continue
             match = _SECTION_ITEM.fullmatch(head)
             name, numerals, kind = match.group("name", "numerals", "type") if match else ("",) * 3
@@ -1098,11 +1123,61 @@ class Routes(SectionRoutes):
             current, last = [_Stop(s) for s in places], []
             stops += current
             if spec is not None:
-                self.spec(current, spec)
+                spec, namesakes = self.namesakes(current, spec)
+                if namesakes and not spec:
+                    # "Lukšių mstl. (Lukšių g.)": the houses of the village only. The town stays
+                    # `current`, for streets of it written after the bracket.
+                    del stops[len(stops) - len(current) :]
+                else:
+                    self.spec(current, spec)
+                stops += namesakes
         return stops
+
+    def namesakes(self, stops: list[_Stop], spec: str) -> tuple[str, list[_Stop]]:
+        """The bracket of the settlements `stops` without the streets in it that are named as
+        one of them and that it doesn't have, and the namesakes those streets name: the
+        settlements of that name in the same eldership that have no streets. Šakių r.'s 2027
+        glass file lists "Lukšių mstl.(Beržų g., ..., Lukšių g., ...)". The register has no
+        Lukšių g. in the town (nor anywhere in the municipality), so the part isn't one of the
+        town's streets; named as the town, it names Lukšiai k., the village by it, whose houses
+        (1 to 5) have no street, and which Ekonovus' container list writes "Lukšiai, Lukšių 1A".
+        Outside a bracket, section already reads a street named after a village as the village
+        ("Raudonėnų g."). House numbers after such a street are the village's. The street stays
+        the bracket's (and a warning) in a bracket of streets left out ("išskyrus"), and when
+        the namesake has streets of its own (Lekėčiai k.): its houses would be named by them."""
+        if _EXCEPT.match(spec.strip()):
+            return spec, []
+        kept: list[str] = []
+        found: dict[int, _Stop] = {}
+        taken = False  # the part before was a namesake's: its house numbers are the village's
+        for part in _section_parts(spec):
+            if taken and _HOUSE.fullmatch(part.strip()):
+                continue
+            match = _SECTION_ITEM.fullmatch(part.strip(" ,;:"))
+            key = fold(match["name"]) if match and match["type"] == "g" else None
+            villages = [
+                village
+                for stop in stops
+                if key == fold(stop.settlement.genitive)
+                and not self.streets(stop.settlement, part, match["name"], "g")
+                for village in self.places[self.municipality.label]
+                if village.district == stop.settlement.district
+                and village.code != stop.settlement.code
+                and fold(village.genitive) == key
+                and not village.streets
+            ]
+            taken = bool(villages)
+            if not villages:
+                kept.append(part)
+            for village in villages:
+                found.setdefault(village.code, _Stop(village))
+        if not found:
+            return spec, []
+        return ", ".join(p.strip() for p in kept), list(found.values())
 
     def clauses(self, area: Area) -> tuple[list[tuple[Settlement, Clause]], bool]:
         self.unknown = []
+        self._marks = {}
         self.kind = area.kind
         self.municipality = {m.label: m for m in self.municipalities}[area.district or ""]
         self.town = _NO_TOWN
@@ -1118,7 +1193,7 @@ class Routes(SectionRoutes):
             rules.append((self.district(match["name"]), set(_section_parts(match["but"] or ""))))
             return f" §{len(rules) - 1}§ "
 
-        text = normalize(_VILLAGES_BUT.sub(villages_but, text))
+        text = normalize(_VILLAGES_BUT.sub(villages_but, text), self.mark)
         marks: list[tuple[int, int, str | None, Settlement, bool]] = []
         for m in self.eldership.finditer(text):
             marks.append(

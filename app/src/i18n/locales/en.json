@@ -271,6 +271,7 @@
     "popular": "Common questions",
     "noResults": "Nothing found. Try another word or browse a category.",
     "forPlace": "Rules for {{place}}",
+    "forYourPlace": "Rules for your place",
     "general": "General rules. Choose your place to see what's collected there.",
     "notCollected": "{{kind}}: not collected at your place. Instead:",
     "withoutContainer": "{{kind}}: no container?",

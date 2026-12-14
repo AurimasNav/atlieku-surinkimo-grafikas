@@ -103,6 +103,9 @@ zaliavu-konteineriu-aptarnavimo-grafikas.pdf"), `kazluruda-household-2027.pdf` (
 Rudos-sav.-individualiu-valdu-misriu-komunaliniu-atlieku-pakuociu-ir-antriniu-zaliavu-
 konteineriu-aptarnavimo-grafikas-.pdf") and `sakiai-household-2027.pdf` ("2027-m.-Sakiu-rajono-
 sav.-individualiu-valdu-misriu-komunaliniu-atlieku-konteineriu-aptarnavimo-grafikas.pdf").
+`sakiai-glass-2027.pdf` is Šakių r.'s 2027 glass file ("2027-m.-Sakiu-rajono-sav.-stiklo-pakuociu-
+atlieku-surinkimo-is-individualiu-konteineriu-grafikas.pdf"), downloaded on 2026-12-08: its cells
+of days have a run of spaces in a smaller font under the digits.
 
 `ecoservice/` has the schedules of UAB "Ecoservice" for Šilutės r., Trakų r. and Šalčininkų r.,
 downloaded on 2026-11-21 and renamed `<provider id>-<kind>.pdf`, with the pages that link them
@@ -163,7 +166,11 @@ r. of the same day.
 their elderships: `bukoniu.pdf` is "2026-m.--grafikas-Bukonių-seniūnija.pdf", `ruklos.pdf`
 "2026-m.--grafikas-buvusios-Ruklos-seniūnija.pdf", `jonavos-m.pdf`
 "Maketas-grafikas-2026-Derinimui-2.pdf" (the town) and so on (`test_jonava.COPIES`). With the
-Address Register extract for Jonavos r. of the same day.
+Address Register extract for Jonavos r. of the same day. Three of the 2027 PDFs the pages linked
+on 2026-12-14 (`test_jonava.COPIES_2027`): `bukoniu-2027.pdf` is
+"2027-m.-grafikas-Bukonių-seniūnija.pdf", `uzusaliu-2027.pdf`
+"2027-m.-grafikas-Užusalių-seniūnija.pdf.pdf" (adds Daukliūnai to the route) and
+`jonavos-m-2027.pdf` "2027-m.-grafikas-Jonavos-miesto-seniūnija.pdf" (the town).
 
 `kretinga/` has the schedule page of SĮ "Kretingos komunalininkas" (Kretingos r.) at
 <https://www.kretkom.lt/atlieku-isvezimo-grafikai/> and the 2026 PDFs it links, downloaded on
@@ -174,6 +181,9 @@ pusmetis (7-12 mėn).pdf" (July-December), `pakuotes-2026.pdf` "2026 m- PA grafi
 food waste) and `zaliosios-2026.pdf` "Žaliųjų-biriųjų atliekų išvežimo grafikas Kretingos mieste
 2026 m- 04-11 mėn_.pdf" (Kretinga's green waste, April-November). With the Address Register
 extract for Kretingos r. of the same day.
+`pakuotes-2027.pdf` ("2027 m- PA grafikas.pdf") and `maisto-2027.pdf` ("Maisto atliekų
+surinkimas 2027 m.pdf") were linked on 2026-12-14 (made that morning): 2027's days under titles
+left from 2026 ("… 2026 METAIS (01-12 MĖN.)", "… 2026 m. (01-12 mėn.)").
 
 `moletai/` has the schedule page of UAB "Molėtų švara" (Molėtų r.) at
 <https://www.moletusvara.lt/atlieku-surinkimo-grafikai/> and the twelve 2026 PDFs it links,
@@ -204,7 +214,10 @@ downloaded on 2026-11-21 and renamed: `kaimai-2026.pdf` is `assets/uploads/2026/
 ("MIŠRIŲ IR ANTRINIŲ ATLIEKŲ IŠVEŽIMO GRAFIKAS 2026 M.", the villages and small towns, the
 revision of 30 March 2026) and `miestas-2026.pdf` `assets/uploads/2025/12/02c3dd29.pdf` ("MIŠRIŲ,
 ANTRINIŲ IR BIOLOGINIŲ ATLIEKŲ IŠVEŽIMO GRAFIKAS 2026 M." of Anykščiai). With the Address Register
-extract for Anykščių r. of the same day.
+extract for Anykščių r. of the same day. `address-points-anyksciu-r-2026-12-01.json` has one point
+per settlement, at the middle of its address points in the snapshot of 2026-12-01
+(`pipeline/data/address-points-anyksciu-r.json`, 648 settlements with points): where
+`anyksciai.Routes` locates the places of a name several elderships have.
 
 `utena/` has the waste page of UAB "Utenos komunalininkas" (Utenos r.) at
 <https://www.utenoskom.lt/paslaugos/atlieku-tvarkymas> and the two 2026 PDFs it links,

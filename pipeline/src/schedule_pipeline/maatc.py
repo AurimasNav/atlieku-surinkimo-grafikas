@@ -54,6 +54,7 @@ import io
 import json
 import re
 import sys
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date
@@ -164,11 +165,11 @@ _FIXES: tuple[tuple[re.Pattern[str], object], ...] = (
     (re.compile(r"\s*\(\s*įskaitant\b(?:[^()]|\([^()]*\))*\)"), ""),
     # A street's houses after a comma: "Miško g., (1, 1A, 3)", "Gedimino g., 1-18,".
     (re.compile(rf"\b({_STREET})\.\s*,\s*(?=\()"), r"\1. "),
-    (re.compile(rf"\b({_STREET})\.,\s*{_HOUSES}(?=\s*[,;.]|\s*$)"), r"\1. 0"),
+    (re.compile(rf"\b({_STREET})\.,\s*{_HOUSES}(?=\s*[,;.]|\s*$)"), aratc._houses_after),
     # Some houses of a street, as a house number tells aratc.Routes: one more choice for it;
     # in a bracket or not: "Miško g. (1, 1A, 3)", "Striūpų g. Tik nr. 64, 65, 67".
-    (re.compile(rf"\b({_STREET})\.\s*\(\s*(?:(?i:tik)\s+)?{_HOUSES}\s*\)\.?"), r"\1. 0"),
-    (re.compile(rf"\b({_STREET})\.\s+(?i:tik)\s+{_HOUSES}(?=\s*[,;.)]|\s*$)"), r"\1. 0"),
+    (re.compile(rf"\b({_STREET})\.\s*\(\s*(?:(?i:tik)\s+)?{_HOUSES}\s*\)\.?"), aratc._houses_after),
+    (re.compile(rf"\b({_STREET})\.\s+(?i:tik)\s+{_HOUSES}(?=\s*[,;.)]|\s*$)"), aratc._houses_after),
     # "Ramybės g. ir Jurginų g.": two streets.
     (re.compile(rf"\b({_STREET})\.\s+ir\s+(?=[{_UPPER}])"), r"\1., "),
     # "Puskelnių k. SB.": the garden community of the village, whose addresses are its.
@@ -234,9 +235,7 @@ class Routes(aratc.Routes):
         return BY_PROVIDER[provider.id]
 
     def spellings(self, text: str) -> str:
-        for pattern, replacement in _FIXES:
-            text = pattern.sub(replacement, text)
-        return text
+        return aratc.apply_fixes(_FIXES, text, self.mark)
 
     def prepare(self, areas: list[Area]) -> None:
         """The settlements the rows of each kind name, not as part of a whole eldership: a
@@ -655,6 +654,41 @@ def _upright(obj: dict) -> bool:
     return abs(a) >= abs(b)
 
 
+# pdfplumber's default y_tolerance: characters whose tops are this close are one line.
+LINE_TOLERANCE = 3
+
+
+def _readable(page):
+    """The page whose tables are read: its upright letters (_upright), without the blank
+    characters drawn over other characters. Excel can fill a cell with a run of spaces in a
+    smaller font that lies under the cell's own text (Šakių r.'s 2027 glass file, in its cells of
+    two-digit days), and pdfplumber ends a word at every blank character between its letters, so
+    "12" reads "1 2". A space between two words lies beside their letters, not on them: one
+    more than half covered by characters of its line is dropped. Its line is pdfplumber's: tops
+    at most LINE_TOLERANCE apart (the padding's top is within 2.2 points of the digits'), not
+    the next line's letters that touch it (Šalčininkų r.'s "K - Jazminų g" over "ALBERTINOS")."""
+    upright = page.filter(_upright)
+    chars = upright.chars
+    letters = sorted((c for c in chars if c["text"].strip()), key=lambda c: c["x0"])
+    starts = [c["x0"] for c in letters]
+    widest = max((c["x1"] - c["x0"] for c in letters), default=0.0)
+    hidden: set[int] = set()
+    for blank in chars:
+        width = blank["x1"] - blank["x0"]
+        if blank["text"].strip() or width <= 0:
+            continue
+        first = bisect_left(starts, blank["x0"] - widest)
+        near = letters[first : bisect_right(starts, blank["x1"])]
+        covered = sum(
+            max(0.0, min(blank["x1"], c["x1"]) - max(blank["x0"], c["x0"]))
+            for c in near
+            if abs(c["top"] - blank["top"]) <= LINE_TOLERANCE
+        )
+        if covered > width / 2:
+            hidden.add(id(blank))
+    return upright.filter(lambda obj: id(obj) not in hidden) if hidden else upright
+
+
 def _days(text: str, where: str) -> list[int]:
     if text in NO_DAYS:
         return []
@@ -707,7 +741,7 @@ def _routes(source: SourceFile, content: bytes) -> list[_Route]:
         pending: list[str] = []  # rows of places, until the months under them (Ecoservice)
         for page in pdf.pages:
             where = f"{source.file_name} page {page.page_number}"
-            for table in page.filter(_upright).extract_tables():
+            for table in _readable(page).extract_tables():
                 for row in table:
                     cells = [_cell(c) for c in row]
                     text = " ".join(c for c in cells if c)

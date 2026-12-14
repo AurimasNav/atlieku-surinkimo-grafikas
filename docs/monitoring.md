@@ -91,9 +91,9 @@ built by one step into `sratc/`. If any of the five files can't be read, their p
 yesterday's file is kept for all five (its `generatedAt` stays old, so `ScheduleDataStale`
 fires) and the run gets a warning annotation. If one municipality's places stop matching the
 Address Register (`sratc.check_municipalities`), the step fails and yesterday's `sratc/` is
-kept. Its metrics are the five together: the last date is the latest of the five, so
-`ScheduleDataRunsOut` stays quiet if one municipality posts next year's file and another
-doesn't; the build's warnings name the late one ("Akmenės r.: no schedule for 2027 on the
+kept. Its metrics are the five together: the last date is the latest of the five, and the next
+pickup counts only schedules that run past it, so `ScheduleDataRunsOut` stays quiet if one
+municipality posts next year's file and another doesn't; the build's warnings name the late one ("Akmenės r.: no schedule for 2027 on the
 page").
 
 `radviliskis` is Radviliškio r., from the same site in other layouts, by other collectors:
@@ -405,8 +405,9 @@ The schedules are a year at a time: in November 2026 they ended on 31 December (
 packaging 23 December, glass 17 December, green waste 24 December; the food waste PDF runs to 18
 February 2027), and their last dates are in `metrics.txt`
 (`siuksliaveze_data_last_date_timestamp_seconds`), and `ScheduleDataRunsOut` fires for
-`kaisiadorys` mixed waste from 24 December if 2027's isn't read by then, and for its food waste
-(collected all year) from 11 February 2027 if the operator's next food waste PDF isn't read by
+`kaisiadorys` mixed waste from 25 December (a week before 1 January, the first pickup after the
+data) if 2027's isn't read by then, and for its food waste
+(collected all year) from 3 March 2027 if the operator's next food waste PDF isn't read by
 then. Installed apps find
 `kaisiadoriu-r/` through `regions.json` (below); app versions that knew only `kauno-r/` lost
 Kaišiadorių r. on 24 November 2026 with Kauno švara's file.
@@ -426,6 +427,7 @@ The job therefore publishes the state of the data with every run:
 | `siuksliaveze_data_areas{source,kind}` | schedules per waste type |
 | `siuksliaveze_data_places{source}` | settlements (`nemencine`, `nemezio`; for `mazeikiai`, `telsiai`, `plunge`, `rietavas`, `klaipedos`, `jurbarkas`, `taurage`, `silale`, `pagegiai`, `siauliai`, `radviliskis`, `alytus`, `pasvalys`, `rokiskis`, `birzai`, `panevezio-r`, `marijampole`, `vilkaviskis`, `kalvarija`, `kazluruda`, `sakiai`, `raseiniai`, `jonava`, `kretinga`, `silute`, `trakai`, `salcininkai`, `kedainiai`, `moletai`, `skuodas`, `ukmerge`, `anyksciai`, `utena`, `ignalina`, `elektrenai`, `sirvintos`, `kupiskis`, `svencionys`, `zarasai` and `kaisiadorys` those with a schedule) or addresses (`kauno`; for `kauno-ekonovus` those that got its glass or packaging) covered |
 | `siuksliaveze_data_last_date_timestamp_seconds{source,kind}` | the last pickup date in the published schedules (not for `kauno`, whose dates are calculated ahead; `kauno-ekonovus` has Ekonovus' dates cut at 180 days ahead, so its last date is always about six months away; `kupiskis` mixed waste is calculated ahead too, to the end of the 13th month, and `svencionys` mixed waste, the end of its rules' rolling window, about 13 months ahead; `zarasai`'s mixed waste dates are calculated ahead too, so its last date is always about 13 months away) |
+| `siuksliaveze_data_next_due_timestamp_seconds{source,kind}` | when the first pickup the published schedules don't have is due: each schedule's last date plus the days between its last pickups (`intervalDays` of its row, which the build takes from all the dates of its file before it drops those older than a month; without it, from its published dates), the earliest of them. A schedule whose next pickup falls on or before the waste type's last date counts as due the day after that date (its interval was short: a row on the first Tuesday of each month is 28 or 35 days apart); one two intervals behind that date has stopped (a route that ends in autumn, a row a newer file replaced, last year's routes next to next year's file) and doesn't count; with no schedule left to count (one date each and no interval), the last date. Never before the last date. `ScheduleDataRunsOut` reads this |
 | `siuksliaveze_data_warnings{source}` | warnings of the last build, e.g. rows not linked to a settlement |
 | `siuksliaveze_data_new_warnings{source}` | warnings of the last build that [`pipeline/known-warnings.json`](../pipeline/known-warnings.json) doesn't list: new typos and renamed places show up here (see [Build warnings](#build-warnings)) |
 | `siuksliaveze_status_checked_timestamp_seconds` | when the daily job last wrote this file |
@@ -641,7 +643,17 @@ groups:
           dashboard: "https://aurimasnav.github.io/atlieku-surinkimo-grafikas/warnings.html#{{ $labels.source }}"
       # Mažeikių r., Klaipėdos r., Jurbarko r. and Šiaulių RATC get one file per year. If next
       # year's isn't posted, or the job no longer recognises it, the build stays green while
-      # the reminders stop after the last date. Only these sources: the quarterly files of the
+      # the reminders stop after the last date. The rule watches the first pickup after it:
+      # siuksliaveze_data_next_due_timestamp_seconds, each schedule's last date plus the shorter
+      # of its last two intervals, the earliest after the waste type's last date (a schedule whose
+      # estimate falls inside the data counts as due the day after it; one two intervals behind
+      # has stopped). So it fires a
+      # week before someone would miss a pickup, not a week before the last date: a provider
+      # that collects once a month in winter and posts next year's files in mid-December raises
+      # nothing weeks ahead with nothing to do (Molėtų r.'s mixed waste and Šilalės r.'s packaging
+      # fired so from 7 and 8 December 2026, their first pickups after the data due on 29
+      # December). The next pickup is never before the last date, so this fires no earlier than
+      # a rule on the last date would. Only these sources: the quarterly files of the
       # Vilniaus r. companies come close to their last date every quarter. Klaipėdos r. collects
       # glass four or five times a year and green waste from April to November, Jurbarko r.
       # glass four times a year (last on 3 December 2026) and green waste last in mid-December,
@@ -650,8 +662,8 @@ groups:
       # year's files are usually posted: so only their mixed waste and packaging.
       # Telšių r., Plungės r. and Rietavo sav. (same publisher as Mažeikių r.): every kind
       # of Telšių r. and Plungės r. ends on 28-31 December, and Plungės r. food waste on 18
-      # December 2026, watched too: its 2027 file wasn't posted on 21 November, so this fires
-      # from 11 December until it is. Rietavo sav. collects glass four times a year (last on 25
+      # December 2026, watched too (their 2027 files are read since December 2026). Rietavo sav.
+      # collects glass four times a year (last on 25
       # November 2027), so only its mixed waste and packaging.
       # Alytaus RATC's contract year runs from March to February. The last mixed waste pickups
       # of its six municipalities fall between 9 and 27 February 2027, and `alytus` has the
@@ -662,12 +674,13 @@ groups:
       # packaging file a year, both to 31 December 2026. They were made in the last days before
       # their periods (the mixed waste file on 24 September, the 2026 packaging file on 29
       # December 2025), so a week's notice would fire every quarter: 2 days, so the alert means
-      # the period's last pickups are 1-2 days away and nothing newer has been read. Not its
+      # a pickup the data doesn't have is 1-2 days away and nothing newer has been read. Not its
       # glass (four or five times a year, the latest on 25 December 2026, before next year's
       # file is usually posted) nor its green waste (last in November).
       # Tauragės r., Šilalės r. and Pagėgių sav. (same publisher as Jurbarko r.): the kinds
-      # whose 2026 schedules end on 15-31 December, so this fires from 8 December at the
-      # earliest. Tauragės r. glass is collected four times a year (last on 30 November 2026)
+      # whose 2026 schedules end on 15-31 December; their first pickups after the data are due
+      # from 29 December (Šilalės r. and Tauragės r. packaging), so this fires from 22 December
+      # at the earliest. Tauragės r. glass is collected four times a year (last on 30 November 2026)
       # and Pagėgių sav. green waste last on 11 December, so not those.
       # Panevėžio RATC: the mixed waste, packaging and glass of its four municipalities end on
       # 25-31 December 2026 (glass is collected once a quarter, but some route has a pickup in
@@ -675,7 +688,8 @@ groups:
       # files were uploaded on 30 and 31 December 2025, so expect this to fire in the last week
       # of December until next year's are read. Panevėžio r.'s mixed waste (a Word document,
       # dated, a year at a time) ends on 2 January 2027, a pickup a note of the 2026 document
-      # moves from 1 January, so it fires from 26 December; the 2026 document was uploaded on 5
+      # moves from 1 January, so it fires from 27 December (its next pickup is due on 3
+      # January); the 2026 document was uploaded on 5
       # January 2026, and next year's must be transcribed before it is read (its notes), so
       # expect it to fire into January.
       # The five municipalities of Marijampolė county get calendar-year files, posted in
@@ -700,21 +714,23 @@ groups:
       # December 2025, Trakų r.'s on 15 January 2026, so expect this to fire for `trakai` from
       # about 24 December until next year's file is read.
       # Kėdainių r. gets calendar-year files: the latest mixed waste pickup is on 31 December
-      # 2026 (Kėdainiai, every two weeks), packaging on 28 December, so this fires from 24
-      # December if next year's files aren't read by then. In January the last date stays 31
-      # December, in the past, so it keeps firing, rightly: the app has no dates until they
-      # are. The 2026 files were made on 8 December 2025; the page with 2025's was dated 3
+      # 2026 (Kėdainiai, every two weeks), packaging on 28 December, so this fires from 25
+      # December (the next pickup is due on 1 January) if next year's files aren't read by then.
+      # In January the next pickup stays 1 January, in the past, so it keeps firing, rightly:
+      # the app has no dates until they are. The 2026 files were made on 8 December 2025; the page with 2025's was dated 3
       # January 2025 (web archive). It was last edited on 23 February 2026, for a corrected
       # Surviliškio sen. file.
       # Not glass: four times a year, last in October.
       # Molėtų r.: calendar-year files (the 2026 PDFs were made on 18 December 2025). Mixed
-      # waste ends on 1-14 December 2026 and packaging on 15-31 December, so this fires from 7
-      # December until next year's files are read. Not glass (four times a year, last on 30
+      # waste ends on 1-14 December 2026, collected every four weeks in winter (the main
+      # settlements twice a month from April to September), so its first pickup after the data
+      # is due on 29 December and this fires from 22 December until next year's files are read;
+      # packaging ends on 15-31 December, its next pickup due on 11 January. Not glass (four times a year, last on 30
       # October) nor the town's green waste (last on 17 December).
       # Skuodo r.: calendar-year files; mixed waste ends on 31 December 2026 (Skuodas town's
       # weekly pickups on 25 and 28 December) and packaging on 29 December. Its 2026 packaging
       # file was uploaded on 30 December 2025, the mixed waste file on 23 January 2026, so expect
-      # this to fire from 24 December until next year's files are read, maybe into January. Not
+      # this to fire from 25 December until next year's files are read, maybe into January. Not
       # glass, five times a year, last on 2 December 2026.
       # Ukmergės r.: every kind comes in two periods a year, January to May and June to
       # December, so mixed waste and packaging near their ends every May and December (the last
@@ -733,8 +749,9 @@ groups:
       # year's villages' file is read.
       # Utenos r.: calendar-year files, the town's and the elderships' (the 2026 PDFs were made
       # on 1 and 9 December 2025 and uploaded on 23 December). Mixed waste ends on 30 December
-      # 2026 (the town's; the elderships' rules give 1-14 December) and packaging on 30 December,
-      # so this fires from 23 December until next year's files are read. Not glass (four times
+      # 2026 (the town's; the elderships' rules give 1-14 December) and packaging on 30 December;
+      # the first mixed waste pickup after the data is due on 31 December, so this fires from 24
+      # December until next year's files are read. Not glass (four times
       # a year, last on 30 October) nor the town's green waste (last on 15-17 December). As for
       # Ukmergės r., a late file of the town or of the elderships doesn't fire while the other's
       # newer file is read.
@@ -742,13 +759,14 @@ groups:
       # and May to October, packaging a year at a time. The files are made in the last days
       # before their periods (the November-April ones on 29 October 2026, the 2026 packaging
       # file on 22 December 2025), so a week's notice would fire every half year: 2 days, as for
-      # Kretingos r., so the alert means the last pickups are 1-2 days away and nothing newer
-      # has been read (mixed waste ends on 30 April 2027, packaging on 29 December 2026). Not
+      # Kretingos r., so the alert means a pickup the data doesn't have is 1-2 days away and
+      # nothing newer has been read (mixed waste ends on 30 April 2027, packaging on 29 December 2026). Not
       # food waste (once a month, last on 14-16 April 2027, two weeks before the next half
       # year's file is usually posted) nor glass (twice a year, last on 29 October 2026).
       # Elektrėnų sav.: a page per kind and calendar year. Mixed waste ends on 1-17 December 2026
-      # (Elektrėnai's individual houses last, every two weeks), packaging on 1-29 December, so
-      # this fires from 10 December until the 2027 pages are read; when the 2026 pages were
+      # (Elektrėnai's individual houses last, every two weeks), packaging on 1-29 December; the
+      # first mixed waste pickup after the data is due on 27 December, so this fires from 20
+      # December until the 2027 pages are read; when the 2026 pages were
       # posted isn't known (they carry no date). Not glass: four times a year (last on 3
       # November to 28 December 2026, by route).
       # Širvintų r.: mixed waste comes for periods of their own (April-June and June-December
@@ -772,7 +790,8 @@ groups:
       # file posted around New Year).
       # Švenčionių r.: only packaging, a year at a time (the 2026 file was uploaded in December
       # 2025), dates for nine elderships and the year's rules for Pabradės and Magūnų sen., the
-      # last pickup on 28 December 2026 (Pabradė's fourth Monday), so this fires from 21 December
+      # last pickup on 28 December 2026 (Pabradė's fourth Monday), the next due on 6 January, so
+      # this fires from 30 December
       # until next year's file is read (svencionys.lt refuses the runners: the daily refresh of
       # the copy in pipeline/data takes it; a week's notice leaves time to refresh it by hand if
       # that fails). Not mixed waste: its rules never end, and its dates run
@@ -781,8 +800,9 @@ groups:
       # year in the nine elderships (last on 7 December 2026), every other month for Pabradė
       # (last on 13 November).
       # Zarasų r.: packaging and glass a year at a time (the 2026 file was made on 29 December
-      # 2025), ending on 18-30 December 2026 (every schedule has glass in December), so this fires
-      # from about 23 December until next year's file is read (from the copy in pipeline/data:
+      # 2025), ending on 18-30 December 2026 (every schedule has glass in December; the 2027
+      # file is read since December 2026), so this fires a week before the first pickup after
+      # the data if next year's file isn't read (from the copy in pipeline/data:
       # zarasai.lt refuses the runners; a week's notice leaves time to refresh it by hand if the
       # daily refresh fails). Not its food waste (Zarasai and Dusetos), a scan a year too, its
       # last pickup on 10-11 December: the 2026 scan went online on 2 March 2026 (approved on 23
@@ -793,71 +813,72 @@ groups:
       # ScheduleDataStale fires.
       # Kaišiadorių r.: SĮ Kaišiadorių paslaugos publishes a year at a time. Mixed waste runs
       # all year (the 2026 data has dates in every month) and ends on 31 December 2026, so this
-      # fires from 24 December until next year's mixed waste is read. Food waste is collected all
+      # fires from 25 December until next year's mixed waste is read. Food waste is collected all
       # year too, from the operator's PDF a few months at a time (to 18 February 2027), so it is
-      # watched the same way: this fires from 11 February 2027 until the next PDF is read. Not
+      # watched the same way: this fires from 3 March 2027 (a week before the next pickup after
+      # the PDF's) until the next PDF is read. Not
       # packaging and glass (2026: April to December) nor green waste (December only): their gap
       # over winter is normal.
       # [45m] keeps it firing through two failed fetches in a row.
       - alert: ScheduleDataRunsOut
         expr: |-
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source=~"mazeikiai|telsiai|plunge"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source=~"mazeikiai|telsiai|plunge"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source=~"klaipedos|jurbarkas|siauliai|rietavas",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source=~"klaipedos|jurbarkas|siauliai|rietavas",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="alytus",kind="household"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="alytus",kind="household"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="radviliskis",kind=~"household|packaging"}[45m]) - time() < 2 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="radviliskis",kind=~"household|packaging"}[45m]) - time() < 2 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="silale"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="silale"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="taurage",kind=~"household|packaging|food"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="taurage",kind=~"household|packaging|food"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="pagegiai",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="pagegiai",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source=~"pasvalys|rokiskis|birzai|panevezio-r",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source=~"pasvalys|rokiskis|birzai|panevezio-r",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source=~"marijampole|vilkaviskis|kalvarija|kazluruda|sakiai",kind=~"household|packaging|food"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source=~"marijampole|vilkaviskis|kalvarija|kazluruda|sakiai",kind=~"household|packaging|food"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="raseiniai",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="raseiniai",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="jonava",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="jonava",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kretinga",kind=~"household|packaging|food"}[45m]) - time() < 2 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kretinga",kind=~"household|packaging|food"}[45m]) - time() < 2 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source=~"silute|trakai|salcininkai"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source=~"silute|trakai|salcininkai"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kedainiai",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kedainiai",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="moletai",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="moletai",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="skuodas",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="skuodas",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="ukmerge",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="ukmerge",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="anyksciai",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="anyksciai",kind=~"household|packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="utena",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="utena",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="ignalina",kind=~"household|packaging"}[45m]) - time() < 2 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="ignalina",kind=~"household|packaging"}[45m]) - time() < 2 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="elektrenai",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="elektrenai",kind=~"household|packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind="household"}[45m]) - time() < 2 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind="household"}[45m]) - time() < 2 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind=~"packaging|glass"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="sirvintos",kind=~"packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="packaging"}[45m]) - time() < 2 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kupiskis",kind="packaging"}[45m]) - time() < 2 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="svencionys",kind="packaging"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="svencionys",kind="packaging"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind=~"packaging|glass"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind=~"packaging|glass"}[45m]) - time() < 7 * 86400
             or
-          last_over_time(siuksliaveze_data_last_date_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind=~"household|food"}[45m]) - time() < 7 * 86400
+          last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind=~"household|food"}[45m]) - time() < 7 * 86400
         for: 1h
         labels: { severity: warning }
         annotations:
-          summary: "{{ $labels.source }}: the {{ $labels.kind }} schedule ends within a week"
+          summary: "{{ $labels.source }}: the next {{ $labels.kind }} pickup, due within a week, isn't published"
       # A source the site should have is missing from metrics.txt while the file itself is
       # fetched: ScheduleDataStale can't fire for a series that no longer exists. Its build
       # failed and there was nothing to keep, or the file was cut short.

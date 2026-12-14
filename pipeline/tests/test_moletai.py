@@ -3,14 +3,17 @@ the main settlements' and the villages' rows, the town's streets, the notice nex
 sen.'s file, and yesterday's rows for a file that can't be read."""
 
 import json
+from collections import defaultdict
 from datetime import date
 from urllib.parse import unquote
 
 import pytest
 from test_parsers import FIXTURES, fixture
 
-from schedule_pipeline import aratc, build, moletai, regions, status
+from schedule_pipeline import aratc, build, moletai, regions, status, tratc
 from schedule_pipeline.build import build_dataset, merge_parts
+from schedule_pipeline.locations import Index
+from schedule_pipeline.model import Area
 from schedule_pipeline.registry import Registry
 
 TODAY = date(2026, 11, 21)
@@ -360,3 +363,14 @@ def test_the_folder(tmp_path, monkeypatch):
     assert status.main(["--site", str(tmp_path)]) == 0
     text = (tmp_path / "metrics.txt").read_text(encoding="utf-8")
     assert 'siuksliaveze_data_places{source="moletai"} 891' in text
+
+
+def test_some_houses_of_a_street_keep_their_numbers():
+    # "Vilniaus g. (iki 79 nr.)": what tratc.gained_places compares.
+    registry = aratc.town_elderships(Registry.load(FIXTURES / REGISTRY))
+    reader = moletai.Routes(Index(registry), moletai.PROVIDER, defaultdict(dict))
+    text = "Molėtų m.: Alberto Jauniškio g., Vilniaus g. (iki 79 nr.), Žalioji g."
+    area = Area("household", text, district=moletai.LABEL, provider="moletai")
+    _, houses = tratc._readings(reader, area)
+    assert [v for town in houses.values() for v in town.values()] == [{"..79"}]
+    assert not reader.unknown

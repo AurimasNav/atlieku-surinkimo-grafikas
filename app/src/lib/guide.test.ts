@@ -3,6 +3,7 @@ import {
   availableKinds,
   GUIDE_CATEGORIES,
   GUIDE_LANGUAGES,
+  guideCaption,
   guideItem,
   guideLanguage,
   isKind,
@@ -434,6 +435,60 @@ describe('availableKinds', () => {
     expect(availableKinds(...at({ choices: {} }))).toBeUndefined();
     // The schedules of a Kauno r. address that aren't on the phone yet.
     expect(availableKinds(...at(kaunoPlace))).toBeUndefined();
+  });
+});
+
+describe('guideCaption', () => {
+  // As the guide screen: the containers the advice uses.
+  const caption = (place: Place | null) => guideCaption(...at(place), availableKinds(...at(place)));
+  const ownSchedule: Place = { choices: {}, custom: { household: { start: '2026-11-24', every: 2, unit: 'week' } } };
+
+  it("names the place at a company with rules of a region here, and at one without (the general rules with the place's containers)", () => {
+    expect(caption({ locationId: 'mazeikiai', choices: {} })).toEqual({ key: 'forPlace', place: 'Mažeikiai' });
+    expect(caption({ locationId: 'riese', choices: {} })).toEqual({ key: 'forPlace', place: 'Riešė' });
+    expect(caption(kaunoPlace)).toEqual({ key: 'forPlace', place: 'Karkiškių k.' });
+    // Zarasų r. has no rules of a region here, but the advice is the place's: the food waste bin
+    // at Zarasai, "not collected" at Salakas.
+    expect(regionOf(...at({ locationId: 'salakas', choices: {} }))).toBeUndefined();
+    expect(caption({ locationId: 'zarasai-m', choices: {} })).toEqual({ key: 'forPlace', place: 'Zarasai' });
+    expect(caption({ locationId: 'salakas', choices: {} })).toEqual({ key: 'forPlace', place: 'Salakas' });
+    expect(caption({ locationId: 'simnas', choices: {} })).toEqual({ key: 'forPlace', place: 'Simnas' });
+    // The containers aren't known (the user has none of them): a company without rules of a
+    // region here follows the general rules, and they are the place's.
+    const none: Place = { locationId: 'simnas', choices: { household: null, packaging: null, glass: null } };
+    expect(availableKinds(...at(none))).toBeUndefined();
+    expect(caption(none)).toEqual({ key: 'forPlace', place: 'Simnas' });
+  });
+
+  it('says "your place" for a place without a name that has rows and whose containers the advice uses', () => {
+    // Rows picked by hand: at a company with rules of a region here, and at one without.
+    expect(caption({ choices: { household: 'mh' } })).toEqual({ key: 'forYourPlace' });
+    expect(regionOf(...at({ choices: { household: 'zh' } }))).toBeUndefined();
+    expect(caption({ choices: { household: 'zh' } })).toEqual({ key: 'forYourPlace' });
+    // Only the user's own schedules.
+    expect(caption(ownSchedule)).toEqual({ key: 'forYourPlace' });
+  });
+
+  it('gives the general rules without a place', () => {
+    expect(caption(null)).toEqual({ key: 'general' });
+    // Picking rows by hand started, nothing picked yet.
+    expect(caption({ choices: {} })).toEqual({ key: 'general' });
+  });
+
+  it('gives the general rules when the advice is general: before the data is on the phone', () => {
+    // Own schedules are there without the data, but the guide's advice doesn't use them then.
+    const loading = resolvePlace(null, ownSchedule, today);
+    expect(availableKinds(ownSchedule, loading)).toBeDefined();
+    expect(guideCaption(ownSchedule, loading, undefined)).toEqual({ key: 'general' });
+  });
+
+  it("gives the general rules to a place that isn't in the schedules any more", () => {
+    // Its location or hand-picked row is gone (home asks to choose the place again): no rows,
+    // although its containers count as there.
+    for (const place of [{ locationId: 'gone', choices: {} }, { choices: { household: 'gone' } }] as Place[]) {
+      expect(availableKinds(...at(place))).toBeDefined();
+      expect(caption(place)).toEqual({ key: 'general' });
+    }
   });
 });
 
