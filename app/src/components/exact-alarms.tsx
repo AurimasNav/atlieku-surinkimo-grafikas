@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, StyleSheet, View } from 'react-native';
+import { AppState, Linking, StyleSheet, View } from 'react-native';
 
 import { Button, ListRow, Notice } from '@/components/ui';
 import { allowExactAlarms, type ExactAlarms, exactAlarmState } from '@/lib/notifications';
@@ -29,11 +29,15 @@ export function useExactAlarms() {
     return () => subscription.remove();
   }, []);
 
-  /** Opens the phone's "Alarms & reminders" page; resolves when the user is back. */
+  /**
+   * Opens the phone's "Alarms & reminders" page; resolves when the user is back. Where that page
+   * can't be opened (no activity, or a phone without it), the app's info page instead, so the
+   * tap always leads somewhere; coming back checks the state again.
+   */
   const allow = () =>
     allowExactAlarms()
       .then((granted) => setState(granted ? 'on' : 'off'))
-      .catch(() => {});
+      .catch(() => Linking.openSettings().catch(() => {}));
 
   return { state, allow };
 }
