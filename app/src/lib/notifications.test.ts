@@ -3,11 +3,24 @@ import { Platform } from 'react-native';
 
 import i18n from '@/i18n';
 import type { ScheduleData } from '@/lib/schedule';
-import { allowExactAlarms, exactAlarmState, scheduleTestReminder, syncReminders, TEST_REMINDER_ID } from '@/lib/notifications';
+import {
+  allowExactAlarms,
+  exactAlarmState,
+  handleReminderAction,
+  scheduleTestReminder,
+  syncReminders,
+  TEST_REMINDER_ID,
+} from '@/lib/notifications';
+import { updateWidgets } from '@/widget/update';
 
 import appConfig from '../../app.json';
+import { useReminderActions } from '@/store/reminder-actions';
 import { useSchedule } from '@/store/schedule';
 import { useSettings } from '@/store/settings';
+
+/** What the fake module has scheduled, by id: like the phone, the same id replaces a request. */
+const mockScheduled = new Map<string, { identifier: string; content: { title?: string | null }; trigger: unknown }>();
+let mockLastId = 0;
 
 jest.mock('expo-notifications', () => ({
   SchedulableTriggerInputTypes: { DATE: 'date' },
@@ -16,11 +29,20 @@ jest.mock('expo-notifications', () => ({
   getPermissionsAsync: jest.fn(async () => ({ granted: true })),
   requestPermissionsAsync: jest.fn(async () => ({ granted: true })),
   getNotificationChannelAsync: jest.fn(async () => ({ id: 'pickup-reminders', importance: 4 })),
-  getAllScheduledNotificationsAsync: jest.fn(async () => []),
-  cancelScheduledNotificationAsync: jest.fn(async () => undefined),
-  cancelAllScheduledNotificationsAsync: jest.fn(async () => undefined),
-  scheduleNotificationAsync: jest.fn(async () => 'id'),
+  getAllScheduledNotificationsAsync: jest.fn(async () => [...mockScheduled.values()]),
+  cancelScheduledNotificationAsync: jest.fn(async (id: string) => {
+    mockScheduled.delete(id);
+  }),
+  cancelAllScheduledNotificationsAsync: jest.fn(async () => mockScheduled.clear()),
+  scheduleNotificationAsync: jest.fn(
+    async (request: { identifier?: string; content: { title?: string | null }; trigger: unknown }) => {
+      const id = request.identifier ?? `scheduled-${++mockLastId}`;
+      mockScheduled.set(id, { ...request, identifier: id });
+      return id;
+    },
+  ),
   setNotificationCategoryAsync: jest.fn(async () => undefined),
+  dismissNotificationAsync: jest.fn(async () => undefined),
   getExactAlarmPermissionsAsync: jest.fn(async () => ({ granted: false })),
   requestExactAlarmPermissionsAsync: jest.fn(async () => ({ granted: true })),
 }));
@@ -37,7 +59,9 @@ beforeAll(async () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockScheduled.clear();
   useSettings.setState({ language: 'en' });
+  useReminderActions.setState({ done: [], snoozed: [] });
 });
 
 describe('scheduleTestReminder', () => {
@@ -123,6 +147,122 @@ describe('syncReminders', () => {
     // Every old reminder is cancelled before the first new one is scheduled.
     const firstScheduled = Math.min(...mocked.scheduleNotificationAsync.mock.invocationCallOrder);
     expect(Math.max(...mocked.cancelScheduledNotificationAsync.mock.invocationCallOrder)).toBeLessThan(firstScheduled);
+  });
+
+  describe('asked for again while it runs', () => {
+    const now = new Date('2026-11-30T09:00:00');
+    const at = (local: string) => new Date(local).toISOString();
+    const fireTime = (trigger: unknown) => (trigger as { date: Date }).date.toISOString();
+    /** What is scheduled, earliest first: "<fire time> <title>", and "test" for the test reminder. */
+    const scheduled = () =>
+      [...mockScheduled.values()]
+        .map(({ identifier, content, trigger }) =>
+          identifier === TEST_REMINDER_ID ? 'test' : `${fireTime(trigger)} ${content.title}`,
+        )
+        .sort();
+    /** The plan for the saved data: the evenings before 1 and 15 December, then "open the app". */
+    const plan = [
+      `${at('2026-11-30T19:00:00')} Tomorrow: Mixed waste`,
+      `${at('2026-12-14T19:00:00')} Tomorrow: Mixed waste`,
+      `${at('2026-12-15T19:00:00')} Your schedule is running out`,
+    ];
+    const runs = () => mocked.getAllScheduledNotificationsAsync.mock.calls.length;
+
+    it('schedules each reminder once for calls made at once, and keeps a pending test reminder', async () => {
+      await scheduleTestReminder(new Date('2026-11-30T08:59:00'));
+
+      const results = await Promise.all([syncReminders(now), syncReminders(now), syncReminders(now)]);
+
+      expect(scheduled()).toEqual([...plan, 'test']);
+      // All three were asked for before the first one read the schedule, so one run covers them.
+      expect(runs()).toBe(1);
+      expect(results).toEqual([3, 3, 3]);
+    });
+
+    it('waits for the running re-plan, then plans once more from the new schedule', async () => {
+      const [home] = data.personals!;
+      const areas = [{ ...home.areas[0], dates: ['2026-12-01', '2026-12-16'] }];
+      const moved: ScheduleData = { ...data, personals: [{ ...home, areas }] };
+      let second: Promise<number> | undefined;
+      // A refresh brings new data while the first re-plan runs, after it cancelled the old reminders;
+      // the schedule store's listener asks for a re-plan (`_layout.tsx`).
+      mocked.getPermissionsAsync.mockImplementationOnce(async () => {
+        useSchedule.setState({ data: moved });
+        second = syncReminders(now);
+        return { granted: true } as never;
+      });
+
+      expect(await syncReminders(now)).toBe(3);
+      expect(await second).toBe(3);
+
+      expect(scheduled()).toEqual([
+        `${at('2026-11-30T19:00:00')} Tomorrow: Mixed waste`,
+        `${at('2026-12-15T19:00:00')} Tomorrow: Mixed waste`,
+        `${at('2026-12-16T19:00:00')} Your schedule is running out`,
+      ]);
+      // The second run read the scheduled reminders only after the first had scheduled all of its own.
+      expect(runs()).toBe(2);
+      expect(mocked.scheduleNotificationAsync.mock.invocationCallOrder[2]).toBeLessThan(
+        mocked.getAllScheduledNotificationsAsync.mock.invocationCallOrder[1],
+      );
+    });
+
+    it('plans a "Later" pressed meanwhile at the time it was pressed', async () => {
+      const content = { data: { type: 'pickup', date: '2026-12-01', kinds: ['household'] } };
+      const response = {
+        actionIdentifier: 'snooze',
+        notification: { request: { identifier: 'evening', content } },
+      } as unknown as Notifications.NotificationResponse;
+      const pressedAt = new Date('2026-11-30T19:00:30');
+      let pressed: Promise<boolean> | undefined;
+      // The app re-plans as it comes to the foreground just before 19:00; the 19:00 reminder goes
+      // off and the user presses "Later" on it before that re-plan is done.
+      mocked.getPermissionsAsync.mockImplementationOnce(async () => {
+        pressed = handleReminderAction(response, pressedAt);
+        return { granted: true } as never;
+      });
+
+      await syncReminders(new Date('2026-11-30T18:59:00'));
+      expect(await pressed).toBe(true);
+
+      // An hour after the press, and the reminder that went off isn't scheduled again.
+      expect(scheduled()).toEqual([
+        `${at('2026-11-30T20:00:30')} Tomorrow: Mixed waste`,
+        `${at('2026-12-14T19:00:00')} Tomorrow: Mixed waste`,
+        `${at('2026-12-15T19:00:00')} Your schedule is running out`,
+      ]);
+    });
+
+    it('gives a call made while a re-plan reads its inputs the result of the run after it', async () => {
+      let inner: Promise<number> | undefined;
+      // For example a store listener that reacts to something the re-plan itself changes.
+      jest.mocked(updateWidgets).mockImplementationOnce(async () => {
+        inner = syncReminders(now);
+      });
+
+      expect(await syncReminders(now)).toBe(3);
+      expect(await inner).toBe(3);
+      expect(scheduled()).toEqual(plan);
+      expect(runs()).toBe(2);
+    });
+
+    it('hands a failed re-plan over to the one asked for meanwhile, and runs the next one as usual', async () => {
+      let second: Promise<number> | undefined;
+      mocked.getAllScheduledNotificationsAsync.mockImplementationOnce(async () => {
+        second = syncReminders(now);
+        throw new Error('alarm service gone');
+      });
+
+      expect(await syncReminders(now)).toBe(3);
+      expect(await second).toBe(3);
+      expect(scheduled()).toEqual(plan);
+
+      // With nothing asked for meanwhile, the caller gets the error, and the next re-plan still runs.
+      mocked.getAllScheduledNotificationsAsync.mockRejectedValueOnce(new Error('alarm service gone'));
+      await expect(syncReminders(now)).rejects.toThrow('alarm service gone');
+      expect(await syncReminders(now)).toBe(3);
+      expect(scheduled()).toEqual(plan);
+    });
   });
 });
 
