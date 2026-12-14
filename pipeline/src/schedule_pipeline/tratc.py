@@ -672,8 +672,10 @@ def combine(
     A place has one row per waste type, with all its dates. Next year's file words and numbers
     the routes differently, so its rows are other rows: one that covers exactly the same streets
     and settlements as a row of this year gives that row its dates. So does one that covers all
-    of a row's places and more (gained_places). The rest is left out, with a warning, until its
-    year starts and it becomes the schedule in force.
+    of a row's places and more (gained_places). A row with a group continues only a row of its
+    group (_key: Jonavos r.'s mixed waste twice and once a month, as a contract says, all of
+    the same places). The rest is left out, with a warning, until its year starts and it
+    becomes the schedule in force.
 
     `others`: the routes of the provider's other files, joined on their own (raseiniai.combine:
     one eldership's files at a time), which can share places with these.
@@ -702,9 +704,10 @@ def combine(
     for kind, years in by_kind.items():
         started = [year for year in years if year <= today.year]
         base = max(started) if started else min(years)
-        current: dict[frozenset, list[Area]] = defaultdict(list)
+        # A route of this year by what it covers and its group (_key).
+        current: dict[tuple[frozenset, str | None], list[Area]] = defaultdict(list)
         for _, area in years[base]:
-            current[_signature(reader, area)].append(area)
+            current[_key(reader, area)].append(area)
         for year in sorted(years):
             if year == base:
                 continue
@@ -714,23 +717,23 @@ def combine(
                     f"only {len(years[year])} {kind} routes in the {year} file "
                     f"(expected at least {minimum})"
                 )
-            signatures = {id(area): _signature(reader, area) for _, area in years[year]}
-            times = Counter(signatures.values())
+            keys = {id(area): _key(reader, area) for _, area in years[year]}
+            times = Counter(keys.values())
             continued: set[int] = set()
             continuing: set[int] = set()  # next year's routes that continue one of this year's
             for _, area in years[year]:
-                signature = signatures[id(area)]
-                same = current.get(signature, [])
+                key = keys[id(area)]
+                same = current.get(key, [])
                 # One route of each year, and places we recognise: anything else could give
                 # a place the dates of another route.
-                if year > base and signature and len(same) == 1 and times[signature] == 1:
+                if year > base and key[0] and len(same) == 1 and times[key] == 1:
                     same[0].dates |= area.dates
                     continued.add(id(same[0]))
                     continuing.add(id(area))
             if year > base:
                 waiting = [
                     area
-                    for signature, same in current.items()
+                    for (signature, _), same in current.items()
                     for area in same
                     if signature and len(same) == 1 and id(area) not in continued
                 ]
@@ -757,6 +760,14 @@ def combine(
                     if id(area) not in continued
                 ]
     return warnings
+
+
+def _key(reader, area: Area) -> tuple[frozenset, str | None]:
+    """What a route covers (_signature), and its group: Jonavos r.'s files have a row of mixed
+    waste for each contract (twice and once a month), all of the same places, and next year's
+    row of a contract continues this year's of that contract. Rows without a group (None)
+    match by what they cover alone, as before."""
+    return _signature(reader, area), area.group
 
 
 def _signature(reader, area: Area) -> frozenset:
@@ -906,10 +917,10 @@ def gained_places(
     others_next_year: Sequence[Area] = (),
 ) -> list[tuple[Area, Area]]:
     """The routes of this year `waiting` (no route of next year has the same places; their
-    places are recognised and no other route of this year reads as the same, as Anykščiai's
-    two town routes, one per river bank, both read as all of it) that a route of next year
-    continues because it has all their places, and more: pairs of this year's route and next
-    year's.
+    places are recognised and no other route of this year of their group reads as the same, as
+    Anykščiai's two town routes, one per river bank, both read as all of it) that a route of
+    next year of their group (_key) continues because it has all their places, and more: pairs
+    of this year's route and next year's.
 
     Zarasų r.'s 2027 route of the first Friday of the month is 2026's with Salaviškis added; the
     2026 route gets the 2027 dates now, not on 1 January, so its places show them in December
@@ -987,7 +998,8 @@ def gained_places(
 
     pairs: list[tuple[Area, Area]] = []
     for old in waiting:
-        found = [new for new in next_year if continues(old, new)]
+        # A route of next year of the same group (_key).
+        found = [new for new in next_year if new.group == old.group and continues(old, new)]
         if len(found) == 1:
             pairs.append((old, found[0]))
     return pairs
