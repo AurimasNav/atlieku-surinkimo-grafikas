@@ -337,6 +337,13 @@ def test_next_years_rows_of_each_contract_continue_this_years_in_december():
         "2027-01-03",
         "2027-01-29",
     ]
+    # Užusalių sen.'s rows continue through gained_places: each with its own contract's dates.
+    uzusaliai = rows(data, "Užusaliai")
+    assert [d for d in uzusaliai[TWICE]["dates"] if "2027" < d < "2027-02"] == [
+        "2027-01-04",
+        "2027-01-18",
+    ]
+    assert [d for d in uzusaliai[ONCE]["dates"] if "2027" < d < "2027-02"] == ["2027-01-18"]
     # The town's every Thursday of 2027: 7 January first.
     weekly = rows(data, "Jonava", kind="m.")[WEEKLY]["dates"]
     assert [d for d in weekly if d >= "2027"][:2] == ["2027-01-07", "2027-01-14"]
