@@ -194,6 +194,8 @@ const area = (id: string, kind: Area['kind'], extra: Partial<Area> = {}): Area =
   dates: ['2026-12-01'],
   ...extra,
 });
+// TRATC's three municipalities with food waste, the fourth (without) and another company.
+const TOWNS = ['mazeikiai', 'telsiai', 'plunge', 'rietavas', 'utena'];
 const locations: Location[] = [
   { id: 'riese', name: 'Riešė', type: 'k.', district: 'Riešės', schedule: { household: { area: 'h' }, packaging: { area: 'p' }, glass: { area: 'g' } } },
   { id: 'nemezis', name: 'Nemėžis', type: 'k.', district: 'Nemėžio', provider: 'nemezio', schedule: { household: { area: 'nh' } } },
@@ -253,6 +255,31 @@ const locations: Location[] = [
     provider: 'zarasai',
     schedule: { household: { area: 'zh' }, packaging: { area: 'zp' }, glass: { area: 'zg' } },
   },
+  { id: 'degaiciai', name: 'Degaičiai', type: 'k.', district: 'Degaičių', provider: 'telsiai', schedule: { household: { area: 'telsiai-h' } } },
+  // A village whose food waste row (all of it) has ended.
+  {
+    id: 'siraiciai',
+    name: 'Siraičiai',
+    type: 'k.',
+    district: 'Gadūnavo',
+    provider: 'telsiai',
+    schedule: { household: { area: 'telsiai-h' }, food: { area: 'telsiai-f-ended' } },
+  },
+  // Towns whose food waste rows name streets: one street a row names, one none does.
+  ...TOWNS.map(
+    (provider): Location => ({
+      id: `${provider}-m`,
+      name: provider,
+      type: 'm.',
+      district: provider,
+      provider,
+      streets: [
+        ['route', 'Aguonų g.'],
+        ['none', 'Telšių g.'],
+      ],
+      schedule: { household: { area: `${provider}-h` }, food: { streets: { route: [`${provider}-f`], none: [] } } },
+    }),
+  ),
 ];
 const data: ScheduleData = {
   schemaVersion: 1,
@@ -279,6 +306,8 @@ const data: ScheduleData = {
     area('zp', 'packaging', { provider: 'zarasai' }),
     area('zg', 'glass', { provider: 'zarasai' }),
     area('zf', 'food', { provider: 'zarasai' }),
+    ...TOWNS.flatMap((provider) => [area(`${provider}-h`, 'household', { provider }), area(`${provider}-f`, 'food', { provider })]),
+    area('telsiai-f-ended', 'food', { provider: 'telsiai', dates: ['2026-01-08'] }),
   ],
   locations,
   personal: { key: '', areas: [] },
@@ -428,6 +457,48 @@ describe('availableKinds', () => {
     expect(unknownKinds(...village)).toEqual([]);
     expect(advice(village, 'peels')).toEqual({ to: ['compost', 'household'], missing: 'food', tip: item('peels').tip });
     expect(advice(village, 'meat-fish')).toMatchObject({ to: ['household'], missing: 'food' });
+  });
+
+  const adviceAt = (place: [Place | null, Resolved], id: string) =>
+    advise(item(id), regionOf(...place), availableKinds(...place), unknownKinds(...place), otherBins(...place));
+
+  it.each(['mazeikiai', 'telsiai', 'plunge'])(
+    "says a street no food waste route of TRATC's %s names may still have a food waste container",
+    (provider) => {
+      // TRATC's food waste routes are those of private houses' bins; a house can still ask for one,
+      // and apartment buildings get containers in their yards. Such a street isn't "not collected".
+      const unnamed = at({ locationId: `${provider}-m`, street: 'none', choices: {} });
+      expect(unnamed[1].kinds.food.status).toBe('none');
+      expect(availableKinds(...unnamed)).toEqual(kinds('household'));
+      expect(unknownKinds(...unnamed)).toEqual(['food']);
+      expect(adviceAt(unnamed, 'peels')).toMatchObject({
+        to: ['food'],
+        missing: undefined,
+        otherwise: { kind: 'food', to: ['compost', 'household'] },
+      });
+      // So does a food waste route the user picked there that the data no longer has.
+      expect(unknownKinds(...at({ locationId: `${provider}-m`, street: 'none', choices: { food: 'gone' } }))).toEqual(['food']);
+      // A street a route names has the bin.
+      const named = at({ locationId: `${provider}-m`, street: 'route', choices: {} });
+      expect(unknownKinds(...named)).toEqual([]);
+      expect(adviceAt(named, 'peels')).toMatchObject({ to: ['food'], missing: undefined });
+      // The user saying they have no food waste container: not collected.
+      const none = at({ locationId: `${provider}-m`, street: 'none', choices: { food: null } });
+      expect(unknownKinds(...none)).toEqual([]);
+      expect(adviceAt(none, 'peels')).toMatchObject({ to: ['compost', 'household'], missing: 'food' });
+    },
+  );
+
+  it.each([
+    ['a TRATC village without a food waste row', 'degaiciai', undefined],
+    ['a TRATC village whose food waste row (all of it) has ended', 'siraiciai', undefined],
+    ['a street of Rietavas no food waste route names (TRATC publishes no food waste there)', 'rietavas-m', 'none'],
+    ["another company's street no food waste route names", 'utena-m', 'none'],
+  ])('says food waste is not collected at %s', (_, locationId, street) => {
+    const place = at({ locationId, street, choices: {} });
+    expect(place[1].kinds.food.status).toBe('none');
+    expect(unknownKinds(...place)).toEqual([]);
+    expect(adviceAt(place, 'peels')).toMatchObject({ to: ['compost', 'household'], missing: 'food' });
   });
 
   it("knows nothing without a place or before the place's schedules are loaded", () => {
