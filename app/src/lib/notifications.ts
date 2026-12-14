@@ -109,11 +109,57 @@ async function registerCategories(t: TFunction): Promise<void> {
   ]);
 }
 
+/** A re-plan that has started, and whether it was asked for again since it read its inputs. */
+type Replan = { again: boolean; now: Date; planned: Promise<number> };
+
+let replan: Replan | undefined;
+
 /**
  * Replaces all scheduled reminders with a fresh plan from the saved schedule and settings.
  * Call after the schedule or any setting changes; it's cheap and idempotent.
+ *
+ * Re-plans run one at a time. Two at once would both cancel before either schedules, so every
+ * reminder would be scheduled twice: a refresh that brings new data starts one from the schedule
+ * store's listener while the refresh's own caller starts another (`_layout.tsx`). A call made
+ * while a re-plan runs waits for it and one more, which plans from the inputs as they are then;
+ * any further calls meanwhile join that one. Every caller gets the number the last run planned.
+ *
+ * The background tasks (`background.ts`) share this queue: expo starts them in the app's own
+ * React host, the one the screens use, so the app has one JavaScript runtime.
  */
-export async function syncReminders(now = new Date()): Promise<number> {
+export function syncReminders(now = new Date()): Promise<number> {
+  if (replan) {
+    replan.again = true;
+    replan.now = now;
+    return replan.planned;
+  }
+  const run: Replan = { again: false, now, planned: Promise.resolve(0) };
+  replan = run;
+  // Starts on the next tick, so a call made while it reads its inputs finds `planned` set.
+  run.planned = Promise.resolve().then(() => replanUntilCurrent(run));
+  return run.planned;
+}
+
+async function replanUntilCurrent(run: Replan): Promise<number> {
+  for (;;) {
+    run.again = false;
+    let planned: number;
+    try {
+      planned = await replanReminders(run.now);
+    } catch (error) {
+      // A re-plan asked for meanwhile may still succeed, so the callers get its result instead.
+      if (run.again) continue;
+      replan = undefined;
+      throw error;
+    }
+    if (run.again) continue;
+    // In the same step as the check above, so a later call starts a new run.
+    replan = undefined;
+    return planned;
+  }
+}
+
+async function replanReminders(now: Date): Promise<number> {
   if (!supported) return 0;
   // The same inputs decide what the home screen widget shows.
   updateWidgets();
