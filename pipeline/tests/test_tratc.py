@@ -815,16 +815,28 @@ def serve(url, timeout=0):
 
 @pytest.fixture(scope="module")
 def parts():
-    """Each municipality's part, built as the daily job does from its page."""
+    """Each municipality's part, built as the daily job does from its page. Telšių r. also has
+    the food waste file its page links since December 2026 (TELSIAI_FOOD): without one, its
+    build fails, as Mažeikių r.'s and Plungės r.'s do."""
     built = {}
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(tratc.http, "get", serve)
         for key, municipality in OTHERS.items():
             files, warnings = tratc.download(municipality, DAY, 31)
+            if key == "telsiai":
+                files = [*files, telsiai_food()]
             registry = Registry.load(FIXTURES / "tratc" / REGISTRIES[key])
             data, more = build_dataset(files, registry, DAY, 31, tratc.source(municipality))
             built[key] = (files, data, warnings + more)
     return built
+
+
+TELSIAI_FOOD = "Telsiu_maisto_atlieku_grafikas_2027_Tinklapiui.xlsx"
+
+
+def telsiai_food() -> tuple[SourceFile, bytes]:
+    url = f"https://tratc.lt/wp-content/uploads/2026/12/{TELSIAI_FOOD}"
+    return SourceFile("food", url, TELSIAI_FOOD), fixture(f"tratc/{TELSIAI_FOOD}")
 
 
 def schedule_of(data, name, kind="household", district=None):
@@ -848,7 +860,10 @@ def test_a_name_that_says_nothing_is_read_by_its_title():
 
 def test_the_schedules_of_each_municipality(parts):
     names = {key: {(f.kind, f.file_name) for f, _ in files} for key, (files, *_) in parts.items()}
-    assert names["telsiai"] == {("household", "2026-misriu_KP_SP_viesinimui-07.xlsx")}
+    assert names["telsiai"] == {
+        ("household", "2026-misriu_KP_SP_viesinimui-07.xlsx"),
+        ("food", TELSIAI_FOOD),
+    }
     # This year's and next year's files; bulky waste ("DGA", "stambiagabarites") isn't read.
     assert names["plunge"] == {
         ("household", "MKA-atlieku-surinkimo-grafikas-Plunges-raj.sav_.-2026-03-12-men.xlsx"),
@@ -1109,6 +1124,7 @@ def test_telsiai_villages_streets_and_gardens(parts):
         "household": 20,
         "packaging": 20,
         "glass": 20,
+        "food": 4,
     }
     assert sum(1 for loc in data["locations"] if "household" in loc.get("schedule", {})) >= 230
     # "Degaičių" in a list of streets of Telšiai is Degaičių g., not the village.
@@ -1310,6 +1326,86 @@ def test_the_town_after_its_streets_and_house_numbers():
         ],
         [],
     )
+
+
+def test_the_town_named_after_villages_starts_its_streets():
+    # Telšių r. 2027 food waste: "..., Berkinėnai, Siraičiai. Telšių m.: A. Kulviečio g., ...".
+    # Read with the village, the town's name gave the town's Telšių g. and lost Siraičiai.
+    def read(text):
+        return read_route(REGISTRIES["telsiai"], tratc.TELSIAI.provider, text)
+
+    both = (["Berkinėnai: all", "Siraičiai: all", "Telšiai: A. Kulviečio g., Alyvų g."], [])
+    assert read("Berkinėnai, Siraičiai. Telšių m.: A. Kulviečio g., Alyvų g.") == both
+    assert read("Berkinėnai, Siraičiai, Telšių m.: A. Kulviečio g., Alyvų g.") == both
+    assert read("1. Telšių m.: Alyvų g.") == (["Telšiai: Alyvų g."], [])
+    # Without a colon it isn't a list of the town's streets: the town's name after its streets
+    # (test_the_town_after_its_streets_and_house_numbers).
+    assert read("Galkančiai, Mastupio g., Telšiai") == (
+        ["Galkančiai: all", "Telšiai: Mastupio g."],
+        [],
+    )
+
+
+def test_telsiai_food_waste(parts):
+    # The 2027 food and green waste file (linked in December 2026): four routes from 21-22
+    # January 2027, of Telšiai's streets, two villages and five garden communities.
+    _, data, warnings = parts["telsiai"]
+    rows = {a["id"]: a for a in data["areas"] if a["kind"] == "food"}
+    assert sorted((a["dates"][0], a["dates"][-1]) for a in rows.values()) == [
+        ("2027-01-21", "2027-12-02"),
+        ("2027-01-21", "2027-12-02"),
+        ("2027-01-22", "2027-12-03"),
+        ("2027-01-22", "2027-12-03"),
+    ]
+
+    def food(label):
+        return route_names(data, street_rows(data, "Telšiai", "food", label))
+
+    assert food("Aguonų g.") == ["Telšių m.: Aguonų g."]
+    assert food("Respublikos g.") == ["Telšių m.: A. Baranausko g."]
+    assert food("Alyvų g.") == ["SB „Aitvaras“"]
+    assert food("SB „Žemaitija“") == ["SB „Aitvaras“"]
+    # A street split between two routes ("Geležinkelio g. dalis (nuo S. Daukanto iki S. Nėries
+    # g.)" and "... (nuo S. Nėries iki Gulbių g.)"): the app asks which part.
+    assert food("Geležinkelio g.") == ["Telšių m.: Aguonų g.", "Telšių m.: Algirdo g."]
+    # Not the town's Telšių g. from "Telšių m.:", which no route names: the app offers the
+    # town's routes, as for any street no route names (MixedRoutes).
+    assert street_rows(data, "Telšiai", "food", "Telšių g.") is None
+    assert set(schedule_of(data, "Telšiai", "food")) == {"streets"}
+    # The villages the route names are all of them; no other village has food waste.
+    for village in ("Siraičiai", "Berkinėnai"):
+        assert route_names(data, [schedule_of(data, village, "food")["area"]]) == ["SB „Aitvaras“"]
+    has_food = {loc["name"] for loc in data["locations"] if "food" in loc.get("schedule", {})}
+    assert has_food == {"Telšiai", "Siraičiai", "Berkinėnai"}
+    assert not [w for w in warnings if w.startswith("not a settlement or a street: food")]
+
+
+def test_telsiai_without_a_food_waste_file_fails(parts):
+    # As in Mažeikių r. and Plungės r.: a page without the file, or a file read to fewer routes
+    # than expected, means the page or the file's format changed.
+    files, *_ = parts["telsiai"]
+    registry = Registry.load(FIXTURES / "tratc" / REGISTRIES["telsiai"])
+    source = tratc.source(tratc.TELSIAI)
+    others = [(f, content) for f, content in files if f.kind != "food"]
+    with pytest.raises(ValidationError, match="no food schedule file found on the page"):
+        build_dataset(others, registry, DAY, 31, source)
+
+    def without(*routes):
+        """The file without the routes starting with these words."""
+        file, content = telsiai_food()
+        workbook = openpyxl.load_workbook(io.BytesIO(content))
+        sheet = workbook.worksheets[0]
+        lines = [c.row for c in sheet["B"] if str(c.value or "").startswith(routes)]
+        assert len(lines) == len(routes)
+        for line in reversed(lines):
+            sheet.delete_rows(line)
+        out = io.BytesIO()
+        workbook.save(out)
+        return file, out.getvalue()
+
+    build_dataset([*others, without("SB")], registry, DAY, 31, source)  # 3 routes: enough
+    with pytest.raises(ValidationError, match="only 2 food areas"):
+        build_dataset([*others, without("SB", "Telšių m.: Algirdo")], registry, DAY, 31, source)
 
 
 def test_plunge_streets_named_inside_others_and_after_the_town(parts):

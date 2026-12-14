@@ -19,8 +19,13 @@ food waste, UAB „Virginijus ir Ko“ packaging and glass):
                                                   houses
     2027-m.-daugiabuciai-bioskaidzios-grafikas-Plunge.xlsx
                                                   and of apartment buildings: not read (below)
+    Telsiu_maisto_atlieku_grafikas_2027_Tinklapiui.xlsx
+                                                  Telšių r.: food and green waste of Telšiai's
+                                                  streets, two villages and five garden
+                                                  communities
 
-Telšių r. publishes its green and food waste schedule only as a PDF, which isn't read.
+Telšių r.'s green and food waste schedule for 2026 is a calendar PDF, which isn't read; the one
+for 2027 is a spreadsheet like the others.
 
 A spreadsheet for apartment buildings alone ("daugiabučiai" in its name, not "indiv") is the
 schedule of their shared containers: Plungės r. 2027 has one column, "Plungės miesto
@@ -171,13 +176,16 @@ TELSIAI = Municipality(
         section_town="Telšiai",
         # The register's D. Poškos g. (Dionizo Poškos), which the files write "D.Poškaus".
         aliases=(("Poškaus", "Poškos"),),
+        kinds=("household", "packaging", "glass", "food"),
     ),
     snapshot.TELSIAI_MUNICIPALITY,
     snapshot.TELSIAI_REGISTRY_FILE,
     snapshot.TELSIAI_ADDRESSES_FILE,
     # 2026: 20 routes, each with mixed waste, packaging and glass dates, which gave a mixed
-    # waste schedule to 232 of the 393 settlements (16,100 of the 16,700 addresses).
-    min_areas={"household": 15, "packaging": 15, "glass": 15},
+    # waste schedule to 232 of the 393 settlements (16,100 of the 16,700 addresses). 2027 also
+    # has 4 food waste routes, from 21 January: Telšiai's streets, Siraičiai and Berkinėnai, and
+    # five garden communities.
+    min_areas={"household": 15, "packaging": 15, "glass": 15, "food": 3},
     min_household_places=200,
     # About 16,700 addresses in 2026.
     min_address_points=9_000,

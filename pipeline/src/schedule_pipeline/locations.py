@@ -727,6 +727,10 @@ class RouteList:
     part starts or ends at are the route's only if it names them as streets of their own too,
     or if no route of the file does (Clause.bound). The same in a village's brackets: "Dišliai
     (Draugystės g. (nuo Pušyno g. iki Šilo g.))".
+
+    The town's name with a colon after other parts starts a list of its streets, as at the
+    start of a row: "SB „Aitvaras“, ..., Berkinėnai, Siraičiai. Telšių m.: A. Kulviečio g., ..."
+    (Telšių r. 2027 food waste).
     """
 
     def __init__(self, index: Index, provider: Provider, variants: dict[int, dict[str, str]]):
@@ -899,10 +903,14 @@ class RouteList:
             row_district = self.index.district(match.group(1))
             text = text[match.end() :]
         # "Mažeikių m.", "Telšių miesto Aukštoji, ...", "Plungės m.individualių namų: ...".
-        town = rf"^\s*{re.escape(self.town.genitive)}\s+(?:m\.|miesto\b(?!\s+sen))"
-        text = re.sub(rf"{town}\s*(?:individualių\s+namų\b)?\s*:?", "", text)
+        town = rf"{re.escape(self.town.genitive)}\s+(?:m\.|miesto\b(?!\s+sen))"
+        text = re.sub(rf"^\s*{town}\s*(?:individualių\s+namų\b)?\s*:?", "", text)
         text = re.sub(r"\bmiesto sen\b\.?", "", text)  # "Žagarėlės g. miesto sen."
         text = _NUMBERED_PART.sub(", ", _HOUSES.sub("", text))
+        # "..., Berkinėnai, Siraičiai. Telšių m.: A. Kulviečio g., ..." (Telšių r. 2027 food
+        # waste): the mark ends the part before it. Left in, the last village and the first
+        # street were one part, read as that street and the town's Telšių g.
+        text = re.sub(rf"\s*[.;,]\s*{town}\s*(?:individualių\s+namų\b)?\s*:", ", ", text)
         gardens = ""
         if match := _GARDENS.search(text):
             text, gardens = text[: match.start()], text[match.end() :]
