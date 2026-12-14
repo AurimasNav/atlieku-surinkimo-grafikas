@@ -62,8 +62,10 @@ data job reads them from its Power BI report on GitHub's servers, and the app ne
 | Content rating | Utility / productivity questionnaire; answer "No" to everything → rated for everyone |
 | Government apps | **Not** a government app. The store listing must not suggest it is official. Keep the disclaimer below at the top of the description, and a link to every source after its name. |
 | Account deletion | Not applicable, the app has no accounts |
-| Exact alarm permission | Not used. Reminders use inexact scheduling, which is accurate enough for a reminder the evening before. |
-| Location permissions | Foreground only (`ACCESS_FINE_LOCATION`/`ACCESS_COARSE_LOCATION`), used once to find the user's address on the device. Background location is blocked, so no location declaration form is needed. Data safety stays "No data collect## Store listing disclaimer
+| Exact alarm permission | `SCHEDULE_EXACT_ALARM` only: the user allows it in the phone's settings ("Alarms & reminders"; Android 14+ denies it to new installs), and without it the reminders stay inexact alarms. Google Play's [exact alarm policy](https://support.google.com/googleplay/android-developer/answer/13986130) restricts `USE_EXACT_ALARM` to alarm, timer and calendar apps and asks a declaration for it; it names `SCHEDULE_EXACT_ALARM` as the user-granted alternative for other apps. Don't add `USE_EXACT_ALARM`. |
+| Location permissions | Foreground only (`ACCESS_FINE_LOCATION`/`ACCESS_COARSE_LOCATION`), used once to find the user's address on the device. Background location is blocked, so no location declaration form is needed. Data safety stays "No data collected": the location is processed only on the device. |
+
+## Store listing disclaimer
 
 Put this at the **top** of the description in both stores (and in the other languages you list).
 Google Play rejected the first production release (December 2026) under its Misleading Claims

@@ -54,6 +54,9 @@ export function capture(lang) {
 
   shell(`pm clear ${app}`);
   shell(`pm grant ${app} android.permission.POST_NOTIFICATIONS`);
+  // "Alarms & reminders" too (Android 14+ denies it to a new install), so home shows no notice
+  // asking for it and the reminders are set as exact alarms, as on a phone that allows them.
+  shell(`appops set ${app} SCHEDULE_EXACT_ALARM allow`);
   shell(`monkey -p ${app} -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1`);
   sleep(5000);
 
