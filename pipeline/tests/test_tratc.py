@@ -1337,13 +1337,10 @@ def test_the_town_named_after_villages_starts_its_streets():
     both = (["Berkinėnai: all", "Siraičiai: all", "Telšiai: A. Kulviečio g., Alyvų g."], [])
     assert read("Berkinėnai, Siraičiai. Telšių m.: A. Kulviečio g., Alyvų g.") == both
     assert read("Berkinėnai, Siraičiai, Telšių m.: A. Kulviečio g., Alyvų g.") == both
+    assert read("Berkinėnai, Siraičiai. Telšių m. A. Kulviečio g., Alyvų g.") == both
     assert read("1. Telšių m.: Alyvų g.") == (["Telšiai: Alyvų g."], [])
-    # Without a colon it isn't a list of the town's streets: the town's name after its streets
-    # (test_the_town_after_its_streets_and_house_numbers).
-    assert read("Galkančiai, Mastupio g., Telšiai") == (
-        ["Galkančiai: all", "Telšiai: Mastupio g."],
-        [],
-    )
+    # Whatever follows it, the town's name isn't its Telšių g.: what no place has is reported.
+    assert read("Galkančiai, Telšių m. sodai") == (["Galkančiai: all"], ["sodai"])
 
 
 def test_telsiai_food_waste(parts):
