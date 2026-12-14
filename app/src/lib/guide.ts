@@ -74,17 +74,20 @@ const SAME_RULES = new Map<string, Region>([
 const UNPUBLISHED_KINDS = new Map<string, WasteKind[]>();
 
 /**
- * Waste types a company also collects from containers that apartment buildings share, on streets
- * its routes don't name: the routes are those of the houses with a bin of their own. So where its
- * rows of a type name the place's streets, a street none of them names may have such a container
- * (the company is still putting them up), and the guide says what to do either way rather than
- * "not collected". TRATC's food waste: the routes are of the bins it hands out to the private
- * houses that ask for one (https://tratc.lt/telsiu-gyventojams-jau-pradeti-dalinti-nauji-konteineriai),
- * and it puts up food waste containers at apartment buildings, 66 sites in Mažeikių r. and 40 in
- * Telšių r. (https://tratc.lt/telsiu-regione-prasideda-naujas-atlieku-rusiavimo-kulturos-etapas);
- * Plungės r.'s page links a food waste schedule for apartment buildings ("DAUGIABUČIAI") that names
- * no street (https://tratc.lt/atlieku-surinkimo-grafikai/atlieku-surinkimo-grafikai-plunge/). A place
- * whose data has no food waste row isn't one of these: not collected there.
+ * Waste types a company also collects on streets its routes don't name: the routes are those of
+ * the houses with a bin of their own. So where its rows of a type name the place's streets, a
+ * street none of them names may still have that container, and the guide says what to do either
+ * way rather than "not collected". TRATC's food waste: the routes are of the bins it hands out to
+ * the private houses that ask for one, and a house without one can still ask
+ * (https://tratc.lt/telsiu-gyventojams-jau-pradeti-dalinti-nauji-konteineriai). It is putting up
+ * food waste containers in yards, 66 sites planned in Mažeikių r. and 40 in Telšių r.
+ * (https://tratc.lt/telsiu-regione-prasideda-naujas-atlieku-rusiavimo-kulturos-etapas), and gives
+ * apartment buildings' residents caddies to carry food waste to the food waste container (Plungė
+ * in 2026, Telšiai and Mažeikiai in 2027: its answer in
+ * https://lrt.lt/naujienos/lietuvoje/2/3003100/problema-tik-vilniuje-kaip-su-maisto-atliekomis-tvarkosi-kiti-lietuvos-regionai).
+ * Plungės r.'s page links a food waste schedule for apartment buildings ("DAUGIABUČIAI") that
+ * names no street (https://tratc.lt/atlieku-surinkimo-grafikai/atlieku-surinkimo-grafikai-plunge/).
+ * A place whose data has no food waste row isn't one of these: not collected there.
  */
 const SHARED_KINDS = new Map<string, WasteKind[]>([
   ['mazeikiai', ['food']],
@@ -250,17 +253,17 @@ export function availableKinds(place: Place | null, resolved: Resolved): Set<Was
 }
 
 /**
- * Containers the place may or may not have: the user didn't say, and its company collects them
- * in some places without publishing the dates (UNPUBLISHED_KINDS), or from containers apartment
- * buildings share on streets its rows don't name (SHARED_KINDS: a place whose rows of the kind
- * name its streets, on a street none of them names).
+ * Containers the place may or may not have: the user didn't say they have none, and its company
+ * collects them in some places without publishing the dates (UNPUBLISHED_KINDS), or on streets its
+ * rows don't name (SHARED_KINDS: a place whose rows of the kind name its streets, on a street none
+ * of them names). A row the user picked that the data no longer has counts as not saying.
  */
 export function unknownKinds(place: Place | null, resolved: Resolved): WasteKind[] {
   if (!place || place.kauno) return [];
   const provider = resolved.location?.provider ?? '';
   const shared = (SHARED_KINDS.get(provider) ?? []).filter((kind) => resolved.location?.schedule?.[kind]?.streets);
   const kinds = [...new Set([...(UNPUBLISHED_KINDS.get(provider) ?? []), ...shared])];
-  return kinds.filter((kind) => place.choices[kind] === undefined && resolved.kinds[kind].status === 'none');
+  return kinds.filter((kind) => place.choices[kind] !== null && resolved.kinds[kind].status === 'none');
 }
 
 /** Containers the place has from a company whose region's tips about them aren't its own (OTHER_BINS). */
