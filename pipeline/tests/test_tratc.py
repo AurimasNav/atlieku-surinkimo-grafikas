@@ -1595,6 +1595,9 @@ def test_plunge_sections_lists_and_next_year(parts):
     food = schedule_of(data, "Pakerai", "food")
     assert row(data, food["area"])["name"].startswith("Dariaus ir Girėno g. nuo Stoties g.")
     assert street_rows(data, "Pakerai", "food", "Skalsos g.") != [food["area"]]
+    # The other streets have the village's row, not "no food waste" (tratc.LISTED_KINDS fills
+    # only a schedule that is by street alone).
+    assert food["streets"] and all(food["streets"].values())
     # Streets of Plungė in the packaging routes, with their types.
     both = street_rows(data, "Plungė", "packaging", "Žemaitės skg.")
     assert street_rows(data, "Plungė", "packaging", "Žemaitės g.") == both
