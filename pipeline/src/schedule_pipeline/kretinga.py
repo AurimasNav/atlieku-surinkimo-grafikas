@@ -347,14 +347,16 @@ def _days(cell: str, year: int, month: int, where: str) -> set[date]:
 
 
 def parse_routes(
-    source: SourceFile, content: bytes
+    source: SourceFile, content: bytes, year: int | None = None
 ) -> tuple[int, tuple[int, int] | None, list[_Route]]:
-    """The year and months of the file's title (None if it names none) and its routes."""
+    """The year and months of the file's title (None if it names none) and its routes, their
+    days read in `year` if given, else in the title's year."""
     where = source.file_name
     title, rows = _tables(content)
-    year, titled = period(title)
-    if year is None:
+    titled_year, titled = period(title)
+    if titled_year is None:
         raise ValueError(f"{where}: no year in the title {title[:80]!r}")
+    year = year or titled_year
     routes: list[_Route] = []
     columns: dict[int, int] | None = None
     current: _Route | None = None
@@ -405,18 +407,30 @@ def parse_routes(
         if kind in current.dates:
             raise ValueError(f"{at}: route {current.number} has two rows of {kind}")
         current.dates[kind] = dates
-    return year, titled, routes
+    return titled_year, titled, routes
 
 
 def parse_file(source: SourceFile, content: bytes) -> ParseResult:
     """The rows of one file: a row per route and waste type. Strict (see parse_routes): also a
     route without the file's main waste type or with another file's, routes out of order, too
     few routes, a title whose year or months aren't the link's, and mixed waste dates that
-    mostly miss one working day raise ValueError."""
+    mostly miss one working day raise ValueError.
+
+    A title one year behind its link is last year's title left on the new file ("... 2026
+    METAIS" in "2027 m- PA grafikas.pdf", posted 14 Dec 2026 with 2027's days): its days are
+    read in the link's year, with a warning, if none of them then falls on a weekend. Last
+    year's days read a year later move a weekday, a Friday's onto a Saturday; combine also
+    checks that the file doesn't have last year's days."""
     where = source.file_name
     year, titled, routes = parse_routes(source, content)
     linked_year, linked = getattr(source, "year", 0), getattr(source, "months", None)
-    if (linked_year and linked_year != year) or (linked and titled and linked != titled):
+    months_differ = bool(linked and titled and linked != titled)
+    stale = bool(linked_year) and year == linked_year - 1 and not months_differ
+    warnings: list[str] = []
+    if stale:
+        routes = parse_routes(source, content, linked_year)[2]
+        warnings.append(f"{where}: the title says {year}; read as {linked_year}, its link's year")
+    elif (linked_year and linked_year != year) or months_differ:
         raise ValueError(
             f"{where}: the title is for {year} {titled}, the link for {linked_year} {linked}"
         )
@@ -445,11 +459,16 @@ def parse_file(source: SourceFile, content: bytes) -> ParseResult:
                     f"{where}: the dates of route {route.number} aren't on one working day: "
                     "the wrong year or months?"
                 )
+            if stale and (weekend := sorted(d for d in dates if d.weekday() > 4)):
+                raise ValueError(
+                    f"{where}: read in {linked_year}, the {kind} dates of route {route.number} "
+                    f"have a weekend day ({weekend[0]}): last year's days?"
+                )
             area = Area(kind, route.text, MUNICIPALITY, provider=PROVIDER_ID, dates=dates)
             if len(weekdays) == 1:
                 area.weekday = WEEKDAY_NAMES[weekday]
             areas.append(area)
-    return ParseResult(areas=areas)
+    return ParseResult(areas=areas, warnings=warnings)
 
 
 # --- the places ------------------------------------------------------------------
@@ -787,6 +806,13 @@ def _period(result: ParseResult) -> tuple[date, date]:
     return first.replace(day=1), month_end(last.year, last.month)
 
 
+def _days_of(result: ParseResult) -> Counter:
+    """The month and day lists of a file's rows, whatever their year."""
+    return Counter(
+        (area.kind, tuple(sorted((d.month, d.day) for d in area.dates))) for area in result.areas
+    )
+
+
 def combine(
     parsed: list[tuple[SourceFile, ParseResult]], registry: Registry, today: date
 ) -> list[str]:
@@ -796,15 +822,22 @@ def combine(
     until their period starts. Routes of earlier periods are dropped.
 
     Files of one kind whose months overlap raise ValueError (select_files reads one file per
-    period). A kind whose files have all ended keeps its routes, with their last dates
-    (build.current_rows), and a warning; so does a kind with no file for today, whose next one
-    has started early. Not green waste, collected from April to November."""
+    period), and so does a file with another file's days of the same kind, its rows' months and
+    days the same (an old schedule under a new link, its days read in another year). A kind
+    whose files have all ended keeps its routes, with their last dates (build.current_rows),
+    and a warning; so does a kind with no file for today, whose next one has started early.
+    Not green waste, collected from April to November."""
     warnings: list[str] = []
     periods = {id(result): _period(result) for _, result in parsed if result.areas}
     for i, (source, result) in enumerate(parsed):
         for other, later in parsed[i + 1 :]:
             if other.kind != source.kind or not result.areas or not later.areas:
                 continue
+            if _days_of(result) == _days_of(later):
+                raise ValueError(
+                    f"{other.file_name} has the days of {source.file_name}: an old schedule "
+                    "under a new link?"
+                )
             (start, end), (other_start, other_end) = periods[id(result)], periods[id(later)]
             if other_start <= end and start <= other_end:
                 raise ValueError(
