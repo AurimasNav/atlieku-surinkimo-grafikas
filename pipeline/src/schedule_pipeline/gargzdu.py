@@ -333,8 +333,10 @@ def combine(
 
 
 def _words(area: Area) -> tuple[str, ...]:
-    """A row's kind and words, without punctuation, case or diacritics (`fold`)."""
-    return (area.kind, area.group or "", area.district or "", fold(area.name))
+    """A row's kind and words, without punctuation, case or diacritics (`fold`). A dash between
+    two numbers stays a word, so the houses "1-7" aren't the houses "1, 7"."""
+    name = re.sub(r"(?<=\d)\s*[-–]\s*(?=\d)", " iki ", area.name)
+    return (area.kind, area.group or "", area.district or "", fold(name))
 
 
 SOURCE = build.Source(

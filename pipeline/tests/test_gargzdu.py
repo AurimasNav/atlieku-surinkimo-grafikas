@@ -493,6 +493,7 @@ def test_next_year_continues_rows_of_the_same_words(monkeypatch):
         'Kiškėnų k. - (tik SB "Tolupis")',
         "Dituvos k. - tik Prekymečio g. Linksmybių g., Pavasario g.Turgaus g.",
         "Gargždų m. - Gedimino g. 17",
+        "Gargždų m. - Kalno g. 1-7",
         "Ablingos k. (tik Ąžuolų g.)",
         "Ablingos k. - tik Ąžuolų g.",
         "Agluonėnų k. (išskyrus Ąžuolų g.)",
@@ -502,8 +503,9 @@ def test_next_year_continues_rows_of_the_same_words(monkeypatch):
         "Gindulių k. - tik Miltų g.",
         "Kiškėnų k. - tik SB „Tolupis“",
         "Dituvos k. - tik Prekymečio g., Linksmybių g., Pavasario g., Turgaus g.",
-        # Other words: house numbers 1 and 7 aren't 17.
+        # Other words: house numbers 1 and 7 aren't 17, nor the houses 1 to 7.
         "Gargždų m. - Gedimino g. 1, 7",
+        "Gargždų m. - Kalno g. 1, 7",
         # Two rows of 2026 have these words.
         "Ablingos k. – tik Ąžuolų g.",
         # A row of the same words that would join a row a second time, and that row's same text.
@@ -522,11 +524,14 @@ def test_next_year_continues_rows_of_the_same_words(monkeypatch):
     assert warnings == [
         "household: the 2027 row 'Gargždų m. - Gedimino g. 1, 7' isn't in the 2026 file; its dates "
         "are left out until 2027",
+        "household: the 2027 row 'Gargždų m. - Kalno g. 1, 7' isn't in the 2026 file; its dates "
+        "are left out until 2027",
         "household: the 2027 row 'Ablingos k. – tik Ąžuolų g.' isn't in the 2026 file; its dates "
         "are left out until 2027",
         "household: the 2027 row 'Agluonėnų k. - išskyrus Ąžuolų g.' isn't in the 2026 file; its "
         "dates are left out until 2027",
         "household: the 2026 row 'Gargždų m. - Gedimino g. 17' has no dates for 2027",
+        "household: the 2026 row 'Gargždų m. - Kalno g. 1-7' has no dates for 2027",
         "household: the 2026 row 'Ablingos k. (tik Ąžuolų g.)' has no dates for 2027",
         "household: the 2026 row 'Ablingos k. - tik Ąžuolų g.' has no dates for 2027",
     ]
