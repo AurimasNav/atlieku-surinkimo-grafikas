@@ -25,8 +25,8 @@ municipalities. By publisher:
   page, the rest from the data the page shows. Before that the district came from Kauno švara's
   file; the app moves addresses saved from it to their village, or street of Kaišiadorys.
 - **Mažeikiai, Telšiai and Plungė districts and Rietavas municipality**: mixed waste, packaging
-  and glass, and food waste in Mažeikiai, Plungė and a few villages, from the spreadsheets of
-  the regional waste centre,
+  and glass, and food waste in Mažeikiai, Telšiai, Plungė and a few villages, from the
+  spreadsheets of the regional waste centre,
   [UAB "Telšių regiono atliekų tvarkymo centras"](https://tratc.lt/atlieku-surinkimo-grafikai/).
   In Mažeikiai district the waste is collected by UAB "Ecoservice" and UAB "Virginijus ir Ko".
 - **Klaipėda district**: mixed waste, packaging, glass and green waste, from the spreadsheet of
