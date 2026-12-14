@@ -28,6 +28,12 @@ COPIES = {
     "Maketas-grafikas-2026-Derinimui-2.pdf": "jonavos-m.pdf",
 }
 REGISTRY = "jonava/registry-jonavos-r-2026-11-21.json"
+# Three of the 2027 files, posted in December 2026, and their copies in fixtures/jonava.
+COPIES_2027 = {
+    "Bukonių": ("2027-m.-grafikas-Bukonių-seniūnija.pdf", "bukoniu-2027.pdf"),
+    "Užusalių": ("2027-m.-grafikas-Užusalių-seniūnija.pdf.pdf", "uzusaliu-2027.pdf"),
+    "Jonavos miesto": ("2027-m.-grafikas-Jonavos-miesto-seniūnija.pdf", "jonavos-m-2027.pdf"),
+}
 TWICE, ONCE, WEEKLY = (
     "2 kartus per mėnesį (pagal sutartį)",
     "Kartą per mėnesį (pagal sutartį)",
@@ -183,6 +189,69 @@ def test_a_title_of_another_eldership_or_year_fails():
         parsed("bukoniu.pdf", "Bukonių", year=2027)
 
 
+def test_next_years_file_without_individual_houses_in_its_title():
+    # 2027: "... surinkimo grafikas Bukonių seniūnijoje 2027 metų sausio - gruodžio mėn.", not
+    # 2026's "... grafikas iš individualių namų valdų Bukonių seniūnijoje ...". The same table.
+    areas = {(a.kind, a.group): a for a in parsed("bukoniu-2027.pdf", "Bukonių", year=2027)}
+    assert set(areas) == {
+        ("household", TWICE),
+        ("household", ONCE),
+        ("packaging", None),
+        ("glass", None),
+    }
+    twice = sorted(areas[("household", TWICE)].dates)
+    assert twice[:3] == [date(2027, 1, 3), date(2027, 1, 15), date(2027, 1, 29)]
+    assert sorted(areas[("glass", None)].dates) == [
+        date(2027, 1, 5),
+        date(2027, 4, 14),
+        date(2027, 7, 9),
+        date(2027, 10, 1),
+    ]
+    with pytest.raises(ValueError, match="the title says Bukonių 2027, the link Kulvos 2027"):
+        parsed("bukoniu-2027.pdf", "Kulvos", year=2027)
+
+
+@pytest.mark.parametrize(
+    ("text", "name", "year"),
+    [
+        (
+            "Komunalinių (buitinių) ir pakuotės atliekų surinkimo grafikas iš individualių namų "
+            "valdų Bukonių seniūnijoje 2026 metų sausio - gruodžio mėn.",
+            "Bukonių",
+            "2026",
+        ),
+        (
+            "Komunalinių (buitinių) ir pakuotės atliekų surinkimo grafikas Bukonių seniūnijoje "
+            "2027 metų sausio - gruodžio mėn.",
+            "Bukonių",
+            "2027",
+        ),
+        (
+            "... surinkimo grafikas iš individualių namų valdų buvusios Ruklos seniūnijos "
+            "teritorijoje 2026 metų sausio - gruodžio mėn.",
+            "Ruklos",
+            "2026",
+        ),
+        (
+            "... surinkimo grafikas buvusios Ruklos seniūnijos teritorijoje 2027 metų sausio - "
+            "gruodžio mėn.",
+            "Ruklos",
+            "2027",
+        ),
+        ("... grafikas Jonavos miesto seniūnijoje 2027 metų ...", "Jonavos miesto", "2027"),
+    ],
+)
+def test_the_title_names_the_eldership_and_year(text, name, year):
+    title = jonava._TITLE.search(text)
+    assert title and (title["name"], title["year"]) == (name, year)
+
+
+def test_only_the_schedules_title_names_them():
+    # Not any other text that names an eldership and a year.
+    text = "Atliekos išvežamos Bukonių seniūnijoje 2027 metų sausio mėn."
+    assert jonava._TITLE.search(text) is None
+
+
 # --- the places ----------------------------------------------------------------
 
 
@@ -232,6 +301,53 @@ def test_the_town_and_the_places_of_other_elderships(built):
         assert next(iter(found.values()))["name"].startswith("Ruklos sen.:")
     # "Vašeikiai" is Vešeikiai, "Skryniai" Skrynės: near names in their elderships.
     assert rows(data, "Vešeikiai") and rows(data, "Skrynės")
+
+
+def test_next_years_rows_of_each_contract_continue_this_years_in_december():
+    """A file's rows of mixed waste (twice and once a month, and the town's every week) all have
+    the same places: next year's row of a contract continues this year's of that contract, so
+    January's dates show in December. Užusalių sen.'s 2027 file adds Daukliūnai: its rows
+    continue 2026's too (tratc.gained_places), and Daukliūnai gets them from 1 January."""
+    today = date(2026, 12, 14)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(jonava.http, "get", serve)
+        files, _ = jonava.download(today, 31)
+    for group, (name, copy) in COPIES_2027.items():
+        file = jonava.ScheduleFile("household", f"{STORAGE}{name}", name, group=group, year=2027)
+        files.append((file, fixture(f"jonava/{copy}")))
+    registry = Registry.load(FIXTURES / REGISTRY)
+    data, warnings = build_dataset(files, registry, today, 31, jonava.source())
+    assert [w for w in warnings if " route " in w] == []
+    for name, kind, groups in (
+        ("Biržuliai", None, {TWICE, ONCE}),
+        ("Užusaliai", None, {TWICE, ONCE}),
+        ("Jonava", "m.", {WEEKLY, TWICE, ONCE}),
+    ):
+        found = rows(data, name, kind=kind)
+        assert set(found) == groups
+        for row in found.values():
+            assert row["dates"][0] < "2027" < row["dates"][-1]
+    birzuliai = rows(data, "Biržuliai")
+    assert [d for d in birzuliai[TWICE]["dates"] if d < "2027-02"][-3:] == [
+        "2027-01-03",
+        "2027-01-15",
+        "2027-01-29",
+    ]
+    assert [d for d in birzuliai[ONCE]["dates"] if d < "2027-02"][-2:] == [
+        "2027-01-03",
+        "2027-01-29",
+    ]
+    # Užusalių sen.'s rows continue through gained_places: each with its own contract's dates.
+    uzusaliai = rows(data, "Užusaliai")
+    assert [d for d in uzusaliai[TWICE]["dates"] if "2027" < d < "2027-02"] == [
+        "2027-01-04",
+        "2027-01-18",
+    ]
+    assert [d for d in uzusaliai[ONCE]["dates"] if "2027" < d < "2027-02"] == ["2027-01-18"]
+    # The town's every Thursday of 2027: 7 January first.
+    weekly = rows(data, "Jonava", kind="m.")[WEEKLY]["dates"]
+    assert [d for d in weekly if d >= "2027"][:2] == ["2027-01-07", "2027-01-14"]
+    assert not place(data, "Daukliūnai").get("schedule")
 
 
 # --- a file that can't be read, and the folder -----------------------------------

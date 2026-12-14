@@ -166,7 +166,11 @@ r. of the same day.
 their elderships: `bukoniu.pdf` is "2026-m.--grafikas-Bukonių-seniūnija.pdf", `ruklos.pdf`
 "2026-m.--grafikas-buvusios-Ruklos-seniūnija.pdf", `jonavos-m.pdf`
 "Maketas-grafikas-2026-Derinimui-2.pdf" (the town) and so on (`test_jonava.COPIES`). With the
-Address Register extract for Jonavos r. of the same day.
+Address Register extract for Jonavos r. of the same day. Three of the 2027 PDFs the pages linked
+on 2026-12-14 (`test_jonava.COPIES_2027`): `bukoniu-2027.pdf` is
+"2027-m.-grafikas-Bukonių-seniūnija.pdf", `uzusaliu-2027.pdf`
+"2027-m.-grafikas-Užusalių-seniūnija.pdf.pdf" (adds Daukliūnai to the route) and
+`jonavos-m-2027.pdf` "2027-m.-grafikas-Jonavos-miesto-seniūnija.pdf" (the town).
 
 `kretinga/` has the schedule page of SĮ "Kretingos komunalininkas" (Kretingos r.) at
 <https://www.kretkom.lt/atlieku-isvezimo-grafikai/> and the 2026 PDFs it links, downloaded on
@@ -177,6 +181,9 @@ pusmetis (7-12 mėn).pdf" (July-December), `pakuotes-2026.pdf` "2026 m- PA grafi
 food waste) and `zaliosios-2026.pdf` "Žaliųjų-biriųjų atliekų išvežimo grafikas Kretingos mieste
 2026 m- 04-11 mėn_.pdf" (Kretinga's green waste, April-November). With the Address Register
 extract for Kretingos r. of the same day.
+`pakuotes-2027.pdf` ("2027 m- PA grafikas.pdf") and `maisto-2027.pdf` ("Maisto atliekų
+surinkimas 2027 m.pdf") were linked on 2026-12-14 (made that morning): 2027's days under titles
+left from 2026 ("… 2026 METAIS (01-12 MĖN.)", "… 2026 m. (01-12 mėn.)").
 
 `moletai/` has the schedule page of UAB "Molėtų švara" (Molėtų r.) at
 <https://www.moletusvara.lt/atlieku-surinkimo-grafikai/> and the twelve 2026 PDFs it links,

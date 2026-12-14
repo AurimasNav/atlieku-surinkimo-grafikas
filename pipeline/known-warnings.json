@@ -239,6 +239,14 @@
     "not linked to any settlement: packaging: Laugalių k."
   ],
   "kretinga": [
+    "# m- PA grafikas.pdf: the title says #; read as #, its link's year",
+    "Kretingos r. glass: the #-#-# place '# MARŠRUTAS. Kretingos m gatvės: Geležinkelio, Pervažos, Pal' doesn't match one #-#-# place; its dates are left out until #-#-#",
+    "Kretingos r. glass: the #-#-# place '# MARŠRUTAS. Kretingos m gatvės: Geležinkelio, Pervažos, Pal' has no dates for #-#-#",
+    "Kretingos r. household: the #-#-# place '# MARŠRUTAS. Kretingos m gatvės: A. Jucio g., Akacijų aklg.,' doesn't match one #-#-# place; its dates are left out until #-#-#",
+    "Kretingos r. household: the #-#-# place '# MARŠRUTAS. Kretingos m gatvės: A. Jucio g., Akacijų aklg.,' has no dates for #-#-#",
+    "Kretingos r. packaging: the #-#-# place '# MARŠRUTAS. Kretingos m gatvės: Geležinkelio, Pervažos, Pal' doesn't match one #-#-# place; its dates are left out until #-#-#",
+    "Kretingos r. packaging: the #-#-# place '# MARŠRUTAS. Kretingos m gatvės: Geležinkelio, Pervažos, Pal' has no dates for #-#-#",
+    "Maisto atliekų surinkimas # m.pdf: the title says #; read as #, its link's year",
     "not a settlement or a street: glass: Kretingos m.: Alksnio",
     "not a settlement or a street: glass: Kretingos r.: SB „Akmena“",
     "not a settlement or a street: glass: Kretingos r.: SB „Draugystė“(be Gandrų g.)",
@@ -708,6 +716,7 @@
     "household: the # route 'Telšių miesto Aukštoji, Degaičių skg., Elektrinės, Ežero, Ež' has no dates for #",
     "household: the # route 'Telšių miesto Birutės, Džiugo, Gedimino, Germanto, Germanto ' has no dates for #",
     "household: the # route 'Telšių miesto Birutės, Džiugo, Gedimino, Germanto, J. Biliūn' doesn't match one # route; its dates are left out until #",
+    "no food schedule for # on the page",
     "not a settlement or a street: glass: Dobilas",
     "not a settlement or a street: glass: Draugystė",
     "not a settlement or a street: glass: Jampolė",
