@@ -173,7 +173,7 @@
     "otherTime": "Inna godzina",
     "perKindHint": "Aby przypomnienia o jednym rodzaju odpadów przychodziły o innej porze albo wcale, dotknij go w sekcji „Twoja miejscowość”.",
     "exactAlarms": "Przypomnienia na czas",
-    "exactAlarmsOn": "Włączone. Przypomnienia przychodzą o ustawionej godzinie.",
+    "exactAlarmsOn": "Włączone. Przypomnienia są ustawiane na dokładnie wybraną godzinę.",
     "exactAlarmsOff": "Wyłączone, więc telefon może opóźniać przypomnienia. Dotknij i zezwól na „Alarmy i przypomnienia”.",
     "calendar": "Kalendarz",
     "exportCalendar": "Dodaj do mojego kalendarza",

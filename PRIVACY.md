@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Effective date:** 11 October 2026
+**Effective date:** 14 December 2026
 
 This policy covers the "Šiukšliavežė" mobile app (the "app"), an open
 source project published at <https://github.com/AurimasNav/atlieku-surinkimo-grafikas>.
@@ -94,7 +94,7 @@ and that website's own privacy policy applies.
 | Internet | To download the public schedule. |
 | Location (optional, only while using the app) | To find your address when you tap "Use my current location". Read once, used only on the phone. |
 | Run at startup (Android) | To restore scheduled reminders after the phone restarts. |
-| Alarms & reminders (Android, optional) | So reminders come at the time you set. Without it, the phone may deliver them late. You can turn it off at any time in the phone's settings. |
+| Alarms & reminders (Android, optional) | So reminders are set for the exact time you chose. Without it, the phone may deliver them late. You can turn it off at any time in the phone's settings. |
 
 Apart from the optional one-time location lookup above, the app does not access your
 location, contacts, photos, camera, microphone or any other personal information.
@@ -123,7 +123,7 @@ Questions about this policy: open an issue at
 
 # Privatumo politika
 
-**Įsigalioja:** 2026 m. spalio 11 d.
+**Įsigalioja:** 2026 m. gruodžio 14 d.
 
 Ši politika taikoma „Šiukšliavežė“ mobiliajai programėlei (toliau – programėlė). Tai
 atvirojo kodo projektas, skelbiamas
@@ -214,7 +214,7 @@ taikoma tos svetainės privatumo politika.
 | Internetas | Kad būtų atsisiųstas viešas grafikas. |
 | Buvimo vieta (neprivaloma, tik naudojant programėlę) | Kad paspaudus „Naudoti mano buvimo vietą“ būtų rastas jūsų adresas. Nustatoma vieną kartą, naudojama tik telefone. |
 | Paleidimas įjungus telefoną („Android“) | Kad perkrovus telefoną būtų atkurti suplanuoti priminimai. |
-| Signalai ir priminimai („Android“, neprivaloma) | Kad priminimus gautumėte jūsų nustatytu laiku. Be šio leidimo telefonas gali juos vėlinti. Bet kada galite jį išjungti telefono nustatymuose. |
+| Signalai ir priminimai („Android“, neprivaloma) | Kad priminimai būtų nustatyti tiksliai jūsų pasirinktu laiku. Be šio leidimo priminimai gali vėluoti. Bet kada galite jį išjungti telefono nustatymuose. |
 
 Išskyrus aukščiau aprašytą neprivalomą vienkartinę buvimo vietos paiešką, programėlė
 nenaudoja jūsų buvimo vietos, kontaktų, nuotraukų, kameros, mikrofono ar kitos asmeninės
