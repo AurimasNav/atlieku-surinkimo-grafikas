@@ -238,6 +238,29 @@ def test_counts(part):
     assert businesses and not {a["id"] for a in businesses} & linked
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        # 2026's wording, and the 2027 file's: the company's legal form and its name.
+        'Gobergiškės įm., "Inno line"',
+        "Gobergiškės k. - UAB „Inno line“",
+        "Rimkų k. - UAB „Neo group“",
+        'Rimkų k. (AB "Neo group")',
+    ],
+)
+def test_a_company_row_is_not_for_homes(text):
+    reader = SettlementRows(Index(REGISTRY), gargzdu.PROVIDER, defaultdict(dict))
+    assert reader.clauses(Area("household", text, provider="klaipedos")) == ([], True)
+
+
+def test_a_garden_community_is_not_a_company():
+    reader = SettlementRows(Index(REGISTRY), gargzdu.PROVIDER, defaultdict(dict))
+    clauses, business = reader.clauses(
+        Area("household", "Kiškėnų k. - tik SB „Tolupis“", provider="klaipedos")
+    )
+    assert clauses and not business
+
+
 def test_a_village_has_one_row_of_each_kind(part):
     data, _ = part
     village = place(data, "Ablinga")

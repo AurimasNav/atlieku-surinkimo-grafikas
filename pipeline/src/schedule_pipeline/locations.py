@@ -1078,7 +1078,11 @@ class RouteList:
 # "Aukštkiemių k.", "Klemiškės II k.", "Saulažolių k.- (...)": the genitive and the type.
 _ROW_HEAD = re.compile(r"^(?P<name>.+?)\s+(?P<type>k|vs|mstl|m)\s*\.(?=[\s(\-–]|$)", re.U)
 # Rows of businesses ("įmonės", "Gobergiškės įm."), a military area, a filling station.
-_NOT_HOMES_ROW = re.compile(r"(?i:\bįmon\w*|\bįm\.|\bpoligon\w*|\bdegalin\w*)")
+_NOT_HOMES_ROW = re.compile(
+    r"(?i:\bįmon\w*|\bįm\.|\bpoligon\w*|\bdegalin\w*)"
+    # A company, by its legal form ('Rimkų k. - UAB „Neo group“').
+    r"|\b(?:UAB|AB|MB|IĮ|VšĮ|ŽŪB)\b"
+)
 _SHARED_ROW = re.compile(r"(?i:\bbendr\w*\s+naudojim\w*)")
 _ELDERSHIP_ONLY = re.compile(rf"^\(?\s*({_WORD})\s+sen\b\.?\s*\)?$", re.U)
 # "Dituvos g. (nuo Nidos g. link Priekulės m.)": the street is listed in full in every row that
