@@ -25,6 +25,8 @@ type SettingsState = {
   reminder: ReminderSettings;
   /** How home lists the coming pickups. */
   homeView: 'list' | 'month';
+  /** Home asked once to allow "Alarms & reminders" (Android); Settings keeps the way to it. */
+  exactAlarmsAsked: boolean;
   setOnboarded: () => void;
   setLanguage: (language: Language | 'system') => void;
   /** Starts over with a new location; earlier per-kind answers no longer apply. */
@@ -48,6 +50,7 @@ type SettingsState = {
   startCustomPlace: () => void;
   setReminder: (reminder: ReminderSettings) => void;
   setHomeView: (homeView: 'list' | 'month') => void;
+  setExactAlarmsAsked: () => void;
   /** Saves the current place among the others and starts an empty one to set up. */
   addPlace: () => void;
   /** Shows another saved place. */
@@ -129,6 +132,8 @@ export const useSettings = create<SettingsState>()(
       setReminder: (reminder) => set({ reminder }),
       homeView: 'list',
       setHomeView: (homeView) => set({ homeView }),
+      exactAlarmsAsked: false,
+      setExactAlarmsAsked: () => set({ exactAlarmsAsked: true }),
       addPlace: () =>
         set((state) => ({
           otherPlaces: isEmpty(state.place) ? state.otherPlaces : [{ id: state.placeId, name: state.placeName, place: state.place }, ...state.otherPlaces],

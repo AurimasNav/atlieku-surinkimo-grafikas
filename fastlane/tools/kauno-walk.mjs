@@ -17,6 +17,8 @@ setUp();
 try {
   shell(`pm clear ${app}`);
   shell(`pm grant ${app} android.permission.POST_NOTIFICATIONS`);
+  // As in capture.mjs: no notice asking for "Alarms & reminders" on home.
+  shell(`appops set ${app} SCHEDULE_EXACT_ALARM allow`);
   shell(`monkey -p ${app} -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1`);
   sleep(5000);
   tap(s.onboarding.start);

@@ -14,6 +14,8 @@ jest.mock('@/lib/storage', () => ({
   storage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
 }));
 jest.mock('@/lib/notifications', () => ({
+  exactAlarmState: jest.fn(async () => 'not-needed'),
+  allowExactAlarms: jest.fn(async () => true),
   TEST_REMINDER_WITHIN_MINUTES: 4,
   scheduleTestReminder: jest.fn(),
   hasNotificationPermission: jest.fn(async () => true),

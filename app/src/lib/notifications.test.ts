@@ -1,8 +1,11 @@
 import * as Notifications from 'expo-notifications';
+import { Platform } from 'react-native';
 
 import i18n from '@/i18n';
 import type { ScheduleData } from '@/lib/schedule';
-import { scheduleTestReminder, syncReminders, TEST_REMINDER_ID } from '@/lib/notifications';
+import { allowExactAlarms, exactAlarmState, scheduleTestReminder, syncReminders, TEST_REMINDER_ID } from '@/lib/notifications';
+
+import appConfig from '../../app.json';
 import { useSchedule } from '@/store/schedule';
 import { useSettings } from '@/store/settings';
 
@@ -18,6 +21,8 @@ jest.mock('expo-notifications', () => ({
   cancelAllScheduledNotificationsAsync: jest.fn(async () => undefined),
   scheduleNotificationAsync: jest.fn(async () => 'id'),
   setNotificationCategoryAsync: jest.fn(async () => undefined),
+  getExactAlarmPermissionsAsync: jest.fn(async () => ({ granted: false })),
+  requestExactAlarmPermissionsAsync: jest.fn(async () => ({ granted: true })),
 }));
 jest.mock('@/lib/storage', () => ({
   storage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
@@ -118,5 +123,56 @@ describe('syncReminders', () => {
     // Every old reminder is cancelled before the first new one is scheduled.
     const firstScheduled = Math.min(...mocked.scheduleNotificationAsync.mock.invocationCallOrder);
     expect(Math.max(...mocked.cancelScheduledNotificationAsync.mock.invocationCallOrder)).toBeLessThan(firstScheduled);
+  });
+});
+
+describe('exact alarms', () => {
+  /** jest-expo runs the tests as iOS; these need an Android version. */
+  const onAndroid = (version: number) => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    jest.spyOn(Platform, 'Version', 'get').mockReturnValue(version);
+  };
+  const exact = (granted: boolean) => mocked.getExactAlarmPermissionsAsync.mockResolvedValue({ granted } as never);
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('has nothing to allow on iOS or before Android 12', async () => {
+    expect(await exactAlarmState()).toBe('not-needed');
+    onAndroid(30);
+    expect(await exactAlarmState()).toBe('not-needed');
+    expect(await allowExactAlarms()).toBe(true);
+    expect(mocked.getExactAlarmPermissionsAsync).not.toHaveBeenCalled();
+    expect(mocked.requestExactAlarmPermissionsAsync).not.toHaveBeenCalled();
+  });
+
+  it.each([31, 34, 36])('reads "Alarms & reminders" on Android API %i', async (version) => {
+    onAndroid(version);
+    exact(true);
+    expect(await exactAlarmState()).toBe('on');
+    exact(false);
+    expect(await exactAlarmState()).toBe('off');
+  });
+
+  it("opens the phone's page only while the access is off, and says what the user chose", async () => {
+    onAndroid(34);
+    exact(true);
+    expect(await allowExactAlarms()).toBe(true);
+    expect(mocked.requestExactAlarmPermissionsAsync).not.toHaveBeenCalled();
+
+    exact(false);
+    expect(await allowExactAlarms()).toBe(true);
+    mocked.requestExactAlarmPermissionsAsync.mockResolvedValueOnce({ granted: false } as never);
+    expect(await allowExactAlarms()).toBe(false);
+    expect(mocked.requestExactAlarmPermissionsAsync).toHaveBeenCalledTimes(2);
+  });
+
+  it('declares the user-granted SCHEDULE_EXACT_ALARM, and not the Play-restricted USE_EXACT_ALARM', () => {
+    // requestExactAlarmPermissionsAsync rejects without the declaration.
+    const { permissions, blockedPermissions } = appConfig.expo.android;
+    expect(permissions).toContain('android.permission.SCHEDULE_EXACT_ALARM');
+    expect(permissions).not.toContain('android.permission.USE_EXACT_ALARM');
+    expect(blockedPermissions).not.toContain('android.permission.SCHEDULE_EXACT_ALARM');
   });
 });

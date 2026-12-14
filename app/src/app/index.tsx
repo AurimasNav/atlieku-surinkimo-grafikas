@@ -9,6 +9,7 @@ import Animated, { FadeIn, FadeInDown, LinearTransition } from 'react-native-rea
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EkonovusLink } from '@/components/ekonovus-link';
+import { ExactAlarmsNotice } from '@/components/exact-alarms';
 import { KindFilter } from '@/components/kind-filter';
 import { MonthCalendar } from '@/components/month-calendar';
 import { AppText, Button, Chip, IconButton, KindBadge, KindIcon, Notice, PressableScale } from '@/components/ui';
@@ -51,7 +52,8 @@ export default function Home() {
   const doneKeys = useReminderActions((s) => s.done);
   const { data, refreshing, error, refresh, lastChecked, changes, dismissChanges } = useSchedule();
   const [filter, setFilter] = useState<Filter>('all');
-  const [notificationsOn, setNotificationsOn] = useState(true);
+  // Unknown until checked, so neither notice below shows on a guess.
+  const [notificationsOn, setNotificationsOn] = useState<boolean>();
   const [crash, setCrash] = useState(lastCrash);
 
   useEffect(() => {
@@ -127,7 +129,8 @@ export default function Home() {
               )
               .join(', '),
           });
-  const reminderIcon = nextDone ? 'checkmark-circle' : notificationsOn && nextTimes.length ? 'notifications' : 'notifications-off';
+  const reminderIcon =
+    nextDone ? 'checkmark-circle' : notificationsOn !== false && nextTimes.length ? 'notifications' : 'notifications-off';
 
   // Group the remaining pickups by month for section headers.
   const months: { key: string; label: string; items: Pickup[] }[] = [];
@@ -210,11 +213,13 @@ export default function Home() {
                 {t('crash.lastTitle')}
               </Notice>
             )}
-            {!notificationsOn && (
+            {notificationsOn === false && (
               <Notice action={<Button variant="secondary" title={t('common.openSettings')} onPress={() => Linking.openSettings()} />}>
                 {t('home.notificationsOff')}
               </Notice>
             )}
+            {/* Only where it helps: notifications on and a reminder coming. */}
+            {notificationsOn === true && nextTimes.length > 0 && <ExactAlarmsNotice />}
             {chooseAgainAddress !== undefined && (
               <Notice
                 action={

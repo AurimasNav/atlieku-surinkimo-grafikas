@@ -9,6 +9,7 @@ import { Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EkonovusLink } from '@/components/ekonovus-link';
+import { ExactAlarmsRow } from '@/components/exact-alarms';
 import { ReminderPicker } from '@/components/reminder-picker';
 import { AppText, Button, Card, Chip, KindIcon, ListRow, PressableScale, ScreenHeader } from '@/components/ui';
 import { LANGUAGE_NAMES, LANGUAGES, type Language } from '@/i18n';
@@ -104,6 +105,7 @@ export default function Settings() {
           <AppText variant="caption" muted>
             {t('settings.perKindHint')}
           </AppText>
+          <ExactAlarmsRow />
           <TestReminder />
         </Section>
 
