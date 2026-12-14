@@ -70,7 +70,8 @@ export default function Guide() {
   const region = regionOf(place, resolved);
   // Without the data every official container would look missing.
   const available = data ? availableKinds(place, resolved) : undefined;
-  // Containers its company may have given it without publishing their dates (UNPUBLISHED_KINDS).
+  // Containers its company may have given it without publishing their dates (UNPUBLISHED_KINDS),
+  // or that apartment buildings share on a street its routes don't name (SHARED_KINDS).
   const unknown = data ? unknownKinds(place, resolved) : [];
   // Containers whose tips of the region are another company's (Kaišiadorių r. food waste).
   const other = data ? otherBins(place, resolved) : [];
