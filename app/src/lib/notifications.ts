@@ -67,6 +67,38 @@ export async function requestNotificationPermission(): Promise<boolean> {
   return result.granted;
 }
 
+/**
+ * Whether the reminders are exact alarms. Android 12+ has the user allow that for each app
+ * ("Alarms & reminders", denied by default for new installs from Android 14); without it they
+ * are inexact alarms, which Android may deliver up to an hour late and phone makers' battery
+ * savers much later. `not-needed` where there is nothing to allow: before Android 12 every
+ * reminder is an exact alarm, and iOS has no such setting.
+ */
+export type ExactAlarms = 'on' | 'off' | 'not-needed';
+
+/** Android 12 (API level 31) added the "Alarms & reminders" access. */
+const EXACT_ALARM_ACCESS_API = 31;
+
+export async function exactAlarmState(): Promise<ExactAlarms> {
+  if (Platform.OS !== 'android' || Number(Platform.Version) < EXACT_ALARM_ACCESS_API) return 'not-needed';
+  const { granted } = await Notifications.getExactAlarmPermissionsAsync();
+  return granted ? 'on' : 'off';
+}
+
+/**
+ * Opens Android's "Alarms & reminders" page for the app and resolves, when the user comes back,
+ * with whether the reminders are exact alarms now. Nothing is re-planned here: the app re-plans
+ * its reminders each time it comes to the foreground (`_layout.tsx`), and with the access on,
+ * expo-notifications sets them as exact alarms (`setExactAndAllowWhileIdle`). Turning the access
+ * off stops the app, so the promise never resolves then; Android cancels the exact alarms, and
+ * the next start re-plans them as inexact ones.
+ */
+export async function allowExactAlarms(): Promise<boolean> {
+  if ((await exactAlarmState()) !== 'off') return true;
+  const result = await Notifications.requestExactAlarmPermissionsAsync();
+  return result.granted;
+}
+
 /** The buttons' labels are part of the category, so they're registered again in the current language. */
 async function registerCategories(t: TFunction): Promise<void> {
   const done = { identifier: ACTION.done, buttonTitle: t('notifications.done'), options: { opensAppToForeground: false } };
