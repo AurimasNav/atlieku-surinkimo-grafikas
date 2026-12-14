@@ -5,10 +5,11 @@ glass.
 Two pages link a one-page PDF per eldership: the elderships' page ("Bukonių sen. 2026 m.", "Rūklos
 sen. 2026 m.", ...) and the town's ("Komunalinių (buitinių) ir pakuotės atliekų surinkimo
 grafikas iš individualių namų valdų 2026 m."). The files are found by these texts and the year in
-them; each file's title names its eldership and year ("... iš individualių namų valdų Bukonių
-seniūnijoje 2026 metų sausio - gruodžio mėn."), which must agree. Bulky and hazardous waste,
-collected by registration, isn't read. The shared containers of the town's apartment buildings
-have a page of their own, which isn't read either. A new year's files are expected in December.
+them; each file's title names its eldership and year ("... grafikas iš individualių namų valdų
+Bukonių seniūnijoje 2026 metų sausio - gruodžio mėn."; 2027's leave out "iš individualių namų
+valdų"), which must agree. Bulky and hazardous waste, collected by registration, isn't read. The
+shared containers of the town's apartment buildings have a page of their own, which isn't read
+either. A new year's files are expected in December.
 
 A file is one route, a table read with pdfplumber's table finder:
 
@@ -29,7 +30,8 @@ the whole town: no file lists its streets, so each of them gets the town's rows,
 apartment buildings too.
 
 The places are read by aratc.Routes ("Bukonių sen.: Biržuliai, ..."). Next year's file of an
-eldership continues this year's route if it covers all its places (raseiniai.combine). A file
+eldership continues this year's route if it covers all its places (raseiniai.combine), each row
+of mixed waste the row of its contract (tratc.combine matches rows by their group). A file
 that can't be downloaded or read keeps its rows of yesterday's data, and the other files are
 still updated (raseiniai.py does the same).
 
@@ -295,11 +297,13 @@ def download(
 
 # --- the tables ------------------------------------------------------------------
 
-# "... iš individualių namų valdų Bukonių seniūnijoje 2026 metų sausio - gruodžio mėn.", "...
-# buvusios Ruklos seniūnijos teritorijoje 2026 metų ...", "... Jonavos miesto seniūnijoje ...".
+# "... surinkimo grafikas iš individualių namų valdų Bukonių seniūnijoje 2026 metų sausio -
+# gruodžio mėn.", "... grafikas iš individualių namų valdų buvusios Ruklos seniūnijos teritorijoje
+# 2026 metų ...", "... Jonavos miesto seniūnijoje ..."; the 2027 files leave out "iš individualių
+# namų valdų" ("... surinkimo grafikas Bukonių seniūnijoje 2027 metų ...").
 _TITLE = re.compile(
-    r"individualių\s+namų\s+valdų\s+(?:buvusios\s+)?(?P<name>\w+(?:\s+miesto)?)\s+seniūnij\w*"
-    r"(?:\s+teritorijoje)?\s+(?P<year>20\d{2})\s+metų",
+    r"grafikas\s+(?:iš\s+individualių\s+namų\s+valdų\s+)?(?:buvusios\s+)?"
+    r"(?P<name>\w+(?:\s+miesto)?)\s+seniūnij\w*(?:\s+teritorijoje)?\s+(?P<year>20\d{2})\s+metų",
     re.I,
 )
 # The days of a month's cell: "2; 16; 30", "27", "".
