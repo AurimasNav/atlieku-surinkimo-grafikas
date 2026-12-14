@@ -48,9 +48,9 @@ import json
 import re
 import sys
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
-from functools import partial
+from functools import lru_cache, partial
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urljoin, urlsplit
@@ -95,6 +95,10 @@ class ScheduleFile(SourceFile):
 
     year: int = 0
     months: tuple[int, int] | None = None
+    # For a file whose title is a year behind its link: the weekday of each route and waste
+    # type of the page's file of that kind and months for the title's year (download), to tell
+    # whose days the file has (parse_file). None: no such file.
+    last_weekdays: dict[tuple[int, Kind], int] | None = None
 
     @property
     def start(self) -> date:
@@ -261,7 +265,30 @@ def download(today: date, keep_days: int) -> tuple[list[tuple[SourceFile, bytes]
     html = http.get(PAGE_URL, timeout=60).decode("utf-8", errors="replace")
     found, warnings = find_files(html)
     chosen, notes = select_files(found, today, keep_days)
-    return [(f, http.get(f.url, timeout=120)) for f in chosen], warnings + notes
+    files = [(f, http.get(f.url, timeout=120)) for f in chosen]
+    fetched = {f.url: content for f, content in files}
+    return [(with_last_year(f, content, found, fetched), content) for f, content in files], (
+        warnings + notes
+    )
+
+
+def with_last_year(
+    file: ScheduleFile, content: bytes, found: list[ScheduleFile], fetched: dict[str, bytes]
+) -> ScheduleFile:
+    """The file, with the weekdays of last year's file of its kind and months on the page if
+    its title is a year behind its link (parse_file); else as it is."""
+    title_year, _ = period(_tables(content)[0])
+    if not file.year or title_year != file.year - 1:
+        return file
+    last = next(
+        (f for f in found if (f.kind, f.year, f.months) == (file.kind, title_year, file.months)),
+        None,
+    )
+    if last is None:
+        return file
+    if (old := fetched.get(last.url)) is None:
+        old = fetched[last.url] = http.get(last.url, timeout=120)
+    return replace(file, last_weekdays=_weekdays(parse_routes(last, old)[2]))
 
 
 # --- the tables ------------------------------------------------------------------
@@ -310,6 +337,7 @@ class _Route:
     dates: dict[Kind, set[date]] = field(default_factory=dict)
 
 
+@lru_cache(maxsize=8)
 def _tables(content: bytes) -> tuple[str, list[list[str]]]:
     """The text above the first table (its title) and the rows of every table, page by page.
     Letters written across that are smaller than 4 points (an empty line under some routes)
@@ -410,30 +438,79 @@ def parse_routes(
     return titled_year, titled, routes
 
 
+def _weekdays(routes: list[_Route]) -> dict[tuple[int, Kind], int]:
+    """The weekday of each route and waste type whose dates fall mostly on one."""
+    found = {}
+    for route in routes:
+        for kind, dates in route.dates.items():
+            if dates:
+                weekday, times = Counter(d.weekday() for d in dates).most_common(1)[0]
+                if times >= SAME_WEEKDAY * len(dates):
+                    found[(route.number, kind)] = weekday
+    return found
+
+
+def _weekend(routes: list[_Route]) -> bool:
+    return any(d.weekday() > 4 for route in routes for ds in route.dates.values() for d in ds)
+
+
+def _link_year_fits(source: SourceFile, content: bytes, title_year: int) -> list[_Route] | None:
+    """The routes of a file whose title is a year behind its link, their days read in the
+    link's year, if no day then falls on a weekend and the title's year doesn't fit them: a
+    day of a weekend or one the year doesn't have (29 February) read in it, or the routes
+    keep the weekdays of the title year's file of the page (ScheduleFile.last_weekdays). A
+    year on, every day moves a weekday (two after 29 February): a Friday route's onto a
+    Saturday, and a route of one weekday onto the next, so last year's file under a new link
+    fits neither way. None: it doesn't fit."""
+    linked_year = source.year  # type: ignore[attr-defined]
+    try:
+        routes = parse_routes(source, content, linked_year)[2]
+    except ValueError:
+        return None
+    if _weekend(routes):
+        return None
+    try:
+        then = parse_routes(source, content, title_year)[2]
+    except ValueError:
+        return routes  # a day the title's year doesn't have
+    if _weekend(then):
+        return routes
+    last = getattr(source, "last_weekdays", None) or {}
+    now = _weekdays(routes)
+    same = [key for key in last if key in now]
+    if same and all(now[key] == last[key] for key in same):
+        return routes
+    return None
+
+
 def parse_file(source: SourceFile, content: bytes) -> ParseResult:
     """The rows of one file: a row per route and waste type. Strict (see parse_routes): also a
     route without the file's main waste type or with another file's, routes out of order, too
     few routes, a title whose year or months aren't the link's, and mixed waste dates that
     mostly miss one working day raise ValueError.
 
-    A title one year behind its link is last year's title left on the new file ("... 2026
-    METAIS" in "2027 m- PA grafikas.pdf", posted 14 Dec 2026 with 2027's days): its days are
-    read in the link's year, with a warning, if none of them then falls on a weekend. Last
-    year's days read a year later move a weekday, a Friday's onto a Saturday; combine also
-    checks that the file doesn't have last year's days."""
+    A title one year behind its link may be last year's title left on the new file ("... 2026
+    METAIS" in "2027 m- PA grafikas.pdf", posted 14 Dec 2026 with 2027's days). Its days are
+    read in the link's year, with a warning, only if that year fits them and the title's year
+    doesn't (_link_year_fits); else it fails as any other title that isn't the link's."""
     where = source.file_name
-    year, titled, routes = parse_routes(source, content)
+    year, titled = period(_tables(content)[0])
+    if year is None:
+        raise ValueError(f"{where}: no year in the title {_tables(content)[0][:80]!r}")
     linked_year, linked = getattr(source, "year", 0), getattr(source, "months", None)
     months_differ = bool(linked and titled and linked != titled)
     stale = bool(linked_year) and year == linked_year - 1 and not months_differ
-    warnings: list[str] = []
-    if stale:
-        routes = parse_routes(source, content, linked_year)[2]
-        warnings.append(f"{where}: the title says {year}; read as {linked_year}, its link's year")
-    elif (linked_year and linked_year != year) or months_differ:
+    if ((linked_year and linked_year != year) or months_differ) and not (
+        stale and (routes := _link_year_fits(source, content, year))
+    ):
         raise ValueError(
             f"{where}: the title is for {year} {titled}, the link for {linked_year} {linked}"
         )
+    warnings: list[str] = []
+    if stale:
+        warnings.append(f"{where}: the title says {year}; read as {linked_year}, its link's year")
+    else:
+        routes = parse_routes(source, content)[2]
     kinds = FILE_KINDS.get(source.kind, (source.kind,))
     numbers = [route.number for route in routes]
     if not numbers or numbers != list(range(numbers[0], numbers[0] + len(numbers))):
@@ -458,11 +535,6 @@ def parse_file(source: SourceFile, content: bytes) -> ParseResult:
                 raise ValueError(
                     f"{where}: the dates of route {route.number} aren't on one working day: "
                     "the wrong year or months?"
-                )
-            if stale and (weekend := sorted(d for d in dates if d.weekday() > 4)):
-                raise ValueError(
-                    f"{where}: read in {linked_year}, the {kind} dates of route {route.number} "
-                    f"have a weekend day ({weekend[0]}): last year's days?"
                 )
             area = Area(kind, route.text, MUNICIPALITY, provider=PROVIDER_ID, dates=dates)
             if len(weekdays) == 1:

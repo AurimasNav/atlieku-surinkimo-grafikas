@@ -280,8 +280,18 @@ PACKAGING_2027 = file("packaging", 2027, (1, 12), "2027 m- PA grafikas.pdf")
 FOOD_2027 = file("food", 2027, (1, 12), "Maisto atliekų surinkimas 2027 m.pdf")
 
 
+def with_last_year(next_year, pdf):
+    """The file as download gives it: with the weekdays of the page's file for its title's
+    year."""
+    page = [PACKAGING, FOOD, next_year]
+    fetched = {f.url: content(f) for f in (PACKAGING, FOOD)}
+    return kretinga.with_last_year(next_year, pdf, page, fetched)
+
+
 def test_a_title_left_from_last_year_is_read_in_the_links_year():
-    result = kretinga.parse_file(PACKAGING_2027, fixture("kretinga/pakuotes-2027.pdf"))
+    pdf = fixture("kretinga/pakuotes-2027.pdf")
+    # Read in 2026, 47 of its days are Sundays: no weekdays of last year's file needed.
+    result = kretinga.parse_file(PACKAGING_2027, pdf)
     assert result.warnings == [
         "2027 m- PA grafikas.pdf: the title says 2026; read as 2027, its link's year"
     ]
@@ -291,7 +301,12 @@ def test_a_title_left_from_last_year_is_read_in_the_links_year():
     assert first.name.startswith("1 MARŠRUTAS. Kretingos m gatvės: Melioratorių, ")
     assert dates(first)[:3] == [date(2027, 1, 8), date(2027, 2, 8), date(2027, 3, 8)]
     assert glass.kind == "glass" and dates(glass)[0] == date(2027, 2, 22)
-    food = kretinga.parse_file(FOOD_2027, fixture("kretinga/maisto-2027.pdf"))
+    # The food route is on Wednesdays read in 2027, Tuesdays in 2026; 2026's file has it on
+    # Wednesdays.
+    pdf = fixture("kretinga/maisto-2027.pdf")
+    food_2027 = with_last_year(FOOD_2027, pdf)
+    assert food_2027.last_weekdays == {(2, "food"): 2}
+    food = kretinga.parse_file(food_2027, pdf)
     assert food.warnings == [
         "Maisto atliekų surinkimas 2027 m.pdf: the title says 2026; read as 2027, its link's year"
     ]
@@ -299,26 +314,70 @@ def test_a_title_left_from_last_year_is_read_in_the_links_year():
     assert len(food.areas[0].dates) == 38 and food.areas[0].weekday == "Trečiadienis"
 
 
-def test_last_years_file_under_a_new_link_fails():
-    # Read a year later, the 2026 packaging days fall on weekends (route 4: Saturday 9 Jan).
-    with pytest.raises(ValueError, match=r"read in 2027, the packaging dates of route 4 have"):
-        kretinga.parse_file(PACKAGING_2027, content(PACKAGING))
-    # The one food route of 2026 has no weekend day in 2027 either: its days are 2026's.
-    copy = kretinga.parse_file(FOOD_2027, content(FOOD))
+def test_a_title_left_from_last_year_needs_its_days_to_fit_only_the_links_year():
+    title = r"the title is for 2026 \(1, 12\), the link for 2027 \(1, 12\)"
+    # Without 2026's file to compare its weekdays with, nothing tells the food file's year.
+    with pytest.raises(ValueError, match=title):
+        kretinga.parse_file(FOOD_2027, fixture("kretinga/maisto-2027.pdf"))
+    # Last year's files under the new links: read a year later the packaging days fall on
+    # weekends (route 4: Saturday 9 January), and the food route moves to Thursdays.
+    with pytest.raises(ValueError, match=title):
+        kretinga.parse_file(with_last_year(PACKAGING_2027, content(PACKAGING)), content(PACKAGING))
+    with pytest.raises(ValueError, match=title):
+        kretinga.parse_file(with_last_year(FOOD_2027, content(FOOD)), content(FOOD))
+
+
+def test_a_day_the_titles_year_does_not_have_fits_only_the_links_year(monkeypatch):
+    # Tuesdays of 2028, with 29 February, under a title left from 2027.
+    rows = (
+        ("1 MARŠRUTAS. Kaimai: Abakai.", "", ""),
+        ("", "Sausis", "Vasaris"),
+        ("Mišrios komunalinės atliekos", "4, 18", "1, 15, 29"),
+    )
+    monkeypatch.setattr(kretinga, "_tables", table(*rows, title="GRAFIKAS 2027 M. (01-02 MĖN.)"))
+    monkeypatch.setattr(kretinga, "MIN_ROUTES", {"household": 1})
+    result = kretinga.parse_file(file("household", 2028, (1, 2)), b"")
+    assert dates(result.areas[0])[-1] == date(2028, 2, 29)
+
+
+def test_a_title_for_other_months_a_year_behind_its_link_fails(monkeypatch):
+    # Mondays of July and August 2028 (Saturdays in 2027), under a link for January-February.
+    rows = (ROUTE, MONTHS, ("Mišrios komunalinės atliekos", "3, 17, 31", "14, 28"))
+    monkeypatch.setattr(kretinga, "_tables", table(*rows, title="GRAFIKAS 2027 M. (07-08 MĖN.)"))
+    monkeypatch.setattr(kretinga, "MIN_ROUTES", {"household": 1})
+    with pytest.raises(ValueError, match=r"is for 2027 \(7, 8\), the link for 2028 \(1, 2\)"):
+        kretinga.parse_file(file("household", 2028, (1, 2)), b"")
+
+
+def test_a_title_two_years_behind_its_link_fails(monkeypatch):
+    # Mostly Mondays in 2028; in 2026 Fridays and a Saturday, but 2026 is two years behind.
+    rows = (ROUTE, MONTHS, ("Mišrios komunalinės atliekos", "3, 4, 17, 31", "14, 28"))
+    monkeypatch.setattr(kretinga, "_tables", table(*rows))
+    monkeypatch.setattr(kretinga, "MIN_ROUTES", {"household": 1})
+    with pytest.raises(ValueError, match=r"is for 2026 \(7, 8\), the link for 2028 \(7, 8\)"):
+        kretinga.parse_file(file("household", 2028, (7, 8)), b"")
+
+
+def test_a_weekend_day_in_the_links_year_fails(monkeypatch):
+    # 1 July 2028 is a Saturday, and 4 July 2027 a Sunday: neither year fits.
+    rows = (ROUTE, MONTHS, ("Visų pakuočių, išskyrus stiklo, atliekos", "1, 4", ""))
+    monkeypatch.setattr(kretinga, "_tables", table(*rows, title="GRAFIKAS 2027 M. (07-08 MĖN.)"))
+    monkeypatch.setattr(kretinga, "MIN_ROUTES", {"packaging": 1})
+    with pytest.raises(ValueError, match=r"is for 2027 \(7, 8\), the link for 2028 \(7, 8\)"):
+        kretinga.parse_file(file("packaging", 2028, (7, 8)), b"")
+
+
+def test_a_file_with_another_files_days_fails():
+    copy = shifted(parsed(FOOD), years=1)
     with pytest.raises(ValueError, match="has the days of Maisto atliekų surinkimas 2026"):
         kretinga.combine([(FOOD, parsed(FOOD)), (FOOD_2027, copy)], REGISTRY, TODAY)
-
-
-def test_a_title_two_years_behind_its_link_fails():
-    wrong = file("packaging", 2028, (1, 12), "2028 m- PA grafikas.pdf")
-    with pytest.raises(ValueError, match=r"the title is for 2026 \(1, 12\), the link for 2028"):
-        kretinga.parse_file(wrong, fixture("kretinga/pakuotes-2027.pdf"))
 
 
 def test_next_years_files_with_last_years_titles_continue_this_years_routes():
     files = [(f, content(f)) for f in (H2, PACKAGING, FOOD)]
     files += [(PACKAGING_2027, fixture("kretinga/pakuotes-2027.pdf"))]
-    files += [(FOOD_2027, fixture("kretinga/maisto-2027.pdf"))]
+    food_pdf = fixture("kretinga/maisto-2027.pdf")
+    files += [(with_last_year(FOOD_2027, food_pdf), food_pdf)]
     data, warnings = build_dataset(files, REGISTRY, date(2026, 12, 14), 31, kretinga.SOURCE)
     food = [r for r in data["areas"] if r["kind"] == "food"]
     assert len(food) == 1
