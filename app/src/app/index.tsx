@@ -9,6 +9,7 @@ import Animated, { FadeIn, FadeInDown, LinearTransition } from 'react-native-rea
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EkonovusLink } from '@/components/ekonovus-link';
+import { ExactAlarmsNotice } from '@/components/exact-alarms';
 import { KindFilter } from '@/components/kind-filter';
 import { MonthCalendar } from '@/components/month-calendar';
 import { AppText, Button, Chip, IconButton, KindBadge, KindIcon, Notice, PressableScale } from '@/components/ui';
@@ -215,6 +216,8 @@ export default function Home() {
                 {t('home.notificationsOff')}
               </Notice>
             )}
+            {/* Only where it helps: notifications on and a reminder coming. */}
+            {notificationsOn && nextTimes.length > 0 && <ExactAlarmsNotice />}
             {chooseAgainAddress !== undefined && (
               <Notice
                 action={
