@@ -166,7 +166,11 @@ r. of the same day.
 their elderships: `bukoniu.pdf` is "2026-m.--grafikas-Bukonių-seniūnija.pdf", `ruklos.pdf`
 "2026-m.--grafikas-buvusios-Ruklos-seniūnija.pdf", `jonavos-m.pdf`
 "Maketas-grafikas-2026-Derinimui-2.pdf" (the town) and so on (`test_jonava.COPIES`). With the
-Address Register extract for Jonavos r. of the same day.
+Address Register extract for Jonavos r. of the same day. Three of the 2027 PDFs the pages linked
+on 2026-12-14 (`test_jonava.COPIES_2027`): `bukoniu-2027.pdf` is
+"2027-m.-grafikas-Bukonių-seniūnija.pdf", `uzusaliu-2027.pdf`
+"2027-m.-grafikas-Užusalių-seniūnija.pdf.pdf" (adds Daukliūnai to the route) and
+`jonavos-m-2027.pdf` "2027-m.-grafikas-Jonavos-miesto-seniūnija.pdf" (the town).
 
 `kretinga/` has the schedule page of SĮ "Kretingos komunalininkas" (Kretingos r.) at
 <https://www.kretkom.lt/atlieku-isvezimo-grafikai/> and the 2026 PDFs it links, downloaded on
