@@ -181,6 +181,9 @@ pusmetis (7-12 mėn).pdf" (July-December), `pakuotes-2026.pdf` "2026 m- PA grafi
 food waste) and `zaliosios-2026.pdf` "Žaliųjų-biriųjų atliekų išvežimo grafikas Kretingos mieste
 2026 m- 04-11 mėn_.pdf" (Kretinga's green waste, April-November). With the Address Register
 extract for Kretingos r. of the same day.
+`pakuotes-2027.pdf` ("2027 m- PA grafikas.pdf") and `maisto-2027.pdf` ("Maisto atliekų
+surinkimas 2027 m.pdf") were linked on 2026-12-14 (made that morning): 2027's days under titles
+left from 2026 ("… 2026 METAIS (01-12 MĖN.)", "… 2026 m. (01-12 mėn.)").
 
 `moletai/` has the schedule page of UAB "Molėtų švara" (Molėtų r.) at
 <https://www.moletusvara.lt/atlieku-surinkimo-grafikai/> and the twelve 2026 PDFs it links,
