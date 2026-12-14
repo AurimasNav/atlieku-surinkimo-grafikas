@@ -11,7 +11,7 @@ import { useSchedule } from '@/store/schedule';
 import { useSettings } from '@/store/settings';
 import { Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, type AppStateStatus, Linking } from 'react-native';
 
 jest.mock('@/lib/storage', () => ({
   storage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
@@ -57,6 +57,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   state.mockResolvedValue('off');
   allow.mockResolvedValue(true);
+  notificationsOn.mockResolvedValue(true);
   globalThis.fetch = jest.fn(async () => ({ ok: false, status: 404, headers: { get: () => null } })) as unknown as typeof fetch;
   useSchedule.setState({ data, error: null, refreshing: false, lastChecked: new Date().toISOString(), changes: [] });
   useSettings.setState({
@@ -99,7 +100,17 @@ describe('Settings', () => {
     expect(screen.getByText(i18n.t('settings.exactAlarmsOff'))).toBeOnTheScreen();
   });
 
-  it('says reminders come on time when allowed, with nothing to press', async () => {
+  it("opens the app's info page when the phone can't open its Alarms & reminders page", async () => {
+    allow.mockRejectedValue(new Error('ERR_MISSING_ACTIVITY'));
+    const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+    await open();
+    await act(async () => fireEvent.press(screen.getByText(i18n.t('settings.exactAlarms'))));
+    expect(openSettings).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(i18n.t('settings.exactAlarmsOff'))).toBeOnTheScreen();
+    openSettings.mockRestore();
+  });
+
+  it('says reminders are set for the exact time when allowed, with nothing to press', async () => {
     state.mockResolvedValue('on');
     await open();
     expect(screen.getByText(i18n.t('settings.exactAlarmsOn'))).toBeOnTheScreen();
@@ -169,12 +180,18 @@ describe('Home', () => {
     expect(screen.queryByText(i18n.t('home.exactAlarmsOff'))).toBeNull();
   });
 
+  it('waits until it knows whether notifications are on', async () => {
+    notificationsOn.mockReturnValue(new Promise(() => {}));
+    await open();
+    expect(screen.queryByText(i18n.t('home.exactAlarmsOff'))).toBeNull();
+    expect(screen.queryByText(i18n.t('home.notificationsOff'))).toBeNull();
+  });
+
   it('leaves it to the notifications notice while notifications are off', async () => {
     notificationsOn.mockResolvedValue(false);
     await open();
     expect(screen.getByText(i18n.t('home.notificationsOff'))).toBeOnTheScreen();
     expect(screen.queryByText(i18n.t('home.exactAlarmsOff'))).toBeNull();
-    notificationsOn.mockResolvedValue(true);
   });
 
   it('does not ask when no reminder is coming', async () => {
