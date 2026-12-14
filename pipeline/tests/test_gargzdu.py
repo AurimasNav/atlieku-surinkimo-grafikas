@@ -238,6 +238,29 @@ def test_counts(part):
     assert businesses and not {a["id"] for a in businesses} & linked
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        # 2026's wording, and the 2027 file's: the company's legal form and its name.
+        'Gobergiškės įm., "Inno line"',
+        "Gobergiškės k. - UAB „Inno line“",
+        "Rimkų k. - UAB „Neo group“",
+        'Rimkų k. (AB "Neo group")',
+    ],
+)
+def test_a_company_row_is_not_for_homes(text):
+    reader = SettlementRows(Index(REGISTRY), gargzdu.PROVIDER, defaultdict(dict))
+    assert reader.clauses(Area("household", text, provider="klaipedos")) == ([], True)
+
+
+def test_a_garden_community_is_not_a_company():
+    reader = SettlementRows(Index(REGISTRY), gargzdu.PROVIDER, defaultdict(dict))
+    clauses, business = reader.clauses(
+        Area("household", "Kiškėnų k. - tik SB „Tolupis“", provider="klaipedos")
+    )
+    assert clauses and not business
+
+
 def test_a_village_has_one_row_of_each_kind(part):
     data, _ = part
     village = place(data, "Ablinga")
@@ -483,6 +506,83 @@ def test_next_year_continues_rows_of_the_same_text(monkeypatch):
     next_year = year_rows(2027, "Ablingos k.", "Agluonėnų k. - tik Ąžuolų g.")
     gargzdu.combine([(FILE_2026, this_year), (FILE_2026, next_year)], REGISTRY, date(2027, 1, 2))
     assert this_year.areas == [] and len(next_year.areas) == 2
+
+
+def test_next_year_continues_rows_of_the_same_words(monkeypatch):
+    monkeypatch.setattr(gargzdu, "MIN_AREAS", {})
+    this_year = year_rows(
+        2026,
+        "Gindulių k. (Tik Miltų g.)",
+        'Kiškėnų k. - (tik SB "Tolupis")',
+        "Dituvos k. - tik Prekymečio g. Linksmybių g., Pavasario g.Turgaus g.",
+        "Gargždų m. - Gedimino g. 17",
+        "Gargždų m. - Kalno g. 1-7",
+        "Ablingos k. (tik Ąžuolų g.)",
+        "Ablingos k. - tik Ąžuolų g.",
+        "Agluonėnų k. (išskyrus Ąžuolų g.)",
+    )
+    next_year = year_rows(
+        2027,
+        "Gindulių k. - tik Miltų g.",
+        "Kiškėnų k. - tik SB „Tolupis“",
+        "Dituvos k. - tik Prekymečio g., Linksmybių g., Pavasario g., Turgaus g.",
+        # Other words: house numbers 1 and 7 aren't 17, nor the houses 1 to 7.
+        "Gargždų m. - Gedimino g. 1, 7",
+        "Gargždų m. - Kalno g. 1, 7",
+        # Two rows of 2026 have these words.
+        "Ablingos k. – tik Ąžuolų g.",
+        # A row of the same words that would join a row a second time, and that row's same text.
+        "Agluonėnų k. - išskyrus Ąžuolų g.",
+        "Agluonėnų k. (išskyrus Ąžuolų g.)",
+    )
+    warnings = gargzdu.combine([(FILE_2026, this_year), (FILE_2026, next_year)], REGISTRY, TODAY)
+    joined = {area.name for area in this_year.areas if date(2027, 12, 1) in area.dates}
+    assert joined == {
+        "Gindulių k. (Tik Miltų g.)",
+        'Kiškėnų k. - (tik SB "Tolupis")',
+        "Dituvos k. - tik Prekymečio g. Linksmybių g., Pavasario g.Turgaus g.",
+        "Agluonėnų k. (išskyrus Ąžuolų g.)",
+    }
+    assert next_year.areas == []
+    assert warnings == [
+        "household: the 2027 row 'Gargždų m. - Gedimino g. 1, 7' isn't in the 2026 file; its dates "
+        "are left out until 2027",
+        "household: the 2027 row 'Gargždų m. - Kalno g. 1, 7' isn't in the 2026 file; its dates "
+        "are left out until 2027",
+        "household: the 2027 row 'Ablingos k. – tik Ąžuolų g.' isn't in the 2026 file; its dates "
+        "are left out until 2027",
+        "household: the 2027 row 'Agluonėnų k. - išskyrus Ąžuolų g.' isn't in the 2026 file; its "
+        "dates are left out until 2027",
+        "household: the 2026 row 'Gargždų m. - Gedimino g. 17' has no dates for 2027",
+        "household: the 2026 row 'Gargždų m. - Kalno g. 1-7' has no dates for 2027",
+        "household: the 2026 row 'Ablingos k. (tik Ąžuolų g.)' has no dates for 2027",
+        "household: the 2026 row 'Ablingos k. - tik Ąžuolų g.' has no dates for 2027",
+    ]
+
+
+def test_rows_of_the_same_words_join_only_their_own_kind(monkeypatch):
+    monkeypatch.setattr(gargzdu, "MIN_AREAS", {})
+    name = "Gindulių k. (Tik Miltų g.)"
+    this_year = ParseResult(
+        [
+            Area(kind, name, dates={date(2026, 12, 1)}, provider="klaipedos")
+            for kind in ("household", "glass")
+        ]
+    )
+    next_year = ParseResult(
+        [
+            Area(
+                "glass",
+                "Gindulių k. - tik Miltų g.",
+                dates={date(2027, 12, 1)},
+                provider="klaipedos",
+            )
+        ]
+    )
+    warnings = gargzdu.combine([(FILE_2026, this_year), (FILE_2026, next_year)], REGISTRY, TODAY)
+    household, glass = this_year.areas
+    assert date(2027, 12, 1) in glass.dates and date(2027, 12, 1) not in household.dates
+    assert warnings == [f"household: the 2026 row {name!r} has no dates for 2027"]
 
 
 def test_next_year_is_checked_when_it_appears():

@@ -11,7 +11,7 @@ Its page links one spreadsheet per calendar year with every kind of waste (2026:
 
 A row is a settlement, or some of its streets (locations.SettlementRows); a cell lists the
 days of the year as MM-DD. The year is in the file's address. Next year's file appears in
-December: its rows continue this year's rows of the same text (combine).
+December: its rows continue this year's rows of the same words (combine).
 
 Writes <out>/schedule.json and <out>/addresses.json, in the format of the Vilniaus r. files.
 Run: python -m schedule_pipeline.gargzdu --out ../site/klaipedos-r
@@ -273,9 +273,11 @@ def combine(
     """Joins next year's rows to this year's, in place.
 
     A place has one row per waste type, with all its dates: a row of next year's file with the
-    same text as one of this year's gives it its dates. A row worded differently could cover
-    other streets, so it is left out, with a warning, until its year starts and its file
-    becomes the schedule in force; rows of earlier years are dropped.
+    same words as one of this year's gives it its dates. Punctuation, brackets, quotes, case and
+    diacritics aside: the 2027 file writes "Gindulių k. - tik Miltų g." for 2026's "Gindulių k.
+    (Tik Miltų g.)". A row worded differently could cover other streets, so it is left out, with
+    a warning, until its year starts and its file becomes the schedule in force; rows of earlier
+    years are dropped.
 
     Next year's file is checked now, not on 1 January when it takes over: too few rows in it
     raise ValueError."""
@@ -289,6 +291,9 @@ def combine(
     started = [year for year in by_year if year <= today.year]
     base = max(started) if started else min(by_year)
     current = {area.id: area for _, area in by_year[base]}
+    worded: dict[tuple[str, ...], list[Area]] = defaultdict(list)
+    for area in current.values():
+        worded[_words(area)].append(area)
     for year in sorted(by_year):
         if year == base:
             continue
@@ -299,12 +304,19 @@ def combine(
                     raise ValueError(
                         f"only {count} {kind} rows in the {year} file (expected at least {minimum})"
                     )
-        continued: set[str] = set()
+        # A row of the same text comes first; one of the same words joins a row nothing else
+        # continues, and only if no other row of this year has those words.
+        continued = {area.id for _, area in by_year[year]} & current.keys()
         for result, area in by_year[year]:
             if year > base:
-                if area.id in current:
-                    current[area.id].dates |= area.dates
-                    continued.add(area.id)
+                match = current.get(area.id)
+                if match is None:
+                    same = worded.get(_words(area), [])
+                    if len(same) == 1 and same[0].id not in continued:
+                        match = same[0]
+                        continued.add(match.id)
+                if match is not None:
+                    match.dates |= area.dates
                 else:
                     warnings.append(
                         f"{area.kind}: the {year} row {area.name[:60]!r} isn't in the {base} file; "
@@ -318,6 +330,13 @@ def combine(
                 if area.id not in continued
             ]
     return warnings
+
+
+def _words(area: Area) -> tuple[str, ...]:
+    """A row's kind and words, without punctuation, case or diacritics (`fold`). A dash between
+    two numbers stays a word, so the houses "1-7" aren't the houses "1, 7"."""
+    name = re.sub(r"(?<=\d)\s*[-–]\s*(?=\d)", " iki ", area.name)
+    return (area.kind, area.group or "", area.district or "", fold(name))
 
 
 SOURCE = build.Source(
