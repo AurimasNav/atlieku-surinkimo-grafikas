@@ -105,6 +105,10 @@ class Provider:
     # locations.SectionRoutes.
     reader: Callable[..., Any] | None = None
     kinds: tuple[Kind, ...] = ("household", "packaging", "glass")
+    # Kinds whose routes name every street they serve, of the provider whose routes of other
+    # kinds may leave served streets out (locations.MixedRoutes): a street no route of such a
+    # kind names has none of it, not any route of its settlement.
+    listed_kinds: tuple[Kind, ...] = ()
     # The first provider, published before there were several: its rows, places and files carry
     # no `provider` field, and its row ids stay as they were.
     legacy: bool = False

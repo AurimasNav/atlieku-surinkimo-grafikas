@@ -832,6 +832,10 @@ def parts():
 
 
 TELSIAI_FOOD = "Telsiu_maisto_atlieku_grafikas_2027_Tinklapiui.xlsx"
+# Streets of Telšiai and Plungė with food waste routes, and without (the registers of the
+# fixtures).
+TELSIAI_NAMED, TELSIAI_NONE = 177, 86
+PLUNGE_NAMED, PLUNGE_NONE = 131, 28
 
 
 def telsiai_food() -> tuple[SourceFile, bytes]:
@@ -1365,9 +1369,9 @@ def test_telsiai_food_waste(parts):
     # A street split between two routes ("Geležinkelio g. dalis (nuo S. Daukanto iki S. Nėries
     # g.)" and "... (nuo S. Nėries iki Gulbių g.)"): the app asks which part.
     assert food("Geležinkelio g.") == ["Telšių m.: Aguonų g.", "Telšių m.: Algirdo g."]
-    # Not the town's Telšių g. from "Telšių m.:", which no route names: the app offers the
-    # town's routes, as for any street no route names (MixedRoutes).
-    assert street_rows(data, "Telšiai", "food", "Telšių g.") is None
+    # Not the town's Telšių g. from "Telšių m.:", which no route names: no food waste there, as
+    # on any street no food route names (tratc.LISTED_KINDS).
+    assert street_rows(data, "Telšiai", "food", "Telšių g.") == []
     assert set(schedule_of(data, "Telšiai", "food")) == {"streets"}
     # The villages the route names are all of them; no other village has food waste.
     for village in ("Siraičiai", "Berkinėnai"):
@@ -1375,6 +1379,30 @@ def test_telsiai_food_waste(parts):
     has_food = {loc["name"] for loc in data["locations"] if "food" in loc.get("schedule", {})}
     assert has_food == {"Telšiai", "Siraičiai", "Berkinėnai"}
     assert not [w for w in warnings if w.startswith("not a settlement or a street: food")]
+
+
+def test_a_street_no_food_route_names_has_no_food_waste(parts):
+    # TRATC's food waste routes name the streets of the private houses with a bin, and apartment
+    # buildings share containers with a schedule of their own (tratc.LISTED_KINDS). So a street
+    # of Telšiai or Plungė that none of them names has no food waste route, as in Mažeikiai:
+    # before, the app offered all of the town's food routes there. The routes of the other kinds
+    # leave out streets they serve (MixedRoutes): the app still offers the town's routes of those.
+    for key, town, unnamed, counts in (
+        ("telsiai", "Telšiai", ("Išdegos Pušies g.", "Telšių g."), (TELSIAI_NAMED, TELSIAI_NONE)),
+        ("plunge", "Plungė", ("Luknos g.", "Pramonės pr."), (PLUNGE_NAMED, PLUNGE_NONE)),
+    ):
+        _, data, _ = parts[key]
+        for street in unnamed:
+            assert street_rows(data, town, "food", street) == []
+        assert street_rows(data, town, "household", unnamed[0]) is None
+        # Each street of the town: its food routes, or none.
+        food = schedule_of(data, town, "food")["streets"]
+        assert len(food) == len(place(data, town)["streets"])
+        assert (sum(bool(v) for v in food.values()), sum(not v for v in food.values())) == counts
+        # The other kinds: only the streets their routes name.
+        for kind in ("household", "packaging", "glass"):
+            rows = schedule_of(data, town, kind).get("streets", {})
+            assert all(rows.values())
 
 
 def test_telsiai_without_a_food_waste_file_fails(parts):

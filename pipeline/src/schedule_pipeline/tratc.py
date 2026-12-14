@@ -94,6 +94,15 @@ PAGE_URL = f"{PAGES}atlieku-surinkimo-grafikai-mazeikiai/"
 # Yesterday's data, for the part of a municipality whose build fails today.
 PUBLISHED_URL = f"{build.PUBLISHED_URL}/mazeikiu-r"
 COMPANY = "UAB „Telšių regiono atliekų tvarkymo centras“"
+# Food waste is collected from the bins handed out to the private houses that ask for one
+# (https://tratc.lt/telsiu-gyventojams-jau-pradeti-dalinti-nauji-konteineriai,
+# https://tratc.lt/plungiskiams-jau-pradeti-dalinti-nauji-konteineriai) and from shared
+# containers at apartment buildings, which have a schedule of their own or none (Plungės r.'s
+# page links its 2027 routes as "INDIVIDUALŪS NAMAI", next to one for "DAUGIABUČIAI" that names
+# no street). So the food waste routes name every street they serve, also in the towns whose
+# routes of other kinds leave served streets out (locations.MixedRoutes): a street of Telšiai or
+# Plungė that no food waste route names has none of them, as in Mažeikiai.
+LISTED_KINDS: tuple[Kind, ...] = ("food",)
 
 
 @dataclass(frozen=True)
@@ -139,6 +148,7 @@ MAZEIKIAI = Municipality(
         ),
         route_town="Mažeikiai",
         kinds=("household", "packaging", "glass", "food"),
+        listed_kinds=LISTED_KINDS,
     ),
     snapshot.MAZEIKIAI_MUNICIPALITY,
     snapshot.MAZEIKIAI_REGISTRY_FILE,
@@ -177,6 +187,7 @@ TELSIAI = Municipality(
         # The register's D. Poškos g. (Dionizo Poškos), which the files write "D.Poškaus".
         aliases=(("Poškaus", "Poškos"),),
         kinds=("household", "packaging", "glass", "food"),
+        listed_kinds=LISTED_KINDS,
     ),
     snapshot.TELSIAI_MUNICIPALITY,
     snapshot.TELSIAI_REGISTRY_FILE,
@@ -215,6 +226,7 @@ PLUNGE = Municipality(
         route_town="Plungė",
         section_town="Plungė",
         kinds=("household", "packaging", "glass", "food"),
+        listed_kinds=LISTED_KINDS,
     ),
     snapshot.PLUNGE_MUNICIPALITY,
     snapshot.PLUNGE_REGISTRY_FILE,
@@ -236,6 +248,7 @@ RIETAVAS = Municipality(
         elderships=frozenset({"Daugėdų", "Medingėnų", "Rietavo", "Rietavo miesto", "Tverų"}),
         route_town="Rietavas",
         section_town="Rietavas",
+        listed_kinds=LISTED_KINDS,
     ),
     snapshot.RIETAVAS_MUNICIPALITY,
     snapshot.RIETAVAS_REGISTRY_FILE,
