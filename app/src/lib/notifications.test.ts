@@ -207,6 +207,27 @@ describe('syncReminders', () => {
       );
     });
 
+    it('keeps the queue busy through the run after, so a call made during that run waits too', async () => {
+      let second: Promise<number> | undefined;
+      let third: Promise<number> | undefined;
+      mocked.getPermissionsAsync
+        .mockImplementationOnce(async () => {
+          second = syncReminders(now);
+          return { granted: true } as never;
+        })
+        .mockImplementationOnce(async () => {
+          third = syncReminders(now);
+          return { granted: true } as never;
+        });
+
+      expect(await syncReminders(now)).toBe(3);
+      expect(await second).toBe(3);
+      expect(await third).toBe(3);
+
+      expect(scheduled()).toEqual(plan);
+      expect(runs()).toBe(3);
+    });
+
     it('plans a "Later" pressed meanwhile at the time it was pressed', async () => {
       const content = { data: { type: 'pickup', date: '2026-12-01', kinds: ['household'] } };
       const response = {
