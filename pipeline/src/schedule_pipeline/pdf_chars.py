@@ -34,7 +34,12 @@ BLANK = " "
 SYMBOLIC = 1 << 2
 NONSYMBOLIC = 1 << 5
 
-_unnamed = PDFLayoutAnalyzer.handle_undefined_char
+# pdfminer's own handler, also when this module runs again (importlib.reload).
+_unnamed = getattr(
+    PDFLayoutAnalyzer.handle_undefined_char,
+    "__wrapped__",
+    PDFLayoutAnalyzer.handle_undefined_char,
+)
 
 
 def standard_latin(font: PDFFont) -> bool:
@@ -54,4 +59,5 @@ def unnamed_char(self: PDFLayoutAnalyzer, font: PDFFont, cid: int) -> str:
     return _unnamed(self, font, cid)
 
 
+unnamed_char.__wrapped__ = _unnamed
 PDFLayoutAnalyzer.handle_undefined_char = unnamed_char

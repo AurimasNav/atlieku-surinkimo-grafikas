@@ -1,6 +1,7 @@
 """The characters of a PDF that its fonts don't name (pdf_chars): a control character of a
 standard Latin font is a blank in every reader, anything else stays pdfminer's "(cid:N)"."""
 
+import importlib
 import io
 import os
 import subprocess
@@ -12,7 +13,7 @@ from pdfminer.pdffont import PDFSimpleFont
 from test_maatc import parsed_2027
 from test_parsers import FIXTURES
 
-from schedule_pipeline import maatc
+from schedule_pipeline import maatc, pdf_chars
 
 WIDTHS = b"/FirstChar 0 /LastChar 255 /Widths [%s]" % b" ".join([b"500"] * 256)
 
@@ -129,6 +130,11 @@ def test_the_letters_of_a_symbolic_subset_are_never_blanks(monkeypatch):
     with pdfplumber.open(path) as document:
         text = document.pages[0].extract_text()
     assert "Kaltan(cid:3)n(cid:4), Labanoro, Sari(cid:4), Str(cid:5)nai(cid:6)io" in text
+
+
+def test_reloading_keeps_one_handler():
+    importlib.reload(pdf_chars)
+    assert chars(b"Latin", b"(a\\201\\011b)") == ["a", "(cid:129)", " ", "b"]
 
 
 def test_any_module_of_the_package_reads_pdfs_with_it():
