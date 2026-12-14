@@ -253,6 +253,31 @@ const locations: Location[] = [
     provider: 'zarasai',
     schedule: { household: { area: 'zh' }, packaging: { area: 'zp' }, glass: { area: 'zg' } },
   },
+  {
+    id: 'telsiai-m',
+    name: 'Telšiai',
+    type: 'm.',
+    district: 'Telšių miesto',
+    provider: 'telsiai',
+    streets: [
+      ['s-route', 'Aguonų g.'],
+      ['s-none', 'Telšių g.'],
+    ],
+    schedule: { household: { area: 'th' }, food: { streets: { 's-route': ['tf'], 's-none': [] } } },
+  },
+  { id: 'degaiciai', name: 'Degaičiai', type: 'k.', district: 'Degaičių', provider: 'telsiai', schedule: { household: { area: 'th' } } },
+  {
+    id: 'utena-m',
+    name: 'Utena',
+    type: 'm.',
+    district: 'Utenos miesto',
+    provider: 'utena',
+    streets: [
+      ['u-route', 'Aušros g.'],
+      ['u-none', 'Basanavičiaus g.'],
+    ],
+    schedule: { household: { area: 'uh' }, food: { streets: { 'u-route': ['uf'], 'u-none': [] } } },
+  },
 ];
 const data: ScheduleData = {
   schemaVersion: 1,
@@ -279,6 +304,10 @@ const data: ScheduleData = {
     area('zp', 'packaging', { provider: 'zarasai' }),
     area('zg', 'glass', { provider: 'zarasai' }),
     area('zf', 'food', { provider: 'zarasai' }),
+    area('th', 'household', { provider: 'telsiai' }),
+    area('tf', 'food', { provider: 'telsiai' }),
+    area('uh', 'household', { provider: 'utena' }),
+    area('uf', 'food', { provider: 'utena' }),
   ],
   locations,
   personal: { key: '', areas: [] },
@@ -428,6 +457,34 @@ describe('availableKinds', () => {
     expect(unknownKinds(...village)).toEqual([]);
     expect(advice(village, 'peels')).toEqual({ to: ['compost', 'household'], missing: 'food', tip: item('peels').tip });
     expect(advice(village, 'meat-fish')).toMatchObject({ to: ['household'], missing: 'food' });
+  });
+
+  it("says a TRATC town street no food waste route names may have an apartment buildings' container", () => {
+    // TRATC's food waste routes are those of private houses' bins; apartment buildings get shared
+    // containers on streets the routes don't name. Such a street isn't "not collected".
+    const advice = (place: [Place | null, Resolved], id: string) =>
+      advise(item(id), regionOf(...place), availableKinds(...place), unknownKinds(...place), otherBins(...place));
+    const unnamed = at({ locationId: 'telsiai-m', street: 's-none', choices: {} });
+    expect(unnamed[1].kinds.food.status).toBe('none');
+    expect(availableKinds(...unnamed)).toEqual(kinds('household'));
+    expect(unknownKinds(...unnamed)).toEqual(['food']);
+    expect(advice(unnamed, 'peels')).toMatchObject({ to: ['food'], missing: undefined, otherwise: { kind: 'food', to: ['compost', 'household'] } });
+    // A street a route names has the bin; the user saying they have none, or a place without any
+    // food waste row (a village), is not collected.
+    const named = at({ locationId: 'telsiai-m', street: 's-route', choices: {} });
+    expect(unknownKinds(...named)).toEqual([]);
+    expect(advice(named, 'peels')).toMatchObject({ to: ['food'], missing: undefined });
+    for (const place of [
+      at({ locationId: 'telsiai-m', street: 's-none', choices: { food: null } }),
+      at({ locationId: 'degaiciai', choices: {} }),
+    ]) {
+      expect(unknownKinds(...place)).toEqual([]);
+      expect(advice(place, 'peels')).toMatchObject({ to: ['compost', 'household'], missing: 'food' });
+    }
+    // Another company's street without a food waste route: not collected.
+    const elsewhere = at({ locationId: 'utena-m', street: 'u-none', choices: {} });
+    expect(unknownKinds(...elsewhere)).toEqual([]);
+    expect(advice(elsewhere, 'peels')).toMatchObject({ missing: 'food' });
   });
 
   it("knows nothing without a place or before the place's schedules are loaded", () => {
