@@ -1778,7 +1778,8 @@ class MixedRoutes:
     No town gets "no pickup" for a street no route names (build_locations): those of Telšiai
     left out of the file include streets of private houses (Išdegos Pušies g., Džiugailės g.),
     and none of the files lists the apartment buildings' streets. The app offers the town's
-    routes instead."""
+    routes instead. Not for the kinds the provider's routes list by street (Provider.
+    listed_kinds, TRATC's food waste): a street none of their routes names has none."""
 
     towns_by_street: set[int] = set()
 
@@ -1983,9 +1984,17 @@ def build_locations(
         simplify = place_lists or bool(municipal)
         schedule = {kind: r for kind in kinds if (r := resolve(clauses.get(kind, []), simplify))}
         town = settlement.code in towns_by_street
-        # MixedRoutes: neither its towns nor its villages; the app offers their rows for a
-        # street no route names.
-        if (routes and not mixed) or town:
+        # MixedRoutes: neither its towns nor its villages, but for the kinds its provider's
+        # routes list by street (Provider.listed_kinds); the app offers the rows of the other
+        # kinds for a street no route names.
+        listed = (
+            set(schedule)
+            if (routes and not mixed) or town
+            else set(provider.listed_kinds)
+            if mixed and provider
+            else set()
+        )
+        if listed:
             # A route names every street it serves, so a street no route names has no pickup
             # (apartment buildings with shared containers, gardens without food waste). An
             # empty list says so; without it the app would offer every row of the town. Not
@@ -1998,8 +2007,8 @@ def build_locations(
             if town:
                 named = {key for r in schedule.values() for key in r.get("streets", {})}
                 every = [key for key in every if key not in named]
-            for r in schedule.values():
-                if set(r) == {"streets"}:
+            for kind, r in schedule.items():
+                if kind in listed and set(r) == {"streets"}:
                     r["streets"] = dict(
                         sorted({**dict.fromkeys(every, []), **r["streets"]}.items())
                     )
