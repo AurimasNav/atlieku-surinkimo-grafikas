@@ -3,10 +3,13 @@ import { Platform } from 'react-native';
 
 import i18n from '@/i18n';
 import type { ScheduleData } from '@/lib/schedule';
+import { kaunoKey } from '@/lib/kauno';
 import {
   allowExactAlarms,
   exactAlarmState,
   handleReminderAction,
+  PLAN_SETTINGS,
+  planSettingsChanged,
   scheduleTestReminder,
   syncReminders,
   TEST_REMINDER_ID,
@@ -16,7 +19,7 @@ import { updateWidgets } from '@/widget/update';
 import appConfig from '../../app.json';
 import { useReminderActions } from '@/store/reminder-actions';
 import { useSchedule } from '@/store/schedule';
-import { useSettings } from '@/store/settings';
+import { type SettingsState, useSettings } from '@/store/settings';
 
 /** What the fake module has scheduled, by id: like the phone, the same id replaces a request. */
 const mockScheduled = new Map<string, { identifier: string; content: { title?: string | null }; trigger: unknown }>();
@@ -284,6 +287,96 @@ describe('syncReminders', () => {
       expect(await syncReminders(now)).toBe(3);
       expect(scheduled()).toEqual(plan);
     });
+  });
+});
+
+describe('planSettingsChanged', () => {
+  const home = { eldership: 'ringaudu', eldershipName: 'Ringaudų sen.', town: 'Karkiškių k.', street: 'Ganyklų g.', house: '2' };
+  const cottage = { ...home, street: 'Pievų g.', house: '7' };
+
+  beforeEach(() => {
+    useSettings.setState({
+      onboarded: false,
+      language: 'en',
+      place: { kauno: home, choices: {} },
+      placeId: 'home',
+      placeName: undefined,
+      otherPlaces: [{ id: 'cottage', name: 'Cottage', place: { kauno: cottage, choices: {} } }],
+      reminder: { times: [{ daysBefore: 1, hour: 19, minute: 0 }] },
+      homeView: 'list',
+      exactAlarmsAsked: false,
+    });
+  });
+
+  /** Runs a setter and says whether the change it made re-plans the reminders. */
+  const replans = (change: (settings: SettingsState) => void) => {
+    const prev = useSettings.getState();
+    change(prev);
+    const state = useSettings.getState();
+    // Every case changes something, so a setter that silently did nothing can't pass as "no re-plan".
+    expect((Object.keys(state) as (keyof SettingsState)[]).some((key) => state[key] !== prev[key])).toBe(true);
+    return planSettingsChanged(state, prev);
+  };
+
+  it.each<[string, (settings: SettingsState) => void]>([
+    // The saved places that aren't shown now get reminders too, and with several places each
+    // reminder names its place: before, none of these re-planned.
+    ['removing a saved place other than the current one', (s) => s.removePlace('cottage')],
+    ['renaming a saved place other than the current one', (s) => s.renamePlace('cottage', 'Summer house')],
+    ['renaming the current place', (s) => s.renamePlace('home', 'Home')],
+    [
+      'moving the address of a saved place other than the current one',
+      (s) => s.moveKaunoAddress(kaunoKey(cottage), { ...cottage, street: 'Pievų' }),
+    ],
+    [
+      'moving a saved place other than the current one to a place of the schedule',
+      (s) => s.moveKaunoToLocation(kaunoKey(cottage), 'kaisiadoriu-1'),
+    ],
+    // These re-planned before too.
+    ['removing the current place', (s) => s.removePlace('home')],
+    ['switching to another saved place', (s) => s.switchPlace('cottage')],
+    ['adding a place', (s) => s.addPlace()],
+    [
+      'moving the address of the current place',
+      (s) => s.moveKaunoAddress(kaunoKey(home), { ...home, street: 'Ganyklų' }),
+    ],
+    ['choosing a location', (s) => s.setLocation('nemencine-1')],
+    ['choosing an address in Kauno r.', (s) => s.setKaunoAddress(cottage)],
+    ['answering a waste type', (s) => s.choose('glass', null)],
+    ['setting an own schedule', (s) => s.setCustom('green', { start: '2026-12-01', every: 2, unit: 'week' })],
+    ['going back to the official schedule', (s) => s.resetKind('household')],
+    ['starting a place with only own schedules', (s) => s.startCustomPlace()],
+    ['changing the reminder times', (s) => s.setReminder({ times: [{ daysBefore: 0, hour: 7, minute: 0 }] })],
+    ['changing the language', (s) => s.setLanguage('lt')],
+  ])('re-plans after %s', (_, change) => {
+    expect(replans(change)).toBe(true);
+  });
+
+  it.each<[string, (settings: SettingsState) => void]>([
+    ['switching the home view', (s) => s.setHomeView('month')],
+    ['finishing the welcome', (s) => s.setOnboarded()],
+    ['asking about exact alarms', (s) => s.setExactAlarmsAsked()],
+  ])('does not re-plan after %s', (_, change) => {
+    expect(replans(change)).toBe(false);
+  });
+
+  it('lists exactly the settings a re-plan reads', async () => {
+    useSchedule.setState({ data: null });
+    const read = new Set<string>();
+    const recorder: ProxyHandler<SettingsState> = {
+      get: (target, key) => {
+        read.add(String(key));
+        return Reflect.get(target, key);
+      },
+    };
+    const getState = useSettings.getState;
+    const spy = jest.spyOn(useSettings, 'getState').mockImplementation(() => new Proxy(getState(), recorder));
+    try {
+      await syncReminders(new Date('2026-11-30T09:00:00'));
+    } finally {
+      spy.mockRestore();
+    }
+    expect([...read].sort()).toEqual([...PLAN_SETTINGS].sort());
   });
 });
 

@@ -12,7 +12,7 @@ import { storage } from '@/lib/storage';
 /** A place the user saved but isn't looking at now. */
 export type SavedPlace = { id: string; name?: string; place: Place | null };
 
-type SettingsState = {
+export type SettingsState = {
   onboarded: boolean;
   language: Language | 'system';
   /** The place shown now; every setter below works on it. */

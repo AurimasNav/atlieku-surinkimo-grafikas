@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
 import i18n, { resolveLanguage } from '@/i18n';
 import { useReminderActions } from '@/store/reminder-actions';
 import { useSchedule } from '@/store/schedule';
-import { allPlaces, useSettings } from '@/store/settings';
+import { allPlaces, type SettingsState, useSettings } from '@/store/settings';
 import { updateWidgets } from '@/widget/update';
 
 import { describeChanges, type PickupChange } from './changes';
@@ -109,6 +109,24 @@ async function registerCategories(t: TFunction): Promise<void> {
   ]);
 }
 
+/**
+ * The settings the reminders are planned from: every saved place, the current one with its id
+ * and name and the others (each place gets reminders, and with more than one they name their
+ * place), the reminder times and the language of the texts. The home screen widget, redrawn with
+ * each plan, reads only these too. `replanReminders` and the widget read the settings as
+ * `PlanSettings`, so reading another field there doesn't type-check until it is listed here.
+ */
+export const PLAN_SETTINGS = ['place', 'placeId', 'placeName', 'otherPlaces', 'reminder', 'language'] as const;
+export type PlanSettings = Pick<SettingsState, (typeof PLAN_SETTINGS)[number]>;
+
+/**
+ * Whether a change of the settings can change the planned reminders, so they need planning again
+ * (`_layout.tsx`). The store's setters replace what they change, so comparing references is
+ * enough; a setter that copies a field without changing it only costs an extra re-plan.
+ */
+export const planSettingsChanged = (state: PlanSettings, prev: PlanSettings): boolean =>
+  PLAN_SETTINGS.some((key) => state[key] !== prev[key]);
+
 /** A re-plan that has started, and whether it was asked for again since it read its inputs. */
 type Replan = { again: boolean; now: Date; planned: Promise<number> };
 
@@ -164,7 +182,7 @@ async function replanReminders(now: Date): Promise<number> {
   // The same inputs decide what the home screen widget shows.
   updateWidgets();
   const { data } = useSchedule.getState();
-  const settings = useSettings.getState();
+  const settings: PlanSettings = useSettings.getState();
   const { reminder, language } = settings;
   useReminderActions.getState().prune(now);
   const { done, snoozed } = useReminderActions.getState();
