@@ -14,6 +14,7 @@ import {
   syncReminders,
   TEST_REMINDER_ID,
 } from '@/lib/notifications';
+import { renderNextPickup } from '@/widget/render';
 import { updateWidgets } from '@/widget/update';
 
 import appConfig from '../../app.json';
@@ -384,9 +385,9 @@ describe('planSettingsChanged', () => {
     expect(replans(change)).toBe(false);
   });
 
-  it('lists exactly the settings a re-plan reads', async () => {
+  it('lists exactly the settings a re-plan reads, and the home screen widget reads no others', async () => {
     useSchedule.setState({ data: null });
-    const read = new Set<string>();
+    let read = new Set<string>();
     const recorder: ProxyHandler<SettingsState> = {
       get: (target, key) => {
         read.add(String(key));
@@ -397,10 +398,15 @@ describe('planSettingsChanged', () => {
     const spy = jest.spyOn(useSettings, 'getState').mockImplementation(() => new Proxy(getState(), recorder));
     try {
       await syncReminders(new Date('2026-11-30T09:00:00'));
+      expect([...read].sort()).toEqual([...PLAN_SETTINGS].sort());
+      // Each re-plan redraws the widget (`updateWidgets`, a fake here), so it is read on its own.
+      read = new Set();
+      renderNextPickup(new Date('2026-11-30T09:00:00'));
+      expect(read.size).toBeGreaterThan(0);
+      expect([...read].filter((key) => !(PLAN_SETTINGS as readonly string[]).includes(key))).toEqual([]);
     } finally {
       spy.mockRestore();
     }
-    expect([...read].sort()).toEqual([...PLAN_SETTINGS].sort());
   });
 });
 
