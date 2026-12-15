@@ -4,7 +4,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import { activeChanges, type PickupChange } from '@/lib/changes';
 import { toIsoDate } from '@/lib/dates';
 import { isKaisiadorysAddress, kaisiadorysMove } from '@/lib/kaisiadorys';
-import { kaunoKey, loadKaunoAddress } from '@/lib/kauno';
+import { type KaunoAddress, kaunoKey, loadKaunoAddress } from '@/lib/kauno';
 import { fetchRegionIndex, type RegionIndex, regionUrls } from '@/lib/regions';
 import {
   fetchRegion,
@@ -79,11 +79,13 @@ export const useSchedule = create<ScheduleState>()(
             addresses.map((address) => (isKaisiadorysAddress(address) ? undefined : loadKaunoAddress(address).catch(() => undefined))),
           );
           const saved = personalsOf(get().data);
+          // Saved spellings of addresses the data merged into another one: saved as the data writes
+          // them below, in the same step as their dates.
+          const merged: [string, KaunoAddress][] = [];
           let personals = addresses.flatMap((address, i): Personal[] => {
             const result = found[i];
             if (!result) return saved.filter((p) => p.key === kaunoKey(address));
-            // The saved spelling of the address was merged into another one: save that instead.
-            if (result.key !== kaunoKey(address)) useSettings.getState().moveKaunoAddress(kaunoKey(address), result.address);
+            if (result.key !== kaunoKey(address)) merged.push([kaunoKey(address), result.address]);
             const { address: _now, ...personal } = result;
             return [personal];
           });
@@ -142,6 +144,11 @@ export const useSchedule = create<ScheduleState>()(
             personals = personals.filter((personal) => !moved.includes(personal.key));
             changed = true;
           }
+          // Moved only now, with nothing left to wait for: the re-plan a move starts reads the
+          // settings and the data on the next tick (`syncReminders`), after the data under the new
+          // spelling is saved below. Moved during a download, the address had no dates until the
+          // refresh ended, and none at all if it then failed.
+          for (const [key, address] of merged) useSettings.getState().moveKaunoAddress(key, address);
           if (!changed) {
             set({ refreshing: false, lastChecked, index, indexEtag, ...(loaded ? { data: keep(data) } : {}) });
             return loaded;

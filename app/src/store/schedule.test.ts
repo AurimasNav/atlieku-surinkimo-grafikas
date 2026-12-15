@@ -342,6 +342,40 @@ describe('refreshing a Kauno r. address', () => {
     ]);
   });
 
+  describe('with a merged spelling', () => {
+    beforeEach(() => {
+      useSettings.setState({ place: { kauno: saved, choices: {} }, otherPlaces: [] });
+      useSchedule.setState({ data, etag: undefined });
+    });
+
+    it('saves the new spelling in the same step as its dates, so a re-plan finds them', async () => {
+      // What a re-plan sees: a change of the settings plans the reminders on the next tick (`syncReminders`).
+      const seen: string[][] = [];
+      const unsubscribe = useSettings.subscribe(() => {
+        Promise.resolve().then(() => seen.push(personalsOf(useSchedule.getState().data).map((p) => p.key)));
+      });
+      try {
+        await useSchedule.getState().refresh();
+      } finally {
+        unsubscribe();
+      }
+      expect(seen).toEqual([['akademijos|Akademijos mstl.|Vynuogyno g.|9']]);
+    });
+
+    it('keeps the saved spelling when the refresh fails after reading the address', async () => {
+      const schedule = files['schedule.json'];
+      delete files['schedule.json'];
+      try {
+        expect(await useSchedule.getState().refresh()).toBe(false);
+      } finally {
+        files['schedule.json'] = schedule;
+      }
+      // The next refresh moves it, with its dates.
+      expect(useSettings.getState().place?.kauno).toEqual(saved);
+      expect(useSchedule.getState().data).toBe(data);
+    });
+  });
+
   it('keeps the schedules of every saved place, and those of a place it could not download', async () => {
     const other = { ...saved, town: 'Akademijos mstl.', house: '11' };
     const keptAreas = [{ id: 'old', kind: 'household' as const, name: '', dates: ['2026-11-30'] }];
