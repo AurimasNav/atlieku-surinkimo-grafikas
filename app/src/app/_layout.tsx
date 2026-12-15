@@ -20,7 +20,7 @@ import i18n, { resolveLanguage } from '@/i18n';
 import { registerBackgroundRefresh } from '@/lib/background';
 import { installCrashRecorder } from '@/lib/crash';
 import { appVersion, formatError, openIssue } from '@/lib/feedback';
-import { configureNotifications, handleReminderAction, syncReminders } from '@/lib/notifications';
+import { configureNotifications, handleReminderAction, planSettingsChanged, syncReminders } from '@/lib/notifications';
 import { refreshSchedule } from '@/lib/refresh';
 import { useSchedule } from '@/store/schedule';
 import { useSettings } from '@/store/settings';
@@ -86,11 +86,10 @@ export default function RootLayout() {
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') refreshAndSync();
     });
-    // Re-plan reminders whenever the inputs to the plan change.
+    // Re-plan reminders whenever the inputs to the plan change: any saved place (removing or
+    // renaming one that isn't shown now too), the reminder times or the language.
     const unsubscribeSettings = useSettings.subscribe((state, prev) => {
-      if (state.place !== prev.place || state.reminder !== prev.reminder || state.language !== prev.language) {
-        syncReminders();
-      }
+      if (planSettingsChanged(state, prev)) syncReminders();
     });
     const unsubscribeSchedule = useSchedule.subscribe((state, prev) => {
       if (state.data !== prev.data) syncReminders();
