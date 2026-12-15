@@ -152,6 +152,30 @@ describe('syncReminders', () => {
     expect(Math.max(...mocked.cancelScheduledNotificationAsync.mock.invocationCallOrder)).toBeLessThan(firstScheduled);
   });
 
+  it('drops a "Later" of a place removed since, and keeps the others', async () => {
+    const cottage = { ...kauno, house: '4' };
+    const [home] = data.personals!;
+    useSchedule.setState({ data: { ...data, personals: [home, { ...home, key: kaunoKey(cottage) }] } });
+    useSettings.setState({ otherPlaces: [{ id: 'cottage', place: { kauno: cottage, choices: {} } }] });
+    const later = (id: string, at: string, place?: string) =>
+      useReminderActions
+        .getState()
+        .snooze(id, new Date(at), { date: '2026-12-01', kinds: ['household'], ...(place ? { place } : {}) });
+    later('home-evening', '2026-11-30T20:10:00', 'home');
+    later('cottage-evening', '2026-11-30T20:20:00', 'cottage');
+    // Saved before places had ids.
+    later('old-evening', '2026-11-30T20:30:00');
+
+    useSettings.getState().removePlace('cottage');
+    await syncReminders(new Date('2026-11-30T19:30:00'));
+
+    const times = [...mockScheduled.values()].map(({ trigger }) => (trigger as { date: Date }).date.getTime());
+    expect(times).toEqual(
+      expect.arrayContaining([new Date('2026-11-30T20:10:00').getTime(), new Date('2026-11-30T20:30:00').getTime()]),
+    );
+    expect(times).not.toContain(new Date('2026-11-30T20:20:00').getTime());
+  });
+
   describe('asked for again while it runs', () => {
     const now = new Date('2026-11-30T09:00:00');
     const at = (local: string) => new Date(local).toISOString();

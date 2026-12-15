@@ -191,7 +191,9 @@ async function replanReminders(now: Date): Promise<number> {
   const places = allPlaces(settings).filter((saved) => saved.place);
   const sources = places.map((saved) => ({ place: saved.id, areas: resolvePlace(data, saved.place, toIsoDate(now)).areas }));
   const names = new Map(places.map((saved) => [saved.id, placeName(saved, data, now) ?? t('custom.title')]));
-  const plan = planReminders(sources, reminder, now, { done, snoozed });
+  // A "Later" pressed on a reminder of a place removed since goes with the place.
+  const kept = snoozed.filter((snooze) => !snooze.pickup.place || names.has(snooze.pickup.place));
+  const plan = planReminders(sources, reminder, now, { done, snoozed: kept });
 
   await cancelPlannedReminders();
   if (!(await hasNotificationPermission())) return 0;
