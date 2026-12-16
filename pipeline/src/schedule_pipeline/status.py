@@ -34,6 +34,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from . import snapshot
 from .live_builds import BUILDS
 from .model import interval_days
 
@@ -616,6 +617,13 @@ def metrics(status: dict) -> str:
             "When this file was written, by the daily job (Unix time).",
             [({}, _timestamp(status["checkedAt"]))],
         ),
+        "siuksliaveze_register_snapshot_timestamp_seconds": (
+            "When the oldest Address Register snapshot the builds read (pipeline/data) was taken "
+            "(Unix time, the start of its day in UTC). A CronJob refreshes them weekly.",
+            [({}, _timestamp(f"{taken}T00:00:00+00:00"))]
+            if (taken := status.get("registerTakenAt"))
+            else [],
+        ),
     }
     lines = []
     for name, (help_text, samples) in series.items():
@@ -671,6 +679,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         known = {source: set(found) for source, found in listed.items()}
     count_new(status, texts, known)
+    # The register's snapshots are the repository's, not the site's: the builds read them.
+    status["registerTakenAt"] = snapshot.register_taken_at()
     report = warnings_report(status, texts, known)
     (args.site / "status.json").write_text(
         json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

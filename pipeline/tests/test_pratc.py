@@ -1410,10 +1410,6 @@ class _Today(date):
         return TODAY
 
 
-def _offline(*args, **kwargs):
-    raise OSError("offline")
-
-
 def test_a_municipality_whose_places_stop_matching_keeps_yesterdays_part(
     parts, monkeypatch, tmp_path
 ):
@@ -1427,8 +1423,6 @@ def test_a_municipality_whose_places_stop_matching_keeps_yesterdays_part(
     monkeypatch.setattr(pratc.http, "get", serve)
     monkeypatch.setattr(pratc, "fetch_page", lambda: PAGE)
     monkeypatch.setattr(pratc, "date", _Today)
-    monkeypatch.setattr(pratc.address_register, "fetch", _offline)
-    monkeypatch.setattr(pratc.address_points, "fetch", _offline)
     monkeypatch.setattr(pratc.build, "load_published", lambda url: lambda: published)
     strict = dataclasses.replace(pratc.PANEVEZIO_R, min_places=10_000)
     monkeypatch.setattr(pratc, "MUNICIPALITIES", (*pratc.MUNICIPALITIES[:3], strict))
@@ -1462,8 +1456,6 @@ def test_a_route_to_transcribe_again_keeps_yesterdays_mixed_waste(
     monkeypatch.setattr(pratc.http, "get", serve)
     monkeypatch.setattr(pratc, "fetch_page", lambda: PAGE)
     monkeypatch.setattr(pratc, "date", _Today)
-    monkeypatch.setattr(pratc.address_register, "fetch", _offline)
-    monkeypatch.setattr(pratc.address_points, "fetch", _offline)
     monkeypatch.setattr(pratc.build, "load_published", lambda url: lambda: published)
     monkeypatch.setattr(pratc, "MUNICIPALITIES", (pratc.PANEVEZIO_R,))
     assert pratc.main(["--out", str(tmp_path)]) == 0

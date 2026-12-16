@@ -8,7 +8,7 @@ from datetime import date
 import pytest
 from test_parsers import FIXTURES, fixture
 
-from schedule_pipeline import build, regions, snapshot, status, ukmerge
+from schedule_pipeline import regions, snapshot, status, ukmerge
 from schedule_pipeline.build import ValidationError, build_dataset, merge_parts
 from schedule_pipeline.model import Area, ParseResult
 from schedule_pipeline.registry import Registry
@@ -635,8 +635,6 @@ def test_published_folder_and_its_metrics(part, tmp_path):
 
 def test_main_writes_the_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(ukmerge.http, "get", serve)
-    monkeypatch.setattr(ukmerge.raseiniai.address_register, "fetch", refused)
-    monkeypatch.setattr(ukmerge.raseiniai.address_points, "fetch", refused)
     assert ukmerge.main(["--out", str(tmp_path)]) == 0
     data = json.loads((tmp_path / "schedule.json").read_text(encoding="utf-8"))
     assert [p["id"] for p in data["providers"]] == ["ukmerge"]
@@ -702,6 +700,5 @@ def test_the_committed_copy_can_be_built(monkeypatch):
 
 def test_a_page_without_the_files_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(ukmerge.http, "get", lambda url, timeout=0: b"<html></html>")
-    monkeypatch.setattr(build, "live_or_snapshot", lambda name, live, snap: (snap()[0], None))
     assert ukmerge.main(["--out", str(tmp_path)]) == 1
     assert not (tmp_path / "schedule.json").exists()

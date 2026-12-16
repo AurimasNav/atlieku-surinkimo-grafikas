@@ -63,6 +63,86 @@ tests:
           - labels: '{alertname="ScheduleDataNotPublished",alertstate="firing"}'
             value: 1
 
+  # ScheduleDataRegisterOld: the oldest register snapshot the builds read, refreshed weekly.
+  - name: the register snapshots get 10 days and 6 hours old, then a refresh is published
+    interval: 15m
+    input_series:
+      # Taken 9 days and 12 hours before the test started, so 10 days and 6 hours old from 18h00;
+      # a refresh published at 20h00 (taken that day).
+      - series: 'siuksliaveze_register_snapshot_timestamp_seconds{job="siuksliaveze-data"}'
+        values: "-820800x79 72000x16"
+      - series: 'siuksliaveze_status_checked_timestamp_seconds{job="siuksliaveze-data"}'
+        values: "0x96"
+      - series: 'up{job="siuksliaveze-data"}'
+        values: "1x96"
+    alert_rule_test:
+      # 10 days old from 12h00 (00:00 UTC in real life): no alert in the night.
+      - eval_time: 12h40m
+        alertname: ScheduleDataRegisterOld
+      # Over the threshold from 18h01m, so pending until 18h31m.
+      - eval_time: 18h20m
+        alertname: ScheduleDataRegisterOld
+      - eval_time: 18h40m
+        alertname: ScheduleDataRegisterOld
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              severity: warning
+            exp_annotations:
+              summary: "The Address Register snapshots are 10d 6h 40m 0s old"
+              description: "The weekly refresh hasn't landed: check the address-register job, or refresh them by hand (CONTRIBUTING.md)."
+      # Still firing until the refresh is published, then resolved.
+      - eval_time: 19h50m
+        alertname: ScheduleDataRegisterOld
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              severity: warning
+            exp_annotations:
+              summary: "The Address Register snapshots are 10d 7h 50m 0s old"
+              description: "The weekly refresh hasn't landed: check the address-register job, or refresh them by hand (CONTRIBUTING.md)."
+      - eval_time: 20h10m
+        alertname: ScheduleDataRegisterOld
+    promql_expr_test:
+      - expr: group by (alertname, alertstate) (last_over_time(ALERTS[25h]))
+        eval_time: 24h
+        exp_samples:
+          - labels: '{alertname="ScheduleDataRegisterOld",alertstate="pending"}'
+            value: 1
+          - labels: '{alertname="ScheduleDataRegisterOld",alertstate="firing"}'
+            value: 1
+
+  - name: a fetch outage keeps ScheduleDataRegisterOld firing until ScheduleDataNotScraped fires
+    interval: 15m
+    input_series:
+      # Over the threshold from 18h00; no fetch from 19h00 to 23h45.
+      - series: 'siuksliaveze_register_snapshot_timestamp_seconds{job="siuksliaveze-data"}'
+        values: "-820800x75 _x19 -820800x4"
+      - series: 'siuksliaveze_status_checked_timestamp_seconds{job="siuksliaveze-data"}'
+        values: "0x75 _x19 0x4"
+      - series: 'up{job="siuksliaveze-data"}'
+        values: "1x75 0x19 1x4"
+    alert_rule_test:
+      # The [2h30m] window still has the 18h45m sample at 21h10m, when ScheduleDataNotScraped
+      # (2 hours of failed fetches) has fired.
+      - eval_time: 21h10m
+        alertname: ScheduleDataRegisterOld
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              severity: warning
+            exp_annotations:
+              summary: "The Address Register snapshots are 10d 9h 10m 0s old"
+              description: "The weekly refresh hasn't landed: check the address-register job, or refresh them by hand (CONTRIBUTING.md)."
+      - eval_time: 21h10m
+        alertname: ScheduleDataNotScraped
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              severity: warning
+            exp_annotations:
+              summary: "metrics.txt can't be fetched from GitHub Pages"
+
   - name: a source's build fails while the job publishes daily
     interval: 15m
     input_series:
@@ -1331,6 +1411,9 @@ tests:
         values: "0x95 86400x96"
       - series: 'siuksliaveze_status_checked_timestamp_seconds{job="siuksliaveze-data"}'
         values: "60x95 86460x96"
+      # Taken two days before the test started.
+      - series: 'siuksliaveze_register_snapshot_timestamp_seconds{job="siuksliaveze-data"}'
+        values: "-172800x191"
       - series: 'siuksliaveze_data_places{job="siuksliaveze-data",source="nemencine"}'
         values: "100x191"
       - series: 'siuksliaveze_data_warnings{job="siuksliaveze-data",source="nemencine"}'
@@ -1407,3 +1490,5 @@ tests:
         alertname: ScheduleDataNotScraped
       - eval_time: 36h10m
         alertname: ScheduleDataNotPublished
+      - eval_time: 36h10m
+        alertname: ScheduleDataRegisterOld

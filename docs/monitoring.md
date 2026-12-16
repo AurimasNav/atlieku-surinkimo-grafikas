@@ -449,6 +449,7 @@ The job therefore publishes the state of the data with every run:
 | `siuksliaveze_data_warnings{source}` | warnings of the last build, e.g. rows not linked to a settlement |
 | `siuksliaveze_data_new_warnings{source}` | warnings of the last build that [`pipeline/known-warnings.json`](../pipeline/known-warnings.json) doesn't list: new typos and renamed places show up here (see [Build warnings](#build-warnings)) |
 | `siuksliaveze_status_checked_timestamp_seconds` | when the daily job last wrote this file |
+| `siuksliaveze_register_snapshot_timestamp_seconds` | when the oldest Address Register snapshot the builds read (`pipeline/data/registry-*.json`, `address-points-*.json`) was taken, the start of its day in UTC; `status.json` has the date as `registerTakenAt`. The register's sites refuse GitHub's runners, so the builds read only these, and a CronJob in the maintainer's cluster in Lithuania refreshes them weekly (CONTRIBUTING.md). `ScheduleDataRegisterOld` reads this |
 
 If a source fails, its `generated` time stays old while `checked` keeps moving:
 `ScheduleDataStale` (below) fires for that source. If the job doesn't publish at all (the
@@ -944,6 +945,20 @@ groups:
         annotations:
           summary: "{{ $labels.source }} is missing from metrics.txt"
           description: "Its build or the publish step broke. It stays until the source is back or a PR removes it from pipeline/expected-sources.json."
+      # The builds read the Address Register's snapshots in pipeline/data (its sites refuse
+      # GitHub's runners), and a CronJob in the maintainer's cluster refreshes them weekly. 10
+      # days old (a missed weekly run and three days), newly registered addresses aren't found
+      # until a refresh lands; it stays until a newer snapshot is published. The metric is the
+      # start of the snapshot's day (UTC): 6 hours more make it fire at 06:30 UTC, not at night. [2h30m], as
+      # for ScheduleDataNotPublished: it keeps firing through a fetch outage until
+      # ScheduleDataNotScraped has fired.
+      - alert: ScheduleDataRegisterOld
+        expr: time() - last_over_time(siuksliaveze_register_snapshot_timestamp_seconds{job="siuksliaveze-data"}[2h30m]) > (10 * 24 + 6) * 3600
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "The Address Register snapshots are {{ $value | humanizeDuration }} old"
+          description: "The weekly refresh hasn't landed: check the address-register job, or refresh them by hand (CONTRIBUTING.md)."
       # absent_over_time: also fires when the scrape job itself is gone.
       - alert: ScheduleDataNotScraped
         expr: |-

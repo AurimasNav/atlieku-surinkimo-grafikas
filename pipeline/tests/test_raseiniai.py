@@ -328,12 +328,7 @@ def test_a_file_that_cant_be_read_keeps_yesterdays_rows(built, monkeypatch):
 
 
 def test_the_folder(built, tmp_path, monkeypatch):
-    def blocked(*args):
-        raise OSError("HTTP Error 403: Forbidden")
-
     monkeypatch.setattr(raseiniai.http, "get", serve)
-    monkeypatch.setattr(raseiniai.address_register, "fetch", blocked)
-    monkeypatch.setattr(raseiniai.address_points, "fetch", blocked)
     out = tmp_path / "raseiniu-r"
     assert raseiniai.main(["--strict", "--out", str(out)]) == 0
     data = json.loads((out / "schedule.json").read_text(encoding="utf-8"))

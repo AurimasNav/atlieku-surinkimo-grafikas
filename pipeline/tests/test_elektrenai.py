@@ -421,12 +421,7 @@ def test_next_years_pages_continue_this_years_routes():
 
 
 def test_the_folder(tmp_path, monkeypatch):
-    def blocked(*args):
-        raise OSError("HTTP Error 403: Forbidden")
-
     monkeypatch.setattr(elektrenai.http, "get", serve)
-    monkeypatch.setattr(elektrenai.raseiniai.address_register, "fetch", blocked)
-    monkeypatch.setattr(elektrenai.raseiniai.address_points, "fetch", blocked)
     out = tmp_path / "elektrenu-sav"
     assert elektrenai.main(["--out", str(out)]) == 0
     data = json.loads((out / "schedule.json").read_text(encoding="utf-8"))

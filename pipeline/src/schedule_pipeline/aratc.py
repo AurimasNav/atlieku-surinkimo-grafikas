@@ -58,7 +58,6 @@ import pdfplumber
 
 from . import addresses as address_points
 from . import build, failure, http, snapshot
-from . import registry as address_register
 from .dates import WEEKDAY_NAMES
 from .locations import (
     _EXCEPT,
@@ -1391,20 +1390,6 @@ SOURCE = build.Source(
 # --- the output ------------------------------------------------------------------
 
 
-def fetch_registry() -> Registry:
-    return Registry(
-        [
-            s
-            for name, _ in snapshot.ALYTUS_MUNICIPALITIES
-            for s in address_register.fetch(name).settlements
-        ]
-    )
-
-
-def fetch_points() -> list[address_points.AddressPoint]:
-    return address_points.fetch_all([code for _, code in snapshot.ALYTUS_MUNICIPALITIES])
-
-
 def check_places(dataset: dict) -> None:
     """Each municipality's settlements must get mixed waste schedules: a broken file doesn't
     show in the totals of six."""
@@ -1428,15 +1413,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    registry, registry_note = build.live_or_snapshot(
-        "Address Register",
-        fetch_registry,
-        lambda: snapshot.load_registry(snapshot.ALYTUS_REGISTRY_FILE),
+    registry, registry_note = build.from_snapshot(
+        "Address Register", partial(snapshot.load_registry, snapshot.ALYTUS_REGISTRY_FILE)
     )
-    points, points_note = build.live_or_snapshot(
-        "Address points",
-        fetch_points,
-        lambda: snapshot.load_points(snapshot.ALYTUS_ADDRESSES_FILE),
+    points, points_note = build.from_snapshot(
+        "Address points", partial(snapshot.load_points, snapshot.ALYTUS_ADDRESSES_FILE)
     )
     registry = town_elderships(registry)
     try:

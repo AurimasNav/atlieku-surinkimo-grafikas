@@ -58,7 +58,6 @@ import pdfplumber
 
 from . import addresses as address_points
 from . import build, failure, http, snapshot
-from . import registry as address_register
 from .dates import WEEKDAY_NAMES, month_end
 from .locations import (
     _UPPER,
@@ -953,15 +952,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    name, code = snapshot.KRETINGOS_MUNICIPALITY
-    registry, registry_note = build.live_or_snapshot(
+    registry, registry_note = build.from_snapshot(
         "Address Register",
-        partial(address_register.fetch, name),
         partial(snapshot.load_registry, snapshot.KRETINGOS_REGISTRY_FILE),
     )
-    points, points_note = build.live_or_snapshot(
+    points, points_note = build.from_snapshot(
         "Address points",
-        partial(address_points.fetch, code),
         partial(snapshot.load_points, snapshot.KRETINGOS_ADDRESSES_FILE),
     )
     try:
