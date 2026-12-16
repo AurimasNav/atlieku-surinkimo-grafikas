@@ -67,7 +67,6 @@ from .locations import (
     _HOUSE,
     _NUMERALS,
     _QUOTES,
-    _SECTION,
     _SETTLEMENT_TYPES,
     _SPELLINGS,
     _UPPER,
@@ -300,11 +299,24 @@ def file_name(url: str) -> str:
 
 # Files for other kinds of customers, linked next to those of private houses.
 OTHER_FILES = ("daugiab", "bendro", "juridin", "kapin", "tekstil", "dezinf", "plovim", "pozemin")
+# A file of waste we don't read, by its link's text or its name: bulky and hazardous waste
+# ("Didžiųjų, buityje susidarančių pavojingų, padangų, elektros ir elektronikos atliekų
+# surinkimas 2027 m.", "2027 m DG ir pavojingų Siauliu r.pdf"), linked in the section of
+# private houses next to their file of the same year. Not when it names every kind ("Visų
+# rūšių atliekų surinkimas") or a kind we read too: then it's the schedule.
+_NOT_READ = re.compile(r"\bdid(?:z|el)|\bgabarit|\bdga?\b|\bpavoj")
+_READ = re.compile(r"\bvisu rusiu\b|\bmisri|\bpakuoc|\bstikl|\bzaliuj|\bmaisto\b")
+
+
+def _not_read(text: str, name: str) -> bool:
+    words = f"{fold(text)} | {fold(name)}"
+    return bool(_NOT_READ.search(words)) and not _READ.search(words)
 
 
 def find_files(html: str, municipality: Municipality) -> list[tuple[SourceFile, int | None]]:
     """The schedules of private houses linked from a municipality's page, with their years (in
-    the link's text, "Visų rūšių atliekų surinkimas 2026 m.", or the file's name)."""
+    the link's text, "Visų rūšių atliekų surinkimas 2026 m.", or the file's name). Files of
+    bulky and hazardous waste alone are left out (_not_read)."""
     collector = _Links(municipality.page)
     collector.feed(html)
     files: list[tuple[SourceFile, int | None]] = []
@@ -314,6 +326,8 @@ def find_files(html: str, municipality: Municipality) -> list[tuple[SourceFile, 
         if not url.lower().endswith(".pdf") or any(word in folded for word in OTHER_FILES):
             continue
         if "individual" not in fold(section) and "individual" not in folded:
+            continue
+        if _not_read(text, name):
             continue
         if all(f.url != url for f, _ in files):
             year = _year_in(text) or _year_in(name)
@@ -397,6 +411,11 @@ def _kind(text: str) -> tuple[bool, Kind | None]:
     for phrase, kind in KINDS:
         if phrase in folded:
             return True, kind
+    # Spaced out to fill the cell: "S t i k l o p a k uo tės" (Kelmės r., 2027).
+    squeezed = folded.replace(" ", "")
+    for phrase, kind in KINDS:
+        if phrase.replace(" ", "") in squeezed:
+            return True, kind
     return False, None
 
 
@@ -420,6 +439,8 @@ def _lines(cell: str | None) -> list[str]:
 
 # A settlement's or a street's type, or a garden community: a line that names places.
 _TYPED = re.compile(r"\b(?:k|vs|mstl|m|g|tak|skg|al|a|pr|skv|aklg|pl|vienk|vns|sen)\.|\bSB\b", re.I)
+# Words that describe a list, and are no place's: "Kuršėnų miesto dalis, išskyrus ...".
+_DESCRIBES = re.compile(r"\b(?:dalis|išskyrus)\b", re.I)
 
 
 def _cell_text(cell: str | None) -> str:
@@ -472,8 +493,15 @@ class _Block:
 
     @property
     def name(self) -> str:
+        lines = list(self.lines)
+        # A first row that names no place but describes the rows after it, as in a cell
+        # (_cell_text): 2027 has "Kuršėnų miesto dalis, išskyrus Daugėlius, Pavenčius" in a row
+        # of its own, over its streets.
+        first = lines[0] if len(lines) > 1 else ""
+        if _DESCRIBES.search(first) and not _TYPED.search(first) and not first.endswith(":"):
+            lines[0] = first.rstrip(" ,;") + ":"
         text = ""
-        for line in self.lines:
+        for line in lines:
             text += line if not text else (" " if re.search(r"[,;:]$", text) else ", ") + line
         return clean_text(text)
 
@@ -530,7 +558,9 @@ def parse_blocks(
                     if above - 1 <= word["top"] and word["bottom"] <= top + 1:
                         lines[round(word["top"])].append(word["text"])
                 heading = heading_of([" ".join(lines[k]) for k in sorted(lines)]) or heading
-                above = bottom
+                # Below every table before it: a stray frame beside a table (Šiaulių r. 2027,
+                # page 5) ends above that table's last rows, which aren't a heading.
+                above = max(above, bottom)
                 for row in table.extract():
                     cells = [c or "" for c in row]
                     kinds = {i: _kind(c) for i, c in enumerate(cells) if i and c.strip()}
@@ -671,7 +701,16 @@ _FIXES = (
     (re.compile(r"\bSB\s*,\s*"), "SB "),  # SB, „Ventos pakrantė“
     (re.compile(r"\s+gyventojų ir įmonių\b", re.I), ""),  # Ginkūnų k. gyventojų ir įmonių
     (re.compile(r"\bNr\.\s*"), ""),  # Ventos g. Nr. 2, 2A; Kareiviškio k. (Nr. 3, Nr. 4)
+    # No space after a type: "Jukiškio k.Karizniškio vs." (2027).
+    (re.compile(rf"\b(k|vs|mstl|m|g)\.(?=[{_UPPER}])"), r"\1. "),
     (re.compile(r"\bmiestelis\b", re.I), "mstl."),
+    # An eldership's name shortened: "Radviliškio m. sen.:" (miesto), "Liolių ap. sen.:"
+    # (apylinkių), read as written in full (_SECTION).
+    (re.compile(r"\bm\.\s*(?=sen\b)", re.I), "miesto "),
+    (re.compile(r"\bap\.\s*(?=sen\b)", re.I), "apylinkių "),
+    # "Petrašiūnų k. individualūs namai, įmonės": the village's houses, as "Petrašiūnų k.,
+    # individualūs namai, įmonės" (2026).
+    (re.compile(r"\b(k|vs|mstl|m)\.\s+(?=individual\w*\s+nam)", re.I), r"\1., "),
     (re.compile(r"\b(?:vienk|vns)\.", re.I), "vs."),
     (re.compile(r"\bg\.\s*st\.", re.I), "geležinkelio stotis"),  # Tytuvėnų g. st.
     (re.compile(r"\s\.k\b"), " k."),  # Keidų .k
@@ -688,6 +727,13 @@ _FIXES = (
     # "Janaučių k. ir Paprūdžių k.", "Noreikių k. ir SB", "Gražuolių g. ir Draugystės g.": two
     # places. Not "Dariaus ir Girėno g." nor "Akmenės I ir III k.".
     (re.compile(rf"\b(k|vs|mstl|m|g)\.\s+ir\s+(?=(?!I{{1,3}}\b)[{_UPPER}])"), r"\1., "),
+)
+# An eldership's section of a list (locations._SECTION), "Kelmės apylinkių sen.:" too: "Kužių
+# sen.", "Radviliškio miesto sen.:", "Liolių apylinkių sen.:".
+_SECTION = re.compile(
+    rf"\b({_WORD}(?:\s+{_WORD})?(?:\s+(?i:miesto|apylinkių))?)"
+    rf"\s+(?i:sen\b\.?|seniūnija\b)\s*:?",
+    re.U,
 )
 # Parts of lists that aren't homes or name no place: businesses, "individualūs namai",
 # "Kolektyviniai sodai" (no name).
@@ -754,6 +800,10 @@ class Blocks(SectionRoutes):
             text = text.replace(written, registered)
         for pattern, replacement in _FIXES + _SPELLINGS:
             text = pattern.sub(replacement, text)
+        # The aliases again, on the punctuation as the fixes write it: "Čiunių, k." (2027) is
+        # "Čiunių k.".
+        for written, registered in self.provider.aliases:
+            text = text.replace(written, registered)
         # "Guobų ir Liepų g.": two streets, unless a street is called so.
         text = re.sub(
             rf"\b({_WORD}) ir ({_WORD}) (g|skg|tak|al)\.",

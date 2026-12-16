@@ -2,7 +2,7 @@
 Radviliškio r.'s quarterly mixed waste and yearly packaging files."""
 
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import replace
 from datetime import date, timedelta
 from functools import cache
@@ -18,6 +18,7 @@ from schedule_pipeline.build import (
     merge_parts,
     published_part,
 )
+from schedule_pipeline.locations import Index
 from schedule_pipeline.model import Area, ParseResult, SourceFile
 from schedule_pipeline.registry import Registry
 
@@ -166,6 +167,33 @@ def test_reads_this_year_and_later():
     assert warnings == ["Kelmės r.: no schedule for 2027 on the page"]
 
 
+def test_bulky_and_hazardous_waste_files_are_left_out():
+    # 2027: Šiaulių r. links its bulky and hazardous waste file with the private houses' files,
+    # after their schedule of the same year; read as a correction, it took the schedule's place.
+    uploads = "https://www.sratc.lt/uploads/2027%20m%20"
+    html = (
+        '<a class="accord-toggler">Atliekų surinkimo grafikai individualioms valdoms</a>'
+        f'<a href="{uploads}individualios%20valdos%20Siauliu%20r.pdf">'
+        "Visų rūšių atliekų surinkimas 2027 m.</a>"
+        f'<a href="{uploads}DG%20ir%20pavojing%C5%B3%20Siauliu%20r.pdf">Didžiųjų, buityje '
+        "susidarančių pavojingų, padangų, elektros ir elektronikos atliekų surinkimas 2027 m.</a>"
+    )
+    found = sratc.find_files(html, sratc.SIAULIU_R)
+    assert [(f.file_name, year) for f, year in found] == [
+        ("2027 m individualios valdos Siauliu r.pdf", 2027)
+    ]
+    chosen, warnings = sratc.select_files(found, sratc.SIAULIU_R, date(2026, 12, 16))
+    assert [f.file_name for f in chosen] == ["2027 m individualios valdos Siauliu r.pdf"]
+    assert warnings == ["Šiaulių r.: no schedule for 2026 on the page"]
+    # By the file's name alone too (a link without text), or the link's text alone.
+    assert sratc._not_read("", "2027 m DG ir pavojingų Siauliu r.pdf")
+    assert sratc._not_read("Didelių gabaritų atliekų surinkimas 2027 m.", "2027 m.pdf")
+    # Not a file that names every kind, or a kind we read, as well: that's the schedule.
+    assert not sratc._not_read("Visų rūšių atliekų surinkimas 2027 m.", "2027 m su DG.pdf")
+    assert not sratc._not_read("Mišrių komunalinių ir didelių gabaritų atliekų", "2027 m.pdf")
+    assert not sratc._not_read("", "2027 m individualios valdos Siauliu r.pdf")
+
+
 # --- the files ---------------------------------------------------------------------
 
 
@@ -217,6 +245,26 @@ def test_first_column_on_several_rows():
     )
     # A first line that describes the list: a colon.
     kursenai = [a.name for a in parsed("Šiaulių r.").areas][0]
+    assert kursenai.startswith("Kuršėnų miesto dalis, išskyrus Daugėlius, Pavenčius: Aido g.")
+
+
+def test_the_2027_file_of_siauliu_r():
+    source = SourceFile("household", "https://x/2027.pdf", "siauliu-r-2027.pdf", "Šiaulių r.")
+    result = sratc.parse_file(source, fixture("sratc/siauliu-r-2027.pdf"))
+    assert result.warnings == []
+    assert Counter(a.kind for a in result.areas) == {
+        "household": 115,
+        "packaging": 115,
+        "glass": 115,
+        "green": 26,
+    }
+    assert all(d.year == 2027 for a in result.areas for d in a.dates)
+    # Page 5: an empty frame beside a place's table ends above that table's last rows
+    # ("Lapkritis 8; 22. ...", "Gruodis 6; 20. ..."), which aren't the next table's heading.
+    (svendrelis,) = [a for a in result.areas if a.kind == "household" and "Švendrelis" in a.name]
+    assert svendrelis.district == "Kužių seniūnija"
+    # The first row only describes the list, the streets are in the rows below it.
+    kursenai = [a.name for a in result.areas][0]
     assert kursenai.startswith("Kuršėnų miesto dalis, išskyrus Daugėlius, Pavenčius: Aido g.")
 
 
@@ -469,6 +517,41 @@ def test_names_that_match_nothing_are_reported(part):
         "Žagarė: Rengių g.",
         "Žeimelio sen.: Dausiškių k.",
     ]
+
+
+def read_place(reader, district, name):
+    """The settlements a list names, as (name, eldership), and the parts not read."""
+    area = Area("household", name, district, provider=reader.provider.id, dates=set())
+    clauses, _ = reader.clauses(area)
+    return sorted({(s.name, s.district) for s, _ in clauses}), reader.unknown
+
+
+def test_how_the_2027_lists_are_written():
+    reader = sratc.Blocks(Index(REGISTRY), sratc.PROVIDER, defaultdict(dict))
+    # An eldership's name shortened: "Liolių ap. sen.:" (apylinkių) starts its section.
+    text = "Žalpių mstl. Liolių ap. sen.: Flerijoniškės k., Gailių k."
+    assert read_place(reader, "Pakražančio seniūnija", text) == (
+        [("Flerijoniškė", "Liolių"), ("Gailiai", "Liolių"), ("Žalpiai", "Pakražančio")],
+        [],
+    )
+    # "individualūs namai" after the village: its houses, as 2026's "Petrašiūnų k.,
+    # individualūs namai, įmonės".
+    text = "Petrašiūnų k. individualūs namai, įmonės."
+    assert read_place(reader, "Klovainių sen.", text) == ([("Petrašiūnai", "Klovainių")], [])
+    # A comma before the type, then the centre's spelling (an alias): Čiuiniai.
+    assert read_place(reader, "Papilės seniūnija", "Kairiškių k., Čiunių, k.") == (
+        [("Kairiškiai", "Papilės"), ("Čiuiniai", "Papilės")],
+        [],
+    )
+    # No space after a type.
+    assert read_place(reader, "Papilės seniūnija", "Kairiškių k.Čiuinių k.") == (
+        [("Kairiškiai", "Papilės"), ("Čiuiniai", "Papilės")],
+        [],
+    )
+    # A waste type's title spaced out to fill its cell (Kelmės r.'s glass).
+    assert sratc._kind("S t i k l o p a k uo tės\ns u r i n k i m o") == (True, "glass")
+    assert sratc._kind("Pakuočių atliekų ir\na n t r i n i ų ž a l i a v ų") == (True, "packaging")
+    assert sratc._kind("Mėnuo") == (False, None)
 
 
 # --- this year and the next ------------------------------------------------------
@@ -828,6 +911,37 @@ def test_radviliskio_next_quarter_continues_places_of_the_same_villages():
         "Radviliškio r. household: the 2026-10-01 place 'Aukštelkų sen.: Kaulinių k.' has no "
         "dates for 2027-01-01",
     ]
+
+
+def test_radviliskio_2027_lists():
+    reader = sratc.Sections(Index(RADVILISKIO_REGISTRY), sratc.RADVILISKIO, defaultdict(dict))
+    # The towns' elderships written short in 2027's mixed waste file: "Radviliškio m. sen.:",
+    # "Šeduvos m. sen.:" (miesto).
+    town = "Radviliškio m. sen.: Radviliškio m. - A. Povyliaus g., Agrastų g."
+    assert read_place(reader, "Radviliškio r.", town) == (
+        [("Radviliškis", "Radviliškio miesto")],
+        [],
+    )
+    assert read_place(reader, "Radviliškio r.", "Šeduvos m. sen.: Šeduvos m.") == (
+        [("Šeduva", "Šeduvos miesto")],
+        [],
+    )
+    # So the town's places of 2027 continue those of October-December 2026.
+    q4 = quarter(date(2026, 10, 7), town.replace("m. sen.", "miesto sen."))
+    q1 = quarter(date(2027, 1, 6), town)
+    assert (
+        sratc.combine_radviliskio(
+            [(MIXED, q4), (NEXT_QUARTER, q1)], RADVILISKIO_REGISTRY, date(2026, 12, 16)
+        )
+        == []
+    )
+    assert q1.areas == [] and date(2027, 1, 6) in q4.areas[0].dates
+    # No space after a type: "Jukiškio k.Karizniškio vs." (packaging, 2027).
+    text = "Pakalniškių sen.: Jukiškio k.Karizniškio vs."
+    assert read_place(reader, "Radviliškio r.", text) == (
+        [("Jukiškis", "Pakalniškių"), ("Karizniškis", "Pakalniškių")],
+        [],
+    )
 
 
 def test_radviliskio_the_quarter_in_force():
