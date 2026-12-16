@@ -2,7 +2,7 @@
 
 import pytest
 
-from schedule_pipeline import addresses, registry
+from schedule_pipeline import addresses, http, registry
 
 
 @pytest.fixture(autouse=True)
@@ -18,3 +18,11 @@ def no_live_register(monkeypatch):
     monkeypatch.setattr(addresses, "fetch", asked)
     monkeypatch.setattr(addresses, "fetch_all", asked)
     monkeypatch.setattr(addresses, "_download", asked)
+
+
+@pytest.fixture(autouse=True)
+def _ask_every_host_again():
+    # http remembers, for the rest of a run, hosts that couldn't be reached: not across tests.
+    http.forget()
+    yield
+    http.forget()
