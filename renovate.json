@@ -15,6 +15,44 @@
       "matchPackageNames": ["expo", "expo-*", "@expo/*", "jest-expo", "eslint-config-expo"],
       "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Minor, patch, digest and pin updates merge by themselves: one group a week (Monday morning), merged by Renovate once every check on it is green, the Android build and the smoke test included. Renovate merges it itself (platformAutomerge off): GitHub's auto-merge would merge once the required check and build pass, before android and smoke finish. One group a week means at most one Play internal release a week from these updates (a merge that touches app/ makes one) and one 25-minute Android build instead of one per update. A group with a red check stays open for a person. Majors, and everything that must match the Expo SDK (npx expo install --check: expo's bundledNativeModules.json) or React Native, are left out (the negated names) and stay manual.",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "matchPackageNames": [
+        "!expo",
+        "!expo-*",
+        "!@expo/*",
+        "!jest-expo",
+        "!eslint-config-expo",
+        "!sentry-expo",
+        "!react",
+        "!react-dom",
+        "!react-server-dom-webpack",
+        "!*react-native*",
+        "!@*/*react-native*",
+        "!@react-native/*",
+        "!@react-native-*/*",
+        "!@shopify/flash-list",
+        "!unimodules-*",
+        "!@types/react",
+        "!typescript",
+        "!jest",
+        "!@types/jest",
+        "!eslint"
+      ],
+      "groupName": "non-major dependencies",
+      "groupSlug": "non-major",
+      "schedule": ["before 6am on monday"],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": false
+    },
+    {
+      "description": "npm releases wait 3 days before Renovate offers them: a broken or hijacked release is usually pulled within that time, before it could merge by itself.",
+      "matchDatasources": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "minimumReleaseAge": "3 days"
     }
   ]
 }
