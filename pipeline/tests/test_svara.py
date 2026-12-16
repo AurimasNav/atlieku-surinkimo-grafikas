@@ -1408,7 +1408,8 @@ def test_strict_fails_without_ekonovus(monkeypatch, tmp_path, capsys):
     out = tmp_path / "kauno-r"
     assert run_main(monkeypatch, tmp_path, out, "--strict", ekonovus_fails=True) == 1
     assert not out.exists()
-    assert "Validation failed: Ekonovus: no Power BI report" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "Validation failed: Ekonovus: ValidationError: no Power BI report on the page\n" in err
     assert run_main(monkeypatch, tmp_path, out, "--strict") == 0
     assert [p["id"] for p in schedule(out)["providers"]] == ["kauno-svara", "ekonovus"]
 

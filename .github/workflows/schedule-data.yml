@@ -65,53 +65,35 @@ jobs:
           enable-cache: true
           save-cache: false
       - run: uv sync --locked
+      # A build that fails reports why (schedule_pipeline.failure): the traceback in a collapsed
+      # group of its log, and its last line as the step's output `error`, which the step after
+      # it puts in the run's annotation and the job summary.
       - name: Build schedule.json from the live websites
+        id: vilnius
         # Vilniaus r.: Nemenčinės and Nemėžio komunalininkas. If one company's build fails, its
-        # part of yesterday's schedule.json is kept and the step logs a warning annotation.
+        # part of yesterday's schedule.json is kept and the step logs a warning annotation. If
+        # the whole build fails, so does the job, and nothing is deployed.
         run: uv run python -m schedule_pipeline --out ../site/schedule.json
+      - name: Show why the Vilniaus r. build failed
+        if: failure() && steps.vilnius.outcome == 'failure'
+        env:
+          ERROR: ${{ steps.vilnius.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Vilniaus r."
       # Its own file and app download (site/kauno-r; Kaišiadorių r. has its own folder since its
       # operator changed in November 2026): its failure must not hold back the Vilniaus r. data,
-      # so on failure the files published yesterday are kept instead. Glass and packaging come
-      # from Ekonovus' Power BI report; if it can't be read, the build keeps them from the
-      # published files itself and still publishes Kauno švara's new data.
+      # so on failure the files published yesterday are kept instead (an address file per
+      # eldership, and points.json). Glass and packaging come from Ekonovus' Power BI report; if
+      # it can't be read, the build keeps them from the published files itself and still
+      # publishes Kauno švara's new data.
       - name: Build the Kauno r. schedule (Kauno švara, Ekonovus)
         id: kauno
         continue-on-error: true
         run: uv run python -m schedule_pipeline.svara --out ../site/kauno-r
       - name: Keep the published Kauno r. data if today's build failed
         if: steps.kauno.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/kauno-r
-          out=../site/kauno-r
-          rm -rf "$out" && mkdir -p "$out/addresses"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ]; then
-            for id in $(python3 -c "import json, sys; print(' '.join(e['id'] for e in json.load(open(sys.argv[1], encoding='utf-8'))['elderships']))" "$out/schedule.json"); do
-              address=$(get "addresses/$id.json")
-              if [ "$address" != 200 ]; then
-                echo "::error::The Kauno r. build failed and the published addresses of $id couldn't be downloaded (HTTP $address)."
-                exit 1
-              fi
-            done
-            # The app's GPS search: kept like the rest, so it can't drop off the site either.
-            points=$(get points.json)
-            if [ "$points" = 404 ]; then
-              rm -f "$out/points.json"
-            elif [ "$points" != 200 ]; then
-              echo "::error::The Kauno r. build failed and the published points.json couldn't be downloaded (HTTP $points)."
-              exit 1
-            fi
-            echo "::warning::The Kauno r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Kauno r. build failed and there is no published data to keep."
-          else
-            # Publishing now would take the Kauno r. files off the site: fail, and the site
-            # keeps everything it has.
-            echo "::error::The Kauno r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.kauno.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Kauno r." --keep ../site/kauno-r
       # Mažeikių r., Telšių r., Plungės r. and Rietavo sav., from the files of the regional
       # waste centre (site/mazeikiu-r, a part each): a municipality whose build fails keeps its
       # part of yesterday's file; if none can be built, yesterday's files are kept.
@@ -121,23 +103,9 @@ jobs:
         run: uv run python -m schedule_pipeline.tratc --out ../site/mazeikiu-r
       - name: Keep the published TRATC data if today's build failed
         if: steps.mazeikiai.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/mazeikiu-r
-          out=../site/mazeikiu-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The TRATC build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The TRATC build failed and there is no published data to keep."
-          else
-            # Publishing now would take the TRATC files off the site: fail, and the site
-            # keeps everything it has.
-            echo "::error::The TRATC build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.mazeikiai.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "TRATC" --keep ../site/mazeikiu-r
       # Klaipėdos r., from the spreadsheet of Gargždų švara (site/klaipedos-r): the same rule.
       - name: Build the Klaipėdos r. schedule (Gargždų švara)
         id: klaipedos
@@ -145,21 +113,9 @@ jobs:
         run: uv run python -m schedule_pipeline.gargzdu --out ../site/klaipedos-r
       - name: Keep the published Klaipėdos r. data if today's build failed
         if: steps.klaipedos.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/klaipedos-r
-          out=../site/klaipedos-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Klaipėdos r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Klaipėdos r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Klaipėdos r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.klaipedos.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Klaipėdos r." --keep ../site/klaipedos-r
       # Jurbarko r., Tauragės r., Šilalės r. and Pagėgių sav., from the PDFs of Tauragės RATC
       # (site/jurbarko-r, a part each): a municipality whose build fails keeps its part of
       # yesterday's file; if none can be built, yesterday's files are kept.
@@ -169,21 +125,9 @@ jobs:
         run: uv run python -m schedule_pipeline.taurage --out ../site/jurbarko-r
       - name: Keep the published Tauragės RATC data if today's build failed
         if: steps.jurbarkas.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/jurbarko-r
-          out=../site/jurbarko-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Tauragės RATC build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Tauragės RATC build failed and there is no published data to keep."
-          else
-            echo "::error::The Tauragės RATC build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.jurbarkas.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Tauragės RATC" --keep ../site/jurbarko-r
       # Šiaulių r., Akmenės r., Joniškio r., Kelmės r. and Pakruojo r., and Radviliškio r., from
       # the PDFs of Šiaulių RATC (site/sratc, a part for the five and one for Radviliškio r.): a
       # part whose build fails keeps its part of yesterday's file; if neither can be built,
@@ -194,21 +138,9 @@ jobs:
         run: uv run python -m schedule_pipeline.sratc --out ../site/sratc
       - name: Keep the published Šiaulių RATC data if today's build failed
         if: steps.siauliai.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/sratc
-          out=../site/sratc
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Šiaulių RATC build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Šiaulių RATC build failed and there is no published data to keep."
-          else
-            echo "::error::The Šiaulių RATC build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.siauliai.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Šiaulių RATC" --keep ../site/sratc
       # Alytaus r., Prienų r., Lazdijų r., Varėnos r., Druskininkai and Birštonas, from the PDFs
       # of Alytaus RATC (site/alytaus-ratc): the same rule.
       - name: Build the Alytaus RATC schedule (six municipalities)
@@ -217,21 +149,9 @@ jobs:
         run: uv run python -m schedule_pipeline.aratc --out ../site/alytaus-ratc
       - name: Keep the published Alytaus RATC data if today's build failed
         if: steps.alytus.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/alytaus-ratc
-          out=../site/alytaus-ratc
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Alytaus RATC build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Alytaus RATC build failed and there is no published data to keep."
-          else
-            echo "::error::The Alytaus RATC build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.alytus.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Alytaus RATC" --keep ../site/alytaus-ratc
       # Pasvalio r., Rokiškio r., Biržų r. and Panevėžio r., from the spreadsheets of Panevėžio
       # RATC and Panevėžio r.'s mixed waste Word document (site/panevezio-ratc, a part each): a
       # municipality whose build fails keeps its part of yesterday's file, and a document that
@@ -242,21 +162,9 @@ jobs:
         run: uv run python -m schedule_pipeline.pratc --out ../site/panevezio-ratc
       - name: Keep the published Panevėžio RATC data if today's build failed
         if: steps.panevezys.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/panevezio-ratc
-          out=../site/panevezio-ratc
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Panevėžio RATC build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Panevėžio RATC build failed and there is no published data to keep."
-          else
-            echo "::error::The Panevėžio RATC build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.panevezys.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Panevėžio RATC" --keep ../site/panevezio-ratc
       # Marijampolės sav., Vilkaviškio r., Kalvarijos sav., Kazlų Rūdos sav. and Šakių r., from the
       # PDFs on the pages of the regional waste centre (site/maatc, a part each): a municipality
       # whose build fails keeps its part of yesterday's file; if none can be built, yesterday's
@@ -267,21 +175,9 @@ jobs:
         run: uv run python -m schedule_pipeline.maatc --out ../site/maatc
       - name: Keep the published Marijampolės AATC data if today's build failed
         if: steps.marijampole.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/maatc
-          out=../site/maatc
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Marijampolės AATC build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Marijampolės AATC build failed and there is no published data to keep."
-          else
-            echo "::error::The Marijampolės AATC build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.marijampole.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Marijampolės AATC" --keep ../site/maatc
       # Raseinių r., from the PDFs of UAB „Raseinių komunalinės paslaugos“ (site/raseiniu-r): a
       # file that can't be read keeps its rows of yesterday's data; if the build fails,
       # yesterday's files are kept.
@@ -291,21 +187,9 @@ jobs:
         run: uv run python -m schedule_pipeline.raseiniai --out ../site/raseiniu-r
       - name: Keep the published Raseinių r. data if today's build failed
         if: steps.raseiniai.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/raseiniu-r
-          out=../site/raseiniu-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Raseinių r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Raseinių r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Raseinių r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.raseiniai.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Raseinių r." --keep ../site/raseiniu-r
       # Jonavos r., from the PDFs of UAB „Jonavos paslaugos“ (site/jonavos-r): the same rules.
       - name: Build the Jonavos r. schedule (Jonavos paslaugos)
         id: jonava
@@ -313,21 +197,9 @@ jobs:
         run: uv run python -m schedule_pipeline.jonava --out ../site/jonavos-r
       - name: Keep the published Jonavos r. data if today's build failed
         if: steps.jonava.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/jonavos-r
-          out=../site/jonavos-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Jonavos r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Jonavos r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Jonavos r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.jonava.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Jonavos r." --keep ../site/jonavos-r
       # Kretingos r., from the PDFs of Kretingos komunalininkas (site/kretingos-r): if today's
       # build fails, yesterday's files are kept.
       - name: Build the Kretingos r. schedule (Kretingos komunalininkas)
@@ -336,21 +208,9 @@ jobs:
         run: uv run python -m schedule_pipeline.kretinga --out ../site/kretingos-r
       - name: Keep the published Kretingos r. data if today's build failed
         if: steps.kretinga.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/kretingos-r
-          out=../site/kretingos-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Kretingos r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Kretingos r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Kretingos r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.kretinga.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Kretingos r." --keep ../site/kretingos-r
       # The schedules of UAB „Ecoservice“ in two folders: Šilutės r., from the PDF on the
       # municipality's page or, as silute.lt refuses the runners, its copy in pipeline/data
       # (site/silutes-r), and Trakų r. and Šalčininkų r., from the PDFs on ecoservice.lt
@@ -362,42 +222,18 @@ jobs:
         run: uv run python -m schedule_pipeline.ecoservice --region silutes-r --out ../site/silutes-r
       - name: Keep the published Šilutės r. data if today's build failed
         if: steps.silute.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/silutes-r
-          out=../site/silutes-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Šilutės r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Šilutės r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Šilutės r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.silute.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Šilutės r." --keep ../site/silutes-r
       - name: Build the Trakų r. and Šalčininkų r. schedules (Ecoservice)
         id: ecoservice
         continue-on-error: true
         run: uv run python -m schedule_pipeline.ecoservice --region ecoservice --out ../site/ecoservice
       - name: Keep the published Trakų r. and Šalčininkų r. data if today's build failed
         if: steps.ecoservice.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/ecoservice
-          out=../site/ecoservice
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Trakų r. and Šalčininkų r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Trakų r. and Šalčininkų r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Trakų r. and Šalčininkų r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.ecoservice.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Trakų r. and Šalčininkų r." --keep ../site/ecoservice
       # Kėdainių r., from the elderships' files on the municipality's page or, as kedainiai.lt
       # refuses the runners, their copy in pipeline/data (site/kedainiu-r): a file that can't
       # be read keeps its eldership's rows of yesterday's data; if the build fails, yesterday's
@@ -408,21 +244,9 @@ jobs:
         run: uv run python -m schedule_pipeline.kedainiai --out ../site/kedainiu-r
       - name: Keep the published Kėdainių r. data if today's build failed
         if: steps.kedainiai.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/kedainiu-r
-          out=../site/kedainiu-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Kėdainių r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Kėdainių r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Kėdainių r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.kedainiai.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Kėdainių r." --keep ../site/kedainiu-r
       # Molėtų r., from the PDFs of Molėtų švara (site/moletu-r): a file that can't be read keeps
       # its rows of yesterday's data; if the whole build fails, yesterday's files are kept.
       - name: Build the Molėtų r. schedule (Molėtų švara)
@@ -431,21 +255,9 @@ jobs:
         run: uv run python -m schedule_pipeline.moletai --out ../site/moletu-r
       - name: Keep the published Molėtų r. data if today's build failed
         if: steps.moletai.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/moletu-r
-          out=../site/moletu-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Molėtų r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Molėtų r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Molėtų r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.moletai.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Molėtų r." --keep ../site/moletu-r
       # Skuodo r., from the spreadsheets on the municipality's page (site/skuodo-r): if today's
       # build fails, yesterday's files are kept.
       - name: Build the Skuodo r. schedule (Skuodo rajono savivaldybė)
@@ -454,21 +266,9 @@ jobs:
         run: uv run python -m schedule_pipeline.skuodas --out ../site/skuodo-r
       - name: Keep the published Skuodo r. data if today's build failed
         if: steps.skuodas.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/skuodo-r
-          out=../site/skuodo-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Skuodo r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Skuodo r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Skuodo r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.skuodas.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Skuodo r." --keep ../site/skuodo-r
       # Ukmergės r., from the PDFs of Ukmergės autobusų parkas on the municipality's page or, as
       # ukmerge.lt refuses the runners, their copy in pipeline/data (site/ukmerges-r): if
       # today's build fails, yesterday's files are kept.
@@ -478,21 +278,9 @@ jobs:
         run: uv run python -m schedule_pipeline.ukmerge --out ../site/ukmerges-r
       - name: Keep the published Ukmergės r. data if today's build failed
         if: steps.ukmerge.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/ukmerges-r
-          out=../site/ukmerges-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Ukmergės r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Ukmergės r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Ukmergės r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.ukmerge.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Ukmergės r." --keep ../site/ukmerges-r
       # Anykščių r., from the PDFs of Anykščių komunalinis ūkis (site/anyksciu-r): a file that
       # can't be read keeps its rows of yesterday's data; if the build fails, yesterday's files
       # are kept.
@@ -502,21 +290,9 @@ jobs:
         run: uv run python -m schedule_pipeline.anyksciai --out ../site/anyksciu-r
       - name: Keep the published Anykščių r. data if today's build failed
         if: steps.anyksciai.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/anyksciu-r
-          out=../site/anyksciu-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Anykščių r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Anykščių r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Anykščių r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.anyksciai.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Anykščių r." --keep ../site/anyksciu-r
       # Utenos r., from the PDFs of Utenos komunalininkas (site/utenos-r): a file that can't be
       # read keeps its rows of yesterday's data; if the whole build fails, yesterday's files are
       # kept.
@@ -526,21 +302,9 @@ jobs:
         run: uv run python -m schedule_pipeline.utena --out ../site/utenos-r
       - name: Keep the published Utenos r. data if today's build failed
         if: steps.utena.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/utenos-r
-          out=../site/utenos-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Utenos r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Utenos r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Utenos r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.utena.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Utenos r." --keep ../site/utenos-r
       # Ignalinos r., from the PDFs of SĮ „Kompata“ on kompata.lt (site/ignalinos-r): if
       # today's build fails, yesterday's files are kept.
       - name: Build the Ignalinos r. schedule (Kompata)
@@ -549,21 +313,9 @@ jobs:
         run: uv run python -m schedule_pipeline.ignalina --out ../site/ignalinos-r
       - name: Keep the published Ignalinos r. data if today's build failed
         if: steps.ignalina.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/ignalinos-r
-          out=../site/ignalinos-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Ignalinos r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Ignalinos r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Ignalinos r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.ignalina.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Ignalinos r." --keep ../site/ignalinos-r
       # Elektrėnų sav., from the schedule pages of Elektrėnų komunalinis ūkis on eku.lt
       # (site/elektrenu-sav): if today's build fails, yesterday's files are kept.
       - name: Build the Elektrėnų sav. schedule (Elektrėnų komunalinis ūkis)
@@ -572,21 +324,9 @@ jobs:
         run: uv run python -m schedule_pipeline.elektrenai --out ../site/elektrenu-sav
       - name: Keep the published Elektrėnų sav. data if today's build failed
         if: steps.elektrenai.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/elektrenu-sav
-          out=../site/elektrenu-sav
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Elektrėnų sav. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Elektrėnų sav. build failed and there is no published data to keep."
-          else
-            echo "::error::The Elektrėnų sav. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.elektrenai.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Elektrėnų sav." --keep ../site/elektrenu-sav
       # Širvintų r., from the PDFs on the municipality's pages or, as sirvintos.lt refuses the
       # runners, their copy in pipeline/data (site/sirvintu-r): if today's build fails,
       # yesterday's files are kept.
@@ -596,21 +336,9 @@ jobs:
         run: uv run python -m schedule_pipeline.sirvintos --out ../site/sirvintu-r
       - name: Keep the published Širvintų r. data if today's build failed
         if: steps.sirvintos.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/sirvintu-r
-          out=../site/sirvintu-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Širvintų r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Širvintų r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Širvintų r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.sirvintos.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Širvintų r." --keep ../site/sirvintu-r
       # Kupiškio r., from the page of Kupiškio komunalininkas (its mixed waste rules) and the PDFs
       # it links (site/kupiskio-r): if today's build fails, yesterday's files are kept.
       - name: Build the Kupiškio r. schedule (Kupiškio komunalininkas)
@@ -619,21 +347,9 @@ jobs:
         run: uv run python -m schedule_pipeline.kupiskis --out ../site/kupiskio-r
       - name: Keep the published Kupiškio r. data if today's build failed
         if: steps.kupiskis.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/kupiskio-r
-          out=../site/kupiskio-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Kupiškio r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Kupiškio r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Kupiškio r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.kupiskis.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Kupiškio r." --keep ../site/kupiskio-r
       # Švenčionių r., from the PDFs on the municipality's page or, as svencionys.lt refuses the
       # runners, their copy in pipeline/data (site/svencioniu-r): a file that can't be read keeps
       # its rows of yesterday's data; if the whole build fails, yesterday's files are kept.
@@ -643,21 +359,9 @@ jobs:
         run: uv run python -m schedule_pipeline.svencionys --out ../site/svencioniu-r
       - name: Keep the published Švenčionių r. data if today's build failed
         if: steps.svencionys.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/svencioniu-r
-          out=../site/svencioniu-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Švenčionių r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Švenčionių r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Švenčionių r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.svencionys.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Švenčionių r." --keep ../site/svencioniu-r
       # Zarasų r., from the municipality's page or, as zarasai.lt refuses the runners, its copy
       # in pipeline/data: mixed and food waste from the transcriptions of its scans while the
       # scans' hashes are the same, packaging and glass from a PDF (site/zarasu-r). If today's
@@ -671,21 +375,9 @@ jobs:
         run: uv run python -m schedule_pipeline.zarasai --out ../site/zarasu-r
       - name: Keep the published Zarasų r. data if today's build failed
         if: steps.zarasai.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/zarasu-r
-          out=../site/zarasu-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Zarasų r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Zarasų r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Zarasų r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.zarasai.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Zarasų r." --keep ../site/zarasu-r
       # Kaišiadorių r., from the schedules page of SĮ „Kaišiadorių paslaugos“ (the JSON its
       # plugin asks for, this year's and the next, and the food waste PDF it links;
       # site/kaisiadoriu-r): a food waste PDF that can't be read keeps yesterday's food waste rows;
@@ -696,21 +388,9 @@ jobs:
         run: uv run python -m schedule_pipeline.kaisiadorys --out ../site/kaisiadoriu-r
       - name: Keep the published Kaišiadorių r. data if today's build failed
         if: steps.kaisiadorys.outcome == 'failure'
-        run: |
-          base=https://aurimasnav.github.io/atlieku-surinkimo-grafikas/kaisiadoriu-r
-          out=../site/kaisiadoriu-r
-          rm -rf "$out" && mkdir -p "$out"
-          get() { curl -sS --retry 3 --max-time 120 -o "$out/$1" -w '%{http_code}' "$base/$1" || true; }
-          code=$(get schedule.json)
-          if [ "$code" = 200 ] && [ "$(get addresses.json)" = 200 ]; then
-            echo "::warning::The Kaišiadorių r. build failed; yesterday's published data is kept."
-          elif [ "$code" = 404 ]; then
-            rm -rf "$out"
-            echo "::warning::The Kaišiadorių r. build failed and there is no published data to keep."
-          else
-            echo "::error::The Kaišiadorių r. build failed and the published data couldn't be downloaded (HTTP $code)."
-            exit 1
-          fi
+        env:
+          ERROR: ${{ steps.kaisiadorys.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "Kaišiadorių r." --keep ../site/kaisiadoriu-r
       # status.json and metrics.txt for monitoring (docs/monitoring.md).
       - name: Publish the state of the data
         run: uv run python -m schedule_pipeline.status --site ../site

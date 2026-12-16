@@ -81,7 +81,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 import pdfplumber
 
 from . import addresses as address_points
-from . import aratc, build, http, maatc, snapshot, tratc
+from . import aratc, build, failure, http, maatc, snapshot, tratc
 from . import registry as address_register
 from .dates import WEEKDAY_NAMES
 from .locations import (
@@ -993,8 +993,7 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 raise build.ValidationError(f"{municipality.label}: only {count} address points")
     except (build.ValidationError, OSError, ValueError) as error:
-        print(f"Validation failed: {error}", file=sys.stderr)
-        return 1
+        return failure.report(error)
 
     for municipality, r in zip(region.municipalities, results, strict=True):
         if r.error:
@@ -1020,4 +1019,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(failure.run(main))

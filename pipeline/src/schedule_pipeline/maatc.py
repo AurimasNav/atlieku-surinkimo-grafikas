@@ -53,7 +53,6 @@ import argparse
 import io
 import json
 import re
-import sys
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -66,7 +65,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 import pdfplumber
 
 from . import addresses as address_points
-from . import aratc, build, http, snapshot, tratc
+from . import aratc, build, failure, http, snapshot, tratc
 from . import registry as address_register
 from .dates import WEEKDAY_NAMES
 from .locations import (
@@ -959,8 +958,7 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 raise build.ValidationError(f"{municipality.label}: only {count} address points")
     except (build.ValidationError, OSError, ValueError) as error:
-        print(f"Validation failed: {error}", file=sys.stderr)
-        return 1
+        return failure.report(error)
 
     for municipality, r in zip(MUNICIPALITIES, results, strict=True):
         if r.error:
@@ -986,4 +984,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(failure.run(main))

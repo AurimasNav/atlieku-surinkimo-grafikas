@@ -13,14 +13,13 @@ import argparse
 import json
 import os
 import sys
-import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from . import addresses as address_points
-from . import http, nemezio, scrape, snapshot
+from . import failure, http, nemezio, scrape, snapshot
 from . import registry as address_register
 from .locations import build_locations
 from .model import SCHEMA_VERSION, Area, Kind, ParseResult, Provider, SourceFile, interval_days
@@ -390,7 +389,7 @@ def build_parts(
         except Exception as error:  # any failure of one source must not stop the others
             if load_published is None:
                 raise
-            traceback.print_exc()
+            failure.traceback_group(error, f"Traceback: the {provider.name} build")
             reason = f"{type(error).__name__}: {error}"
         if published is None:
             # Without yesterday's data we can't tell whether dropping the part takes data
@@ -498,8 +497,7 @@ def main(argv: list[str] | None = None) -> int:
         if len(addresses["points"]) < MIN_ADDRESS_POINTS:
             raise ValidationError(f"only {len(addresses['points'])} address points")
     except (ValidationError, OSError, ValueError) as error:
-        print(f"Validation failed: {error}", file=sys.stderr)
-        return 1
+        return failure.report(error)
 
     for r in results:
         if r.error:
@@ -545,4 +543,4 @@ def live_or_snapshot(name, fetch_live, load_snapshot):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(failure.run(main))
