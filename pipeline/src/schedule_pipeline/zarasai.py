@@ -488,7 +488,7 @@ _FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
 # The owner of a street of the eldership's town (Routes._section).
 _TOWN = -1
 # The Address Register's address points of the municipality, the snapshot the daily build reads
-# (get.data.gov.lt refuses GitHub's runners; refreshed monthly with the register's settlements):
+# (get.data.gov.lt refuses GitHub's runners; refreshed weekly with the register's settlements):
 # which settlement of a pair has the houses a street is written with (Routes._owners).
 POINTS_FILE = snapshot.ZARASAI_ADDRESSES_FILE
 

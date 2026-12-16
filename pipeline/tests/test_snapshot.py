@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from schedule_pipeline import build, snapshot
+from schedule_pipeline.registry import Registry
 
 PAGE = "https://www.example.lt/atlieku-grafikai"
 FILES = [("https://www.example.lt/uploads/a.pdf", b"a"), ("https://www.example.lt/f/b.pdf", b"b")]
@@ -35,10 +36,11 @@ def test_old_snapshot_asks_for_refresh(monkeypatch):
             return date(2026, 10, 22)
 
     monkeypatch.setattr(build, "date", Later)
+    _, note = build.from_snapshot("Address points", lambda: ([], "2026-10-13"))
+    assert "(9 days old)" in note and "refresh" not in note
+    # From 10 days, the day ScheduleDataRegisterOld fires (the start of takenAt's day + 10 days).
     _, note = build.from_snapshot("Address points", lambda: ([], "2026-10-12"))
-    assert "(10 days old)" in note and "refresh" not in note
-    _, note = build.from_snapshot("Address points", lambda: ([], "2026-10-11"))
-    assert note.endswith(
+    assert "(10 days old)" in note and note.endswith(
         "refresh it by hand: cd pipeline && uv run python -m schedule_pipeline.snapshot --register"
     )
 
@@ -47,7 +49,9 @@ def test_no_build_asks_the_live_register():
     # The register's sites refuse GitHub's runners: the builds read the snapshots only, and
     # only the snapshot refresh (`--register`, run from Lithuania) downloads the register.
     # Every test also runs with the live calls failing the test (conftest.py).
-    calls = re.compile(r"\baddress_(?:register|points)\.(?:fetch|fetch_all|_download)\b")
+    calls = re.compile(
+        r"\b(?:address_register|address_points|registry|addresses)\.(?:fetch|fetch_all|_download|_get_all)\b"
+    )
     source = Path(snapshot.__file__).parent
     asking = sorted(
         path.name
@@ -74,6 +78,28 @@ def test_the_oldest_register_snapshot_is_published(tmp_path):
     # The committed snapshots.
     taken = snapshot.register_taken_at()
     assert taken and date.fromisoformat(taken) <= date.today()
+
+
+def test_the_register_files_are_the_ones_the_refresh_writes(monkeypatch):
+    # register_taken_at reads every file of REGISTER_FILES: one the refresh no longer writes
+    # would hold the date back for good, and one it writes under another name would be missed.
+    written = []
+    monkeypatch.setattr(snapshot.address_register, "fetch", lambda *a: Registry([]))
+    monkeypatch.setattr(snapshot.address_points, "fetch", lambda *a: [])
+    monkeypatch.setattr(snapshot.address_points, "fetch_all", lambda *a: [])
+
+    def save(
+        registry,
+        points,
+        registry_file=snapshot.REGISTRY_FILE,
+        addresses_file=snapshot.ADDRESSES_FILE,
+    ):
+        written.extend((registry_file, addresses_file))
+
+    monkeypatch.setattr(snapshot, "save", save)
+    snapshot.save_register()
+    globbed = {p for pattern in snapshot.REGISTER_FILES for p in snapshot.DATA_DIR.glob(pattern)}
+    assert len(written) == len(set(written)) and set(written) == globbed
 
 
 def saved(folder):

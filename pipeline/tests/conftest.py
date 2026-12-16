@@ -14,5 +14,7 @@ def no_live_register(monkeypatch):
         pytest.fail("asked the live Address Register; the builds read the snapshots")
 
     monkeypatch.setattr(registry, "fetch", asked)
+    monkeypatch.setattr(registry, "_get_all", asked)
     monkeypatch.setattr(addresses, "fetch", asked)
     monkeypatch.setattr(addresses, "fetch_all", asked)
+    monkeypatch.setattr(addresses, "_download", asked)

@@ -232,7 +232,7 @@ ZARASAI_ADDRESSES_FILE = DATA_DIR / "address-points-zarasu-r.json"
 # A copy of the Zarasų r. page and the files it links (the mixed waste scan too): zarasai.lt
 # refuses GitHub's runners (HTTP 403) too (zarasai.save_copy).
 ZARASAI_COPY_DIR = DATA_DIR / "schedules-zarasu-r"
-# Older than this, the job summary asks for a refresh (the build still succeeds), and
+# This old, the job summary asks for a refresh (the build still succeeds), and
 # ScheduleDataRegisterOld fires (k8s-at-home; docs/monitoring.md): the CronJob refreshes the
 # snapshots weekly, so one missed run and three days more.
 MAX_AGE_DAYS = 10

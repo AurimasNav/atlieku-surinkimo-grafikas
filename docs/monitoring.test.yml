@@ -109,6 +109,37 @@ tests:
           - labels: '{alertname="ScheduleDataRegisterOld",alertstate="firing"}'
             value: 1
 
+  - name: a fetch outage keeps ScheduleDataRegisterOld firing until ScheduleDataNotScraped fires
+    interval: 15m
+    input_series:
+      # Snapshots 10 days old from 12h00; no fetch from 13h00 to 17h45.
+      - series: 'siuksliaveze_register_snapshot_timestamp_seconds{job="siuksliaveze-data"}'
+        values: "-820800x51 _x19 -820800x24"
+      - series: 'siuksliaveze_status_checked_timestamp_seconds{job="siuksliaveze-data"}'
+        values: "0x51 _x19 0x24"
+      - series: 'up{job="siuksliaveze-data"}'
+        values: "1x51 0x19 1x24"
+    alert_rule_test:
+      # The [2h30m] window still has the 12h45m sample at 15h10m, when ScheduleDataNotScraped
+      # (2 hours of failed fetches) has fired.
+      - eval_time: 15h10m
+        alertname: ScheduleDataRegisterOld
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              severity: warning
+            exp_annotations:
+              summary: "The Address Register snapshots are 10d 3h 10m 0s old"
+              description: "The weekly refresh hasn't landed: check the address-register job, or refresh them by hand (CONTRIBUTING.md)."
+      - eval_time: 15h10m
+        alertname: ScheduleDataNotScraped
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              severity: warning
+            exp_annotations:
+              summary: "metrics.txt can't be fetched from GitHub Pages"
+
   - name: a source's build fails while the job publishes daily
     interval: 15m
     input_series:

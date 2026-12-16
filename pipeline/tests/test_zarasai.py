@@ -60,7 +60,7 @@ def scan(tmp_path, monkeypatch):
 def points(monkeypatch):
     """The register's address points of the streets the 2027 scan writes with their houses
     after a settlement in brackets (Vasaknų g., Vytauto Striogos g.), from the snapshot of 1
-    December 2026, in place of the committed snapshot, which the monthly refresh changes."""
+    December 2026, in place of the committed snapshot, which the weekly refresh changes."""
     path = FIXTURES / "zarasai" / "address-points-2026-12-01.json"
     monkeypatch.setattr(zarasai, "POINTS_FILE", path)
     return path

@@ -22,7 +22,7 @@ TOWN = f"{UPLOADS}/2025/12/02c3dd29.pdf"
 COPIES = {VILLAGES: "kaimai-2026.pdf", TOWN: "miestas-2026.pdf"}
 REGISTRY = "anyksciai/registry-anyksciu-r-2026-11-21.json"
 # The register's address points of 1 December 2026, one per settlement at the middle of its
-# points: the places are located by them (anyksciai.POINTS_FILE), and the monthly refresh of
+# points: the places are located by them (anyksciai.POINTS_FILE), and the weekly refresh of
 # the snapshot moves them.
 POINTS = "anyksciai/address-points-anyksciu-r-2026-12-01.json"
 RIGHT = "Anykščių miestas, DEŠINYSIS UPĖS KRANTAS"

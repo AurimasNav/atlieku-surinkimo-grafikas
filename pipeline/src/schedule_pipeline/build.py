@@ -527,7 +527,7 @@ def from_snapshot(name, load_snapshot):
     data, taken_at = load_snapshot()
     age = snapshot.age_days(taken_at, date.today())
     note = f"{name}: the snapshot from {taken_at} ({age} days old)"
-    if age > snapshot.MAX_AGE_DAYS:  # the weekly refresh hasn't landed
+    if age >= snapshot.MAX_AGE_DAYS:  # ScheduleDataRegisterOld fires from the same day
         note += (
             " - the weekly refresh hasn't landed; check the address-register CronJob, or "
             "refresh it by hand: cd pipeline && uv run python -m schedule_pipeline.snapshot "

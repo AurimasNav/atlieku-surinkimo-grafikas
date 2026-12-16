@@ -108,7 +108,7 @@ and `schedules-elektrenu-sav/` (its build warning says how old they are).
 
 Both are refreshed automatically from the maintainer's cluster in Lithuania
 ([k8s-at-home](https://github.com/AurimasNav/k8s-at-home), `gitops/siuksliaveze-snapshot`): a
-CronJob takes the copies daily at 03:00 UTC, another the register snapshots every Wednesday at
+CronJob takes the copies daily at 03:00 UTC, another the register snapshots every Thursday at
 01:00 UTC, so a newly registered address reaches the app within a week. Each opens a PR from a bot branch (`data/site-copies`, `data/address-register`) when
 something changed and merges it once `check` and `build` pass, so a new schedule file is
 published the same morning. A copy whose files didn't change is left as it is, its `takenAt`
@@ -126,8 +126,8 @@ uv run python -m schedule_pipeline.snapshot --register  # the Address Register s
 uv run python -m schedule_pipeline.snapshot             # both
 ```
 
-The job summary gives the register snapshot's date and asks for a refresh when it is over 10
-days old (a missed weekly run and three days); `metrics.txt` publishes the date of the oldest one
+The job summary gives the register snapshot's date and asks for a refresh from 10 days
+old (a missed weekly run and three days); `metrics.txt` publishes the date of the oldest one
 (`siuksliaveze_register_snapshot_timestamp_seconds`), and `ScheduleDataRegisterOld` fires then
 until a refresh is published ([docs/monitoring.md](docs/monitoring.md)). It asks for none for a
 site copy: an unchanged copy keeps its date, so its age is how long the site's files have stayed
