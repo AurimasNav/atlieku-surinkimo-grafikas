@@ -62,7 +62,10 @@ downloaded on 2026-11-21 with the two files for private houses it links, renamed
 green waste, October-December 2026) and `radviliskio-r-pop-2026.pdf` "2026 m grafikai/2026 m
 radviliskio indiv- valdu POP ir stiklo surinkimas.pdf" (packaging and glass, 2026); with the
 Address Register extract for Radviliškio r. of the same day
-(`registry-radviliskio-r-2026-11-21.json`).
+(`registry-radviliskio-r-2026-11-21.json`). `siauliu-r-2027.pdf` is "2027 metu grafikai/2027 metu
+Siauliu rajono grafikai/2027 m individualios valdos Siauliu r.pdf", Šiaulių r.'s file of 2027,
+downloaded on 2026-12-16 (an empty frame beside a table on page 5; a first row that only
+describes the list).
 
 `aratc/` has the schedule page of UAB "Alytaus regiono atliekų tvarkymo centras" at
 <https://www.aratc.lt/atlieku-surinkimo-grafikai/> and the PDFs of individual houses it links,
