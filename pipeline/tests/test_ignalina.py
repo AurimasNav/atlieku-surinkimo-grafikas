@@ -8,7 +8,7 @@ from datetime import date, timedelta
 import pytest
 from test_parsers import FIXTURES, fixture
 
-from schedule_pipeline import build, ignalina, regions, snapshot, status
+from schedule_pipeline import ignalina, regions, snapshot, status
 from schedule_pipeline.build import ValidationError, build_dataset, merge_parts
 from schedule_pipeline.model import Area, ParseResult
 from schedule_pipeline.registry import Registry
@@ -681,14 +681,8 @@ def serve(url, timeout=0):
     raise OSError(f"HTTP Error 404: {url}")
 
 
-def refused(*args, **kwargs):
-    raise OSError("HTTP Error 403: Forbidden")
-
-
 def test_main_writes_the_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(ignalina.http, "get", serve)
-    monkeypatch.setattr(ignalina.raseiniai.address_register, "fetch", refused)
-    monkeypatch.setattr(ignalina.raseiniai.address_points, "fetch", refused)
     assert ignalina.main(["--out", str(tmp_path)]) == 0
     data = json.loads((tmp_path / "schedule.json").read_text(encoding="utf-8"))
     assert [p["id"] for p in data["providers"]] == ["ignalina"]
@@ -699,6 +693,5 @@ def test_main_writes_the_folder(tmp_path, monkeypatch):
 
 def test_a_page_without_the_files_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(ignalina.http, "get", lambda url, timeout=0: b"<html></html>")
-    monkeypatch.setattr(build, "live_or_snapshot", lambda name, live, snap: (snap()[0], None))
     assert ignalina.main(["--out", str(tmp_path)]) == 1
     assert not (tmp_path / "schedule.json").exists()

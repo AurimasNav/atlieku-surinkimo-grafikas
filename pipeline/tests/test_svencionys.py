@@ -649,12 +649,7 @@ def test_the_committed_copy_can_be_built(monkeypatch):
 
 
 def test_the_folder(tmp_path, monkeypatch):
-    def blocked(*args):
-        raise OSError("HTTP Error 403: Forbidden")
-
     monkeypatch.setattr(svencionys.http, "get", serve)
-    monkeypatch.setattr(svencionys.raseiniai.address_register, "fetch", blocked)
-    monkeypatch.setattr(svencionys.raseiniai.address_points, "fetch", blocked)
     out = tmp_path / "svencioniu-r"
     assert svencionys.main(["--strict", "--out", str(out)]) == 0
     data = json.loads((out / "schedule.json").read_text(encoding="utf-8"))

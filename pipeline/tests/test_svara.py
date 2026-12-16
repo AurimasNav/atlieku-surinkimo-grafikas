@@ -1440,9 +1440,9 @@ def test_the_file_is_downloaded_with_the_cookie_of_its_sharing_link(monkeypatch)
     class Opener:
         addheaders: list = []
 
-        def open(self, url, timeout):
-            opened.append(url)
-            return io.BytesIO(b"a;b") if url == svara.DOWNLOAD_URL else io.BytesIO(b"")
+        def open(self, request, timeout):
+            opened.append(request.full_url)
+            return io.BytesIO(b"a;b" if request.full_url == svara.DOWNLOAD_URL else b"")
 
     def build_opener(*handlers):
         (cookies,) = handlers

@@ -70,7 +70,7 @@ from . import ekonovus, failure, snapshot
 # Not `http`: that is the standard library's here (http.cookiejar, for fetch).
 from . import http as web
 from .addresses import AddressPoint
-from .http import ATTEMPTS, USER_AGENT
+from .http import USER_AGENT
 from .model import SCHEMA_VERSION, clean_text
 from .registry import ATTRIBUTION, Registry, Settlement, fold
 
@@ -1622,22 +1622,13 @@ def join_tables(tables: list[dict]) -> dict:
 
 def fetch(sleep=time.sleep) -> bytes:
     """Downloads the CSV: opening the sharing link sets an anonymous cookie, which the download
-    address then accepts."""
-    for attempt in range(1, ATTEMPTS + 1):
-        try:
-            opener = urllib.request.build_opener(
-                urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
-            )
-            opener.addheaders = [("User-Agent", USER_AGENT)]
-            with opener.open(SHARE_URL, timeout=120) as response:
-                response.read()
-            with opener.open(DOWNLOAD_URL, timeout=300) as response:
-                return response.read()
-        except (urllib.error.URLError, TimeoutError, ConnectionError):
-            if attempt == ATTEMPTS:
-                raise
-            sleep(2**attempt)
-    raise AssertionError("unreachable")
+    address then accepts. Each request is retried as the pipeline's others (http.open_request)."""
+    opener = urllib.request.build_opener(
+        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
+    )
+    opener.addheaders = [("User-Agent", USER_AGENT)]
+    web.open_request(urllib.request.Request(SHARE_URL), 120, sleep, opener)
+    return web.open_request(urllib.request.Request(DOWNLOAD_URL), 300, sleep, opener)
 
 
 def write(out: Path, dataset: dict, files: dict[str, dict]) -> None:

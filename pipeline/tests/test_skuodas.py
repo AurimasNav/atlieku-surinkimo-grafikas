@@ -430,12 +430,7 @@ def test_next_years_file_continues_the_routes(monkeypatch):
 
 
 def test_the_folder(tmp_path, monkeypatch):
-    def blocked(*args):
-        raise OSError("HTTP Error 403: Forbidden")
-
     monkeypatch.setattr(skuodas.http, "get", serve)
-    monkeypatch.setattr(skuodas.raseiniai.address_register, "fetch", blocked)
-    monkeypatch.setattr(skuodas.raseiniai.address_points, "fetch", blocked)
     out = tmp_path / "skuodo-r"
     assert skuodas.main(["--out", str(out)]) == 0
     data = json.loads((out / "schedule.json").read_text(encoding="utf-8"))

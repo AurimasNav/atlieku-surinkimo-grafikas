@@ -22,7 +22,7 @@ TOWN = f"{UPLOADS}/2025/12/02c3dd29.pdf"
 COPIES = {VILLAGES: "kaimai-2026.pdf", TOWN: "miestas-2026.pdf"}
 REGISTRY = "anyksciai/registry-anyksciu-r-2026-11-21.json"
 # The register's address points of 1 December 2026, one per settlement at the middle of its
-# points: the places are located by them (anyksciai.POINTS_FILE), and the monthly refresh of
+# points: the places are located by them (anyksciai.POINTS_FILE), and the weekly refresh of
 # the snapshot moves them.
 POINTS = "anyksciai/address-points-anyksciu-r-2026-12-01.json"
 RIGHT = "Anykščių miestas, DEŠINYSIS UPĖS KRANTAS"
@@ -386,12 +386,7 @@ def test_a_file_that_cant_be_read_keeps_yesterdays_rows(built):
 
 
 def test_the_folder(tmp_path, monkeypatch):
-    def blocked(*args):
-        raise OSError("HTTP Error 403: Forbidden")
-
     monkeypatch.setattr(anyksciai.http, "get", serve)
-    monkeypatch.setattr(anyksciai.raseiniai.address_register, "fetch", blocked)
-    monkeypatch.setattr(anyksciai.raseiniai.address_points, "fetch", blocked)
     out = tmp_path / "anyksciu-r"
     assert anyksciai.main(["--strict", "--out", str(out)]) == 0
     data = json.loads((out / "schedule.json").read_text(encoding="utf-8"))

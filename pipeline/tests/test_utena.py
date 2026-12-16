@@ -419,12 +419,7 @@ def test_a_file_that_cant_be_read_keeps_yesterdays_rows(built):
 
 
 def test_the_folder(tmp_path, monkeypatch):
-    def blocked(*args):
-        raise OSError("HTTP Error 403: Forbidden")
-
     monkeypatch.setattr(utena.http, "get", serve)
-    monkeypatch.setattr(utena.raseiniai.address_register, "fetch", blocked)
-    monkeypatch.setattr(utena.raseiniai.address_points, "fetch", blocked)
     out = tmp_path / "utenos-r"
     assert utena.main(["--strict", "--out", str(out)]) == 0
     data = json.loads((out / "schedule.json").read_text(encoding="utf-8"))

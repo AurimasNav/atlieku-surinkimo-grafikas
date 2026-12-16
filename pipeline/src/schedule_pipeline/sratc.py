@@ -60,7 +60,6 @@ import pdfplumber
 
 from . import addresses as address_points
 from . import build, failure, http, snapshot
-from . import registry as address_register
 from .dates import WEEKDAY_NAMES, month_end, parse_weekdays
 from .locations import (
     _HOUSE,
@@ -1589,41 +1588,15 @@ RADVILISKIO_SOURCE = build.Source(
 # --- the output ------------------------------------------------------------------
 
 
-def fetch_registry() -> Registry:
-    """The settlements and streets of the five municipalities."""
-    return Registry(
-        [s for m in MUNICIPALITIES for s in address_register.fetch(m.register[0]).settlements]
-    )
-
-
 def load_registry() -> tuple[Registry, str]:
     loaded = [snapshot.load_registry(m.registry_file) for m in MUNICIPALITIES]
     return Registry([s for r, _ in loaded for s in r.settlements]), min(t for _, t in loaded)
-
-
-def fetch_registries() -> tuple[Registry, Registry]:
-    """The settlements and streets of the five municipalities, and of Radviliškio r."""
-    return fetch_registry(), address_register.fetch(RADVILISKIO_R.register[0])
 
 
 def load_registries() -> tuple[tuple[Registry, Registry], str]:
     five, taken = load_registry()
     radviliskis, radviliskis_taken = snapshot.load_registry(RADVILISKIO_R.registry_file)
     return (five, radviliskis), min(taken, radviliskis_taken)
-
-
-def fetch_points(
-    municipalities: tuple[Municipality, ...] = MUNICIPALITIES,
-) -> list[address_points.AddressPoint]:
-    """The address points of the municipalities (the five by default). The file of house
-    numbers is the whole country's (57 MB): downloaded once."""
-    numbers = address_points._download(address_points.NUMBERS_FILE)
-    points: list[address_points.AddressPoint] = []
-    for m in municipalities:
-        code = m.register[1]
-        geometry = address_points._download(f"adr_gra_{code}.json")
-        points += address_points.parse(geometry, numbers, code)
-    return points
 
 
 def load_points(
@@ -1682,13 +1655,11 @@ def main(argv: list[str] | None = None) -> int:
     # The five and Radviliškio r. are two parts of one file: one whose build fails keeps its
     # part of yesterday's file (build.build_parts), and the other is still updated.
     loader = None if args.strict else cache(build.load_published(args.published))
-    (registry, radviliskis_registry), registry_note = build.live_or_snapshot(
-        "Address Register", fetch_registries, load_registries
+    (registry, radviliskis_registry), registry_note = build.from_snapshot(
+        "Address Register", load_registries
     )
     everywhere = (*MUNICIPALITIES, RADVILISKIO_R)
-    points, points_note = build.live_or_snapshot(
-        "Address points", partial(fetch_points, everywhere), partial(load_points, everywhere)
-    )
+    points, points_note = build.from_snapshot("Address points", partial(load_points, everywhere))
     today = date.today()
     try:
         results = build.build_parts((SOURCE,), registry, today, args.keep_days, loader)
