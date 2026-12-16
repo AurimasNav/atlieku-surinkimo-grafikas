@@ -7,8 +7,8 @@ per file that says what the file is ("Pakuočių (individualių valdų) konteine
 grafikas"); the link's own text is mostly just "grafikas". The files of individual houses are
 found by these texts. Those of shared containers ("bendro naudojimo"), businesses, textiles,
 bulky waste, cemeteries and container washing aren't read, nor a link without text (an old file
-still linked, but not shown on the page), nor Panevėžio r.'s food waste. Panevėžio r.'s mixed
-waste schedule is a Word document (.doc), a table of routes with notes in free words, which
+still linked, but not shown on the page), nor Panevėžio r.'s food waste. Panevėžio r.'s 2026
+mixed waste schedule is a Word document (.doc), a table of routes with notes in free words, which
 pratc_word.py reads with the help of a transcription of its notes; when it can't be read, its
 rows of yesterday's data are kept (parse_file). The year of a file is in its address ("2026
 grafikai/") or, failing that, in its titles.
@@ -19,9 +19,9 @@ The spreadsheets come in three layouts:
     M01 5783 | Pasvalio apylinkių sen.: Brazdigala, ...      | 8      | 5       | ...
 
   read by tratc.parse_sheet, as the files of Telšių RATC: Pasvalio r. (every kind), Rokiškio r.
-  (packaging and glass; food), Panevėžio r. (packaging; glass; 2027: packaging and glass) and
-  Biržų r. (food). A file with several sheets has one per waste type, which the title above its
-  table names ("... STIKLO PAKUOČIŲ ATLIEKŲ SURINKIMO ... GRAFIKAS 2026 M.").
+  (packaging and glass; food), Panevėžio r. (packaging; glass; 2027: packaging and glass, mixed
+  waste) and Biržų r. (food). A file with several sheets has one per waste type, which the title
+  above its table names ("... STIKLO PAKUOČIŲ ATLIEKŲ SURINKIMO ... GRAFIKAS 2026 M.").
 
     Nr. | Maršrutas (vietovė)              | 2026 m.
         |                                  | Sausis                      | Vasaris | ...
@@ -40,13 +40,18 @@ The spreadsheets come in three layouts:
 
 Shared containers ("BENDRO NAUDOJIMO KONTEINERIAI", "Bendro naudojimo:", "kolektyvinio
 naudojimo", "daugiabučiai namai") aren't read: their rows are left out, and of a cell that lists
-the individual and the shared containers of one route only the individual ones are read.
+the individual and the shared containers of one route only the individual ones are read. Notes
+on lines of their own in a route's cell (Panevėžio r. 2027) are read by _route_notes: a pickup
+moved to another day, a place of the route with days of its own; any other line is read as
+places, and reported if it isn't.
 
 The places are lists of settlements and streets, in sections of elderships ("Pasvalio apylinkių
 sen.: Diliauskų k., ...") or not ("Beržiniai, Diemedžiai, ...", "Miliūnų-Miegonių-Iciūnų
 kaimai"), which Places links to the Address Register. Next year's files are read as soon as
 they are linked: a route of next year that covers the same places as one of this year continues
-it (combine).
+it (combine). Panevėžio r.'s mixed waste is a Word document in 2026 and a spreadsheet in 2027
+(January to July): each file is read by the format of its own (parse_file), each row by the way
+its names are written (DocumentRoutes).
 
 The four municipalities are written to one <out>/schedule.json and <out>/addresses.json, a part
 (model.Provider) each, as the four of Telšių RATC: a municipality whose build fails keeps its
@@ -57,6 +62,7 @@ Run: python -m schedule_pipeline.pratc --out ../site/panevezio-ratc
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
 import json
 import re
@@ -64,7 +70,7 @@ import zipfile
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from functools import cache, partial
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
@@ -145,6 +151,8 @@ _FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b(k|vs|mstl|m)\.\s+(I{1,3})(?=\s*[(,;]|\s*$)"), r"\2 \1."),
     # A full stop for the space before a type: "Vabalų.k." (Panevėžio r. 2027).
     (re.compile(r"(?<=[^\W\d_]{3})\.(?=(?:k|vs|mstl)\.)"), " "),
+    # An eldership's part of a list written in full: "Velžio seniūnija:" (Panevėžio r. 2027).
+    (re.compile(r"\bseniūnij(?:a|os)\s*:", re.I), "sen.:"),
 )
 # A full stop between two places, outside brackets: "Ubiškiai. Astravo sodai: ...", "Varlynė.
 # Pumpėnų sen.:"; not after a type ("Pušaloto mstl. Pumpėnų ...") nor in "(nuo Respubl. G. iki
@@ -157,6 +165,27 @@ _STREETS_RUN = re.compile(r"(?:^|(?<=[,;]))(?P<run>[^,;]*?)\s+gatvės\b", re.I)
 _TYPED = re.compile(r"\s(?:g|skg|sk|aklg|tak|takas|al|a)\.$")
 # "Rinkuškių sodai:", "Astravo sodai:": the streets of gardens.
 _GARDENS = re.compile(rf"\b({_WORD})\s+sodai\s*:", re.U)
+# "Krekenavos gatvių: Akmenės, Antanaičio, ..., Žibučių." (Panevėžio r. 2027): streets of a town
+# without their type, which town_streets reads up to a full stop after a name.
+_TOWN_STREETS = re.compile(rf"(?:^|(?<=[\s,;:]))({_WORD})\s+gatvių\s*:\s*", re.U)
+# A full stop that ends a sentence: after a word, before a space or the end; not after an initial
+# or a short type ("S. Nėries", "Laisvės a."). A type's full stop inside a list is followed by a
+# comma ("Malūno skg., Sporto"); a longer type's followed by a space ends the list ("Malūno skg.
+# Uliūnų k."), as a word's does.
+_SENTENCE_END = re.compile(r"(?<=[^\W\d_]{3})\.(?=\s|$)")
+# A name, with an initial or not: "Medeinos", "S. Nėries", "J.Biliūno", "Dariaus Girėno".
+_NAME = rf"(?:[{_UPPER}]\.\s*)?{_WORD}(?:\s+{_WORD})*"
+# The last of a list of streets in brackets with its type: "Kedrų g." of "(Medeinos, Miglės,
+# Kedrų g.)".
+_LAST_TYPED = re.compile(rf"{_NAME}\s+(?P<type>g|al|pl|skg|sk|aklg|tak|takas)\.?", re.U)
+# An address, street and house before the settlement: "Panevėžio aplinkl. 201, Šeškų k." (a place
+# with days of its own, _route_notes).
+_ADDRESS = re.compile(
+    r"(?P<street>[^,()]+?\s(?:g|al|pl|skg|sk|aklg|tak|takas|kel|aplinkl)\.?)\s*"
+    r"(?P<houses>\d+\s*[A-Za-z]?(?:\s*[,;]\s*\d+\s*[A-Za-z]?)*)\s*,\s*"
+    r"(?P<place>[^,()]+?\s(?:k|vs|mstl|m)\.)",
+    re.U,
+)
 _NO_TOWN = Settlement(code=0, name="", genitive="", abbr="m.", district="\0")
 
 
@@ -185,6 +214,20 @@ def _dashes(text: str) -> list[str]:
             start = i + 1
     parts.append(text[start:])
     return [p.strip() for p in parts if p.strip()]
+
+
+def _shared_type(match: re.Match[str]) -> str:
+    """A bracket of streets whose last alone has its type, as a type is written once after a
+    list: each has it ("(Medeinos, Miglės, Kedrų g. )" -> "(Medeinos g., Miglės g., Kedrų
+    g.)"). Any other bracket as it is."""
+    lead = re.match(r"\s*(?:i[sš]+kyrus\s+)?", match[1], re.I)
+    assert lead
+    *names, last = (part.strip() for part in match[1][lead.end() :].split(","))
+    typed = _LAST_TYPED.fullmatch(last)
+    if not names or typed is None or not all(re.fullmatch(_NAME, name) for name in names):
+        return match[0]
+    streets = [*(f"{name} {typed['type']}." for name in names), last]
+    return f"({lead[0].strip()} {', '.join(streets)})".replace("( ", "(")
 
 
 class Places(SectionRoutes):
@@ -228,6 +271,9 @@ class Places(SectionRoutes):
         self.variants = variants
         self.unknown: list[str] = []
         self.named: dict[str, set[int]] | None = None
+        # The settlements each row names in their own eldership (prepare), and the row read.
+        self.by_row: dict[str, set[int]] = {}
+        self.row = ""
         self.kind = ""
         self.town = _NO_TOWN
         self.common: list[str] = []
@@ -262,10 +308,38 @@ class Places(SectionRoutes):
             text = text.replace(written, registered)
         for pattern, replacement in _FIXES:
             text = pattern.sub(replacement, text)
+        if match := _ADDRESS.fullmatch(text):
+            # "Panevėžio aplinkl. 201, Šeškų k." -> "Šeškų k. (Panevėžio aplinkl. 201)".
+            text = f"{match['place']} ({match['street']} {match['houses']})"
+        text = pratc_word.bracket_streets(text)
+        text = re.sub(r"\(([^()]*)\)", _shared_type, text)
+        text = self.town_streets(text)
         text = _outside(_FULL_STOP, ", ", text)
         text = self.street_runs(text)
         text = self.split_dashes(text)
         return clean_text(self.gardens(text))
+
+    def town_streets(self, text: str) -> str:
+        """ "Krekenavos gatvių: Akmenės, Sodų, Žibučių." -> "Krekenavos m., Akmenės g., Sodų g.,
+        Žibučių g., ": a town's streets, each written without its type a street ("Malūno sk.",
+        "Laisvės a." as they are), up to a full stop after a name or the next eldership's part
+        ("Naujamiesčio sen.:"), as pratc_word.places reads the Word document's. "Krekenavos m."
+        is the town of that name, a small town too (settlements)."""
+        result, done = [], 0
+        for match in _TOWN_STREETS.finditer(text):
+            if match.start() < done:
+                continue
+            rest = text[match.end() :]
+            stop = _SENTENCE_END.search(rest)
+            ends = [stop.start()] if stop else []
+            ends += [start for start, *_ in self.marks(rest)[:1]]
+            end = min(ends, default=len(rest))
+            streets = [pratc_word._street(s.strip()) for s in rest[:end].split(",") if s.strip()]
+            result += [text[done : match.start()], f"{match[1]} m., ", ", ".join(streets)]
+            done = match.end() + end + (1 if stop and stop.start() == end else 0)
+            if done < len(text):
+                result.append(", ")
+        return "".join([*result, text[done:]])
 
     def street_runs(self, text: str) -> str:
         """ "Sinagogų-Mikėno-...-Pirties gatvės" -> "Rokiškio m., Sinagogų g., Mikėno g., ...".
@@ -419,13 +493,18 @@ class Places(SectionRoutes):
                     found = near if len({s.name for s in near}) == 1 else []
             if not found and district and self.named is not None:
                 # In another eldership: the only one of that name, if no row of the kind names
-                # it in its own.
+                # it in its own, or if this row does (a village it names twice, the other time
+                # in the section of an eldership that hasn't one: Panevėžio r. 2027's "Vadoklių
+                # sen.: ..., Mėtytinių vs. ... Ramygalos sen.: Mėtytinių vs.").
                 elsewhere = [
                     s
                     for s in self.index.by_name.get(key, [])
                     if s.district in self.provider.elderships
                 ]
-                if len(elsewhere) == 1 and elsewhere[0].code not in self.named[self.kind]:
+                if len(elsewhere) == 1 and (
+                    elsewhere[0].code not in self.named[self.kind]
+                    or elsewhere[0].code in self.by_row.get(self.row, ())
+                ):
                     found = elsewhere
             abbr = _SETTLEMENT_TYPES.get(kind or "")
             wanted = {
@@ -470,9 +549,21 @@ class Places(SectionRoutes):
         """The list a row's name is (DocumentRoutes: written otherwise)."""
         return area.name
 
+    def prepare(self, areas: list[Area]) -> None:
+        """SectionRoutes.prepare, and the settlements each row names in their own eldership
+        (by_row, settlements)."""
+        named: dict[str, set[int]] = defaultdict(set)
+        by_row: dict[str, set[int]] = defaultdict(set)
+        for area in areas:
+            codes = {s.code for s, _ in self.clauses(area)[0]}
+            named[area.kind] |= codes
+            by_row[area.id] |= codes
+        self.named, self.by_row = named, by_row
+
     def clauses(self, area: Area) -> tuple[list[tuple[Settlement, Clause]], bool]:
         self.unknown = []
         self.kind = area.kind
+        self.row = area.id
         self.town = _NO_TOWN
         text = self.normalize(self.text_of(area))
         marks = self.marks(text)
@@ -586,20 +677,21 @@ class Places(SectionRoutes):
 
 
 class DocumentRoutes(Places):
-    """Places, and the mixed waste routes of Panevėžio r.'s Word document (pratc_word), whose
-    names pratc_word.places writes as the lists Places reads: "Paliūniškio, Klimbalės, ...
-    gyvenviečių", "Ramygalos gatvių: Biliūno, ... taip pat Daniūnų, ... gyvenviečių".
+    """Places, and the mixed waste routes of Panevėžio r.'s Word document (pratc_word, its rows
+    Area.from_document), whose names pratc_word.places writes as the lists Places reads:
+    "Paliūniškio, Klimbalės, ... gyvenviečių", "Ramygalos gatvių: Biliūno, ... taip pat Daniūnų,
+    ... gyvenviečių". The rows of its spreadsheets (2027) are lists as the other files' are.
 
     "... ir kitų Karsakiškio seniūnijos gyvenviečių" (and the eldership's other settlements)
     gives the route to every settlement of the eldership as a fallback, which a route that
     names a settlement overrides (locations.resolve), as "X sen. kaimai" elsewhere."""
 
     def text_of(self, area: Area) -> str:
-        return pratc_word.places(area.name)[0] if area.kind == "household" else area.name
+        return pratc_word.places(area.name)[0] if area.from_document else area.name
 
     def clauses(self, area: Area) -> tuple[list[tuple[Settlement, Clause]], bool]:
         found, skipped = super().clauses(area)
-        rest = pratc_word.places(area.name)[1] if area.kind == "household" else None
+        rest = pratc_word.places(area.name)[1] if area.from_document else None
         if rest is not None:
             district = self.district(rest)
             if district is None:
@@ -637,7 +729,8 @@ class Municipality:
     min_address_points: int
     # Kinds of schedule in a file of each kind, where a file has more than one.
     file_kinds: dict[Kind, tuple[Kind, ...]] = field(default_factory=dict)
-    # Kinds published as a Word 97-2003 document (pratc_word) instead of a spreadsheet.
+    # Kinds that may be published as a Word 97-2003 document (.doc, pratc_word) besides a
+    # spreadsheet: Panevėžio r.'s mixed waste, a document in 2026 and a spreadsheet in 2027.
     documents: tuple[Kind, ...] = ()
 
 
@@ -897,12 +990,17 @@ def file_kind(text: str) -> Kind | None:
     return None
 
 
+def is_document(source: SourceFile) -> bool:
+    """A Word 97-2003 document (pratc_word) by the name in its link, not a spreadsheet."""
+    return file_name(source.url).lower().endswith(".doc")
+
+
 def find_files(
     html: str, page_url: str = PAGE_URL
 ) -> tuple[list[tuple[Municipality, SourceFile, int | None]], list[str]]:
     """The spreadsheets of individual houses the page links (Panevėžio r.'s mixed waste: Word
-    documents), with their municipalities and the years in their links (None: not there), and
-    warnings for a file of a kind we read that isn't of its format."""
+    documents too), with their municipalities and the years in their links (None: not there),
+    and warnings for a file of a kind we read that isn't of a format we read."""
     page = _Page()
     page.feed(html)
     found: list[tuple[Municipality, SourceFile, int | None]] = []
@@ -919,13 +1017,10 @@ def find_files(
                 continue  # not shown on the page: an old file still linked
             url = urljoin(page_url, href)
             name = file_name(url)
-            if kind in municipality.documents and not name.lower().endswith(".doc"):
-                warnings.append(
-                    f"{municipality.label}: {name}: not a Word 97-2003 document; not read"
-                )
-                continue
-            if kind not in municipality.documents and not name.lower().endswith(".xlsx"):
-                warnings.append(f"{municipality.label}: {name}: not a spreadsheet; not read")
+            document = kind in municipality.documents and name.lower().endswith(".doc")
+            if not document and not name.lower().endswith(".xlsx"):
+                what = "a Word 97-2003 document or " if kind in municipality.documents else ""
+                warnings.append(f"{municipality.label}: {name}: not {what}a spreadsheet; not read")
                 continue
             if any(f.url == url for m, f, _ in found if m is municipality):
                 continue
@@ -1104,6 +1199,144 @@ def _individual(
     return result, warnings
 
 
+# A note on a line of its own in a route's cell (Panevėžio r. 2027 mixed waste): "* Vietoje
+# 2027m. sausio 1d. aptarnausime sausio 2d.*", the route's pickup of a day moved to another; not
+# one for some of the route's places ("Vietoje ... Šeškų, ... gyvenvietes aptarnausime ...").
+_MOVED = re.compile(
+    r"\**\s*vietoje\s+(?:(?P<year>20\d\d)\s*m\.?\s*)?(?P<month>[^\W\d_]+)\s+(?P<day>\d{1,2})\s*d\.?"
+    r"\s*aptarnausime\s+(?P<to_month>[^\W\d_]+)\s+(?P<to_day>\d{1,2})\s*d\.?\s*\**",
+    re.I,
+)
+# "Panevėžio aplinkl. 201, Šeškų k., aptarnaujamas 01.14; 02.11; ...; 07.01,29;": a place of the
+# route with days of its own, each month.day (a day alone is of the month before it).
+_OWN_DAYS = re.compile(
+    r"(?P<place>[^\W\d_].*?)\s*,?\s*\baptarnaujam\w*\s+"
+    r"(?P<days>\d{1,2}\.\d{1,2}(?:\s*[;,]\s*\d{1,2}(?:\.\d{1,2})?)*)\s*[;,.]?",
+    re.I,
+)
+
+
+@dataclass(frozen=True)
+class _Note:
+    """A note of a route's cell: a pickup moved (`moved`: from, to), or a place with days of
+    its own (`place`, `dates`)."""
+
+    line: int
+    text: str
+    moved: tuple[date, date] | None = None
+    place: str = ""
+    dates: frozenset[date] = frozenset()
+
+
+def _moved_to(moved_from: date, month: int, day: int) -> date:
+    """The day a pickup is moved to, in the year that puts it nearest the day it is moved from
+    ("Vietoje 2027m. sausio 1d. aptarnausime gruodžio 31d.": 31 December 2026). Strict: a day
+    more than a week away raises ValueError."""
+    candidates = []
+    for year in (moved_from.year - 1, moved_from.year, moved_from.year + 1):
+        with contextlib.suppress(ValueError):
+            candidates.append(date(year, month, day))
+    if not candidates:
+        raise ValueError(f"no day {day} of month {month}")
+    moved_to = min(candidates, key=lambda d: abs(d - moved_from))
+    if abs(moved_to - moved_from) > timedelta(days=7):
+        raise ValueError("a pickup moved by more than a week")
+    return moved_to
+
+
+def _note(text: str, year: int | None, line: int, where: str) -> _Note | None:
+    """A line of a route's cell as a note (_MOVED, _OWN_DAYS); None: not one. Strict: a month
+    or a day that isn't one, a move by more than a week, or no year to read it in, raise
+    ValueError."""
+    try:
+        if moved := _MOVED.fullmatch(text):
+            year = int(moved["year"]) if moved["year"] else year
+            month, to_month = parse_month(moved["month"]), parse_month(moved["to_month"])
+            if year is None or month is None or to_month is None:
+                raise ValueError("no year or month")
+            moved_from = date(year, month, int(moved["day"]))
+            moved_to = _moved_to(moved_from, to_month, int(moved["to_day"]))
+            return _Note(line, text, moved=(moved_from, moved_to))
+        if own := _OWN_DAYS.fullmatch(text):
+            if year is None:
+                raise ValueError("no year")
+            dates, month = set(), 0
+            for token in re.split(r"\s*[;,]\s*", own["days"]):
+                if "." in token:
+                    month_text, token = token.split(".")
+                    month = int(month_text)
+                dates.add(date(year, month, int(token)))
+            place = clean_text(own["place"]).rstrip(" ,")
+            return _Note(line, text, place=place, dates=frozenset(dates))
+    except ValueError as error:
+        raise ValueError(f"{where} row {line}: can't read the note {text!r}: {error}") from error
+    return None
+
+
+def _route_notes(
+    rows: list[list[object]], texts: list[list[str]], header: int, title: str, where: str
+) -> tuple[list[list[object]], dict[str, list[_Note]]]:
+    """The rows without the notes on lines of their own in their route's cell (_note), and the
+    notes by the name parse_sheet gives the route. A line that isn't a note stays, read as
+    places (and reported if it isn't one), and a cell of notes only stays as it is, for
+    parse_sheet to read or report, so no note is dropped unread."""
+    column = _route_column(texts, header)
+    notes: dict[str, list[_Note]] = {}
+    if column is None:
+        return rows, notes
+    year = _year_in(title)
+    result: list[list[object]] = []
+    for line_no, row in enumerate(rows, start=1):
+        value = row[column] if column < len(row) else None
+        if not isinstance(value, str):
+            result.append(row)
+            continue
+        kept, found = [], []
+        for line in value.splitlines():
+            note = _note(clean_text(line), year, line_no, where)
+            if note is None:
+                kept.append(line)
+            else:
+                found.append(note)
+        if not found or not clean_text("\n".join(kept)):
+            result.append(row)
+            continue
+        cell = "\n".join(kept)
+        result.append([*row[:column], cell, *row[column + 1 :]])
+        notes.setdefault(clean_text(cell).rstrip(" /"), []).extend(found)
+    return result, notes
+
+
+def _apply_notes(
+    areas: list[Area], notes: dict[str, list[_Note]], where: str
+) -> tuple[list[Area], list[str]]:
+    """Each route's notes on its row: a pickup moved (its day out, the other in), and a place
+    with days of its own, a row of its own (returned), and warnings for the notes of a route
+    not read (no dates, shared containers). Strict: two such rows of one name raise
+    ValueError."""
+    by_name = {area.name: area for area in areas}
+    more: dict[str, Area] = {}
+    warnings: list[str] = []
+    for name, found in notes.items():
+        route = by_name.get(name)
+        if route is None:
+            warnings += [
+                f"{where} row {note.line}: {note.text!r}: the note of a route not read; not read"
+                for note in found
+            ]
+            continue
+        for note in found:
+            if note.moved:
+                route.dates.discard(note.moved[0])
+                route.dates.add(note.moved[1])
+                continue
+            area = Area(route.kind, note.place, provider=route.provider, dates=set(note.dates))
+            if area.id in more or area.id in {a.id for a in areas}:
+                raise ValueError(f"{where} row {note.line}: {note.place!r} twice")
+            more[area.id] = area
+    return list(more.values()), warnings
+
+
 def parse_rules(
     rows: list[list[object]],
     texts: list[list[str]],
@@ -1265,10 +1498,10 @@ def parse_file(
     published: Callable[[], dict] | None = None,
 ) -> ParseResult:
     """The routes of every visible sheet of a file, in whichever of the three layouts, or of a
-    Word document (parse_document). Strict: a file without a table, rows of a waste type its
-    kind doesn't have, dates of several years or of another year than its link's raise
-    ValueError."""
-    if source.kind in municipality.documents:
+    Word document (parse_document) of a kind its municipality publishes so. Strict: a file
+    without a table, rows of a waste type its kind doesn't have, dates of several years or of
+    another year than its link's raise ValueError."""
+    if source.kind in municipality.documents and is_document(source):
         return parse_document(source, content, municipality, published)
     provider = municipality.provider.id
     workbook = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
@@ -1290,9 +1523,14 @@ def parse_file(
             if _with_rules(texts, header):
                 parsed = parse_rules(rows, texts, header, kind, sheet.title, where, provider)
             else:
-                rows, notes = _individual(rows, texts, header, where)
+                rows, shared = _individual(rows, texts, header, where)
+                texts = [[clean_text(c) for c in row] for row in rows]
+                rows, notes = _route_notes(rows, texts, header, f"{above} {sheet.title}", where)
                 parsed = parse_sheet(rows, kind, sheet.title, where, provider)
-                parsed.warnings[:0] = notes
+                more, unread = _apply_notes(parsed.areas, notes, where)
+                parsed.areas += more
+                parsed.warnings[:0] = shared
+                parsed.warnings += unread
         result.areas += parsed.areas
         result.warnings += parsed.warnings
     if not result.areas:
@@ -1334,6 +1572,8 @@ def parse_document(
         )
         if not kept:
             raise
+        for area in kept:
+            area.from_document = True  # read as the document's (DocumentRoutes)
         return ParseResult(
             kept,
             [
