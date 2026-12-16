@@ -228,6 +228,13 @@ folder is kept. Next year's file of a kind is read as soon as the page links it;
 starts, its routes continue this year's whose places they cover. If no newer file is linked
 when a year ends, its routes keep their last dates and the build warns ("no mixed waste schedule
 for 2027 on the page"). Installed apps find `skuodo-r/` through `regions.json` (below).
+skuodas.lt sometimes answers GitHub's runners with a page that links no spreadsheet (HTTP 200;
+in main runs each time with eku.lt, below): the build then reads the copy of the page and its
+files in `pipeline/data/schedules-skuodo-r/` that the daily refresh takes (as for Kėdainių r.),
+with a build warning that says what the site answered and how old the copy is. A page that
+changed for good (links, but not a spreadsheet of each kind) still fails the build. If the
+cluster gets the bot page too, the refresh fails (`KubeJobFailed`) while the builds keep reading
+the copy, so it doesn't show as `ScheduleDataStale`.
 
 `ukmerge` is Ukmergės r., from the PDFs of UAB „Ukmergės autobusų parkas“ on the
 municipality's page: mixed waste, packaging and glass of the town and of the district, a file
@@ -288,6 +295,14 @@ soon as its year's page lists them (a year's page that doesn't list them yet is 
 until its year starts); until then, its routes continue this year's whose places they cover.
 If no newer year is listed when a year ends, its routes keep their last dates and the build
 warns ("no page of 2027"). Installed apps find `elektrenu-sav/` through `regions.json` (below).
+eku.lt, on the same servers as skuodas.lt, sometimes answers GitHub's runners with a page that
+isn't one of its pages (in 5 of 56 main runs from 25 November to 16 December 2026, each time with
+skuodas.lt): the build then reads the copy of the pages in
+`pipeline/data/schedules-elektrenu-sav/` that the daily refresh takes, with a build warning that
+says what the site answered and how old the copy is. The copy leaves out the pages' one-time form
+token, so it changes only when a schedule page does. A list that changed for good (no year's page)
+still fails the build. If the cluster gets the bot page too, the refresh fails (`KubeJobFailed`)
+while the builds keep reading the copy, so it doesn't show as `ScheduleDataStale`.
 
 `sirvintos` is Širvintų r., from the PDFs on the municipality's two pages: mixed waste for
 periods of their own (May to April until 2026, then April to June and June to December 2026),
@@ -493,11 +508,11 @@ source that published its data before the texts were published counts no new war
 entries of `known-warnings.json` are normalised the same way when they are read, so an entry
 written before a change to these rules still matches; `--write-known` writes them anew.
 
-A site copy used is never new, and `--write-known` doesn't list it: six sites (`kedainiai`,
-`silute`, `sirvintos`, `svencionys`, `ukmerge`, `zarasai`) refuse GitHub's runners on some days
-and answer on others, which nobody has to act on, and a baseline written on a day such a site
-answered would otherwise turn its next refusal into an alert. A source whose build keeps failing
-is `ScheduleDataStale`'s.
+A site copy used is never new, and `--write-known` doesn't list it: eight sites (`elektrenai`,
+`kedainiai`, `silute`, `sirvintos`, `skuodas`, `svencionys`, `ukmerge`, `zarasai`) refuse or
+mis-answer GitHub's runners on some days and answer on others, which nobody has to act on, and a
+baseline written on a day such a site answered would otherwise turn its next refusal into an
+alert. A source whose build keeps failing is `ScheduleDataStale`'s.
 
 A new warning stays new until it is fixed or acknowledged, however many days pass. The live
 check of a PR that touches `pipeline/` shows the same: its job summary compares each source's
@@ -944,8 +959,9 @@ or the tests change. They must parse, use only metrics the data job writes, and 
 scenarios in [`monitoring.test.yml`](monitoring.test.yml) with the 15-minute scrape above:
 stale data, a failing fetch, a schedule running out, fewer places, new warnings, a vanished
 source (with and without the list of expected sources), a source removed or added on purpose
-and healthy data. Run the same locally with `sh docs/monitoring-check.sh` (needs
-promtool and python3).
+and healthy data. Run the same locally with
+`uv run --project pipeline sh docs/monitoring-check.sh` from the repository's root (needs
+promtool and uv).
 
 ## Grafana without Prometheus
 

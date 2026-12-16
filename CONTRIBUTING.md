@@ -99,10 +99,11 @@ uv run ruff check . && uv run ruff format .
 **Address Register snapshot and site copies.** get.data.gov.lt and registrucentras.lt block
 requests from cloud servers, including GitHub Actions, so the daily job falls back to the
 snapshot in `pipeline/data/`. silute.lt, kedainiai.lt, ukmerge.lt, sirvintos.lt, svencionys.lt
-and zarasai.lt refuse GitHub's runners too, so the job reads copies of their pages and schedule
-files in `pipeline/data/schedules-silutes-r/`, `schedules-kedainiu-r/`, `schedules-ukmerges-r/`,
-`schedules-sirvintu-r/`, `schedules-svencioniu-r/` and `schedules-zarasu-r/` (its build warning
-says how old they are).
+and zarasai.lt refuse GitHub's runners too, and skuodas.lt and eku.lt sometimes answer them with
+a page without its links, so the job reads copies of their pages and schedule files in
+`pipeline/data/schedules-silutes-r/`, `schedules-kedainiu-r/`, `schedules-ukmerges-r/`,
+`schedules-sirvintu-r/`, `schedules-svencioniu-r/`, `schedules-zarasu-r/`, `schedules-skuodo-r/`
+and `schedules-elektrenu-sav/` (its build warning says how old they are).
 
 Both are refreshed automatically from the maintainer's cluster in Lithuania
 ([k8s-at-home](https://github.com/AurimasNav/k8s-at-home), `gitops/siuksliaveze-snapshot`): a

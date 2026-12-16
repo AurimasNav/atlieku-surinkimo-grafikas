@@ -31,7 +31,10 @@ of order, cells outside the table, a title of another year or waste type than it
 and dates mostly off the day of the week their row names (the wrong year) raise.
 
 The places are read by Routes (aratc.Routes). Next year's file of a kind continues the routes of
-this year whose places it covers (tratc.combine). Writes <out>/schedule.json and
+this year whose places it covers (tratc.combine). skuodas.lt sometimes answers GitHub's runners
+with a page that links no spreadsheet: the daily job then reads the copy of the page and its files
+in pipeline/data (COPY_DIR, save_copy), with a warning that says how old it is, as for Ukmergės r.
+Writes <out>/schedule.json and
 <out>/addresses.json in the format of the Vilniaus r. files.
 Run: python -m schedule_pipeline.skuodas --out ../site/skuodo-r
 """
@@ -41,9 +44,12 @@ from __future__ import annotations
 import argparse
 import io
 import re
+import sys
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import partial
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urljoin, urlsplit
@@ -280,11 +286,77 @@ def select_files(files: list[ScheduleFile], today: date) -> tuple[list[ScheduleF
     return selected, warnings
 
 
+def _get(url: str) -> bytes:
+    # With the project's own user agent (http.USER_AGENT).
+    return http.get(url, timeout=120)
+
+
+# A copy of the page and the files the daily job reads from it, taken from a machine in
+# Lithuania (save_copy, run daily by snapshot.py --copies). skuodas.lt answers some of GitHub's
+# runners with a page that has none of its links ("no mixed waste schedule on the page"): in 5 of
+# 56 main runs from 25 November to 16 December 2026, each time with eku.lt (elektrenai), on the
+# same servers. The page and its files then come from the copy.
+COPY_DIR = snapshot.SKUODAS_COPY_DIR
+# The first bytes of an .xls (an OLE2 file) and an .xlsx (a zip).
+_SPREADSHEET = (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", b"PK\x03\x04")
+
+
+def _download(
+    today: date, get: Callable[[str], bytes]
+) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
+    """The files from the page (get), or NotThePage where the site answers with a page that
+    links no spreadsheet, or with something else than a spreadsheet for one."""
+    page = get(PAGE_URL)
+    found, warnings = find_files(page.decode("utf-8", errors="replace"))
+    if not found and not warnings:
+        raise snapshot.NotThePage(
+            f"no spreadsheet linked on the page (it answered {snapshot.answered(page)})"
+        )
+    try:
+        chosen, notes = select_files(found, today)
+    except build.ValidationError as error:
+        raise build.ValidationError(f"{error} (it answered {snapshot.answered(page)})") from None
+    files = []
+    for file in chosen:
+        content = get(file.url)
+        if not content.startswith(_SPREADSHEET):
+            raise snapshot.NotThePage(
+                f"{file.file_name}: no spreadsheet (it answered {snapshot.answered(content)})"
+            )
+        files.append((file, content))
+    return files, warnings + notes
+
+
 def download(today: date, keep_days: int) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
-    html = http.get(PAGE_URL, timeout=60).decode("utf-8", errors="replace")
-    found, warnings = find_files(html)
-    chosen, notes = select_files(found, today)
-    return [(f, http.get(f.url, timeout=120)) for f in chosen], warnings + notes
+    """The files of this year and later from the page, or where the site doesn't answer, or
+    answers with a page that links no spreadsheet, and there is a copy (COPY_DIR), the copy's,
+    with a warning that says how old it is, as ukmerge.download does."""
+    try:
+        return _download(today, _get)
+    except OSError as error:
+        if not (COPY_DIR / snapshot.SITE_COPY_INDEX).exists():
+            raise
+        files, warnings = _download(today, partial(snapshot.site_copy, COPY_DIR))
+        note = snapshot.site_copy_note(PAGE_URL, error, COPY_DIR, today)
+        print(note, file=sys.stderr)
+        return files, [note, *warnings]
+
+
+def save_copy(folder: Path | None = None, today: date | None = None) -> bool:
+    """Saves the page and the files the daily job would read from it in `folder` (COPY_DIR),
+    for download when the site answers the runner without them: python -m
+    schedule_pipeline.snapshot --copies, daily, so next year's files (December) come within a
+    day. Each file is read first, so a page or file the job can't read fails the refresh. False
+    if the files were those of the copy already there, which is then left as it is."""
+    today = today or snapshot.utc_today()
+    page = _get(PAGE_URL)
+    files, warnings = _download(today, lambda url: page if url == PAGE_URL else _get(url))
+    for warning in warnings:
+        print(f"Skuodo r.: {warning}", file=sys.stderr)
+    for source, content in files:
+        parse_file(source, content)
+    contents = [(source.url, content) for source, content in files]
+    return snapshot.save_site_copy(folder or COPY_DIR, PAGE_URL, page, contents, today)
 
 
 # --- the sheets ------------------------------------------------------------------

@@ -11,3 +11,6 @@
 # The copy of kedainiai.lt's page and documents, named after their URLs (no extension): byte
 # for byte.
 pipeline/data/schedules-kedainiu-r/* binary
+# The copy of eku.lt's pages (elektrenai), named after their URLs: byte for byte, as the refresh
+# compares the schedule pages' bytes (their CRLF line ends too).
+pipeline/data/schedules-elektrenu-sav/* binary
