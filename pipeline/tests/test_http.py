@@ -5,6 +5,7 @@ import io
 import re
 import socket
 import ssl
+import tokenize
 import urllib.error
 import urllib.request
 from datetime import UTC, datetime, timedelta
@@ -254,6 +255,19 @@ def test_posts_and_cookie_openers_retry_alike(monkeypatch):
     assert len(opener.calls) == 2
 
 
+def code(text: str) -> list[str]:
+    """The names and operators of Python source, without its comments and strings (a docstring
+    may quote `<urlopen error timed out>`)."""
+    skip = {tokenize.COMMENT, tokenize.STRING, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT}
+    skip |= {tokenize.DEDENT, tokenize.ENDMARKER}
+    skip |= {
+        getattr(tokenize, n) for n in ("FSTRING_MIDDLE", "TSTRING_MIDDLE") if hasattr(tokenize, n)
+    }
+    return [
+        t.string for t in tokenize.generate_tokens(io.StringIO(text).readline) if t.type not in skip
+    ]
+
+
 def test_every_request_goes_through_open_request():
     # No module opens a URL itself: each goes through http (get, post or open_request). The only
     # other open() is pdfplumber's, of bytes already downloaded.
@@ -262,8 +276,23 @@ def test_every_request_goes_through_open_request():
         if path.name == "http.py":
             continue
         text = path.read_text(encoding="utf-8")
-        assert not re.search(r"\b(urlopen|urlretrieve|HTTPS?Connection)\b", text), path.name
-        assert not re.search(r"(?<!pdfplumber)\.open\(", text), path.name
+        tokens = code(text)
+        assert not {"urlopen", "urlretrieve", "HTTPConnection", "HTTPSConnection"} & set(tokens), (
+            path.name
+        )
+        # A call of .open(…) (an `open` attribute that isn't called is no request).
+        opens = [
+            i
+            for i, t in enumerate(tokens[1:-1], 1)
+            if t == "open" and tokens[i - 1] == "." and tokens[i + 1] == "("
+        ]
+        assert all(tokens[i - 2] == "pdfplumber" for i in opens), path.name
         assert not re.search(
             r"^\s*(import|from)\s+(requests|httpx|urllib3|aiohttp)\b", text, re.M
         ), path.name
+
+
+def test_the_check_finds_a_request_but_not_a_quote():
+    assert "urlopen" in code("with urllib.request.urlopen(url) as r:\n    pass\n")
+    assert "urlopen" not in code('"""A `<urlopen error timed out>` line."""\n# urlopen\n')
+    assert "urlopen" not in code('x = f"{error} <urlopen error>"\n')
