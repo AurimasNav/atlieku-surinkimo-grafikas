@@ -45,4 +45,7 @@ jobs:
           tar -xzf "$name.tar.gz" "$name/promtool"
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
       - run: promtool --version
-      - run: sh docs/monitoring-check.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2 # publishes exact version tags only
+      # The pipeline's environment: the check imports schedule_pipeline.status, whose package
+      # needs the pipeline's dependencies (pdfminer).
+      - run: uv run --project pipeline --locked sh docs/monitoring-check.sh

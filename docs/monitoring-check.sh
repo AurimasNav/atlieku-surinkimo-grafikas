@@ -6,8 +6,9 @@
 #   - every metric the rules use is one the data job writes;
 #   - the rules fire, and stay quiet, as docs/monitoring.test.yml expects (promtool test rules).
 #
-# Usage, from anywhere in the repository: sh docs/monitoring-check.sh
-# Needs promtool (it comes with Prometheus) and python3 on PATH.
+# Usage, from the repository's root: uv run --project pipeline sh docs/monitoring-check.sh
+# Needs promtool (it comes with Prometheus) on PATH, and python3 with the pipeline's dependencies
+# (uv run puts the pipeline's environment first on PATH).
 set -eu
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)

@@ -173,7 +173,7 @@ def test_every_site_copy_is_committed():
     """Each copy the refresh saves is in pipeline/data, where its module reads it."""
     copies = snapshot.site_copies()
     labels = ["Šilutės r.", "Kėdainių r.", "Ukmergės r.", "Širvintų r."]
-    labels += ["Švenčionių r.", "Zarasų r."]
+    labels += ["Švenčionių r.", "Zarasų r.", "Skuodo r.", "Elektrėnų sav."]
     assert [label for label, _, _ in copies] == labels
     for _, save, folder in copies:
         assert callable(save)

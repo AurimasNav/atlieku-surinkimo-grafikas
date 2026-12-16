@@ -25,6 +25,7 @@ import traceback
 from collections.abc import Callable, Collection
 from datetime import UTC, date, datetime
 from functools import partial
+from html import unescape
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
@@ -175,6 +176,9 @@ MOLETAI_ADDRESSES_FILE = DATA_DIR / "address-points-moletu-r.json"
 SKUODAS_MUNICIPALITY = ("Skuodo rajono", 75)
 SKUODAS_REGISTRY_FILE = DATA_DIR / "registry-skuodo-r.json"
 SKUODAS_ADDRESSES_FILE = DATA_DIR / "address-points-skuodo-r.json"
+# A copy of the Skuodo r. page and the files it links: skuodas.lt answers some of GitHub's
+# runners with a page without its links (skuodas.save_copy).
+SKUODAS_COPY_DIR = DATA_DIR / "schedules-skuodo-r"
 # Ukmergės r. (schedule_pipeline.ukmerge).
 UKMERGE_MUNICIPALITY = ("Ukmergės rajono", 81)
 UKMERGE_REGISTRY_FILE = DATA_DIR / "registry-ukmerges-r.json"
@@ -198,6 +202,9 @@ IGNALINA_ADDRESSES_FILE = DATA_DIR / "address-points-ignalinos-r.json"
 ELEKTRENAI_MUNICIPALITY = ("Elektrėnų", 42)
 ELEKTRENAI_REGISTRY_FILE = DATA_DIR / "registry-elektrenu-sav.json"
 ELEKTRENAI_ADDRESSES_FILE = DATA_DIR / "address-points-elektrenu-sav.json"
+# A copy of the Elektrėnų sav. pages: eku.lt, on the same servers as skuodas.lt, answers some of
+# GitHub's runners with a page without its links too (elektrenai.save_copy).
+ELEKTRENAI_COPY_DIR = DATA_DIR / "schedules-elektrenu-sav"
 # Širvintų r. (schedule_pipeline.sirvintos).
 SIRVINTOS_MUNICIPALITY = ("Širvintų rajono", 89)
 SIRVINTOS_REGISTRY_FILE = DATA_DIR / "registry-sirvintu-r.json"
@@ -374,7 +381,16 @@ def site_copies() -> list[tuple[str, Callable[[Path], bool], Path]]:
     save(folder) saves the page and its files there and returns whether the copy changed
     (save_site_copy). A new site adds a line."""
     # They import this module.
-    from . import ecoservice, kedainiai, sirvintos, svencionys, ukmerge, zarasai
+    from . import (
+        ecoservice,
+        elektrenai,
+        kedainiai,
+        sirvintos,
+        skuodas,
+        svencionys,
+        ukmerge,
+        zarasai,
+    )
 
     return [
         ("Šilutės r.", partial(ecoservice.save_copy, ecoservice.SILUTE), SILUTE_COPY_DIR),
@@ -383,7 +399,26 @@ def site_copies() -> list[tuple[str, Callable[[Path], bool], Path]]:
         ("Širvintų r.", sirvintos.save_copy, SIRVINTOS_COPY_DIR),
         ("Švenčionių r.", svencionys.save_copy, SVENCIONYS_COPY_DIR),
         ("Zarasų r.", zarasai.save_copy, ZARASAI_COPY_DIR),
+        ("Skuodo r.", skuodas.save_copy, SKUODAS_COPY_DIR),
+        ("Elektrėnų sav.", elektrenai.save_copy, ELEKTRENAI_COPY_DIR),
     ]
+
+
+_TITLE = re.compile(rb"<title[^>]*>(.*?)</title>", re.I | re.S)
+
+
+class NotThePage(OSError):
+    """The site answered, but not with the page we read: none of its links are there (a bot
+    check or an error page served with HTTP 200, as skuodas.lt and eku.lt give some of GitHub's
+    runners). An OSError, as a refused request is, so a reader with a site copy reads the copy."""
+
+
+def answered(markup: bytes) -> str:
+    """What a page that isn't the one we read answered, for the error: its size and title
+    ("1,234 bytes titled 'Just a moment...'"), to tell a bot check from a changed page."""
+    title = _TITLE.search(markup)
+    named = " ".join(unescape(title[1].decode("utf-8", errors="replace")).split()) if title else ""
+    return f"{len(markup):,} bytes titled {named[:80]!r}" if named else f"{len(markup):,} bytes"
 
 
 def save_copies() -> int:

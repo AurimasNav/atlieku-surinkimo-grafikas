@@ -46,10 +46,12 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from functools import partial
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin
@@ -352,28 +354,102 @@ def download(
     today: date, keep_days: int, get: Callable[[str], bytes] | None = None
 ) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
     """The schedule pages of this year and later ones (or the newest year's). A later year's
-    page that doesn't list its schedules yet is left out, with a warning."""
-    get = get or _get
-    years, warnings = find_years(_Page.read(get(START_URL)))
+    page that doesn't list its schedules yet is left out, with a warning. Where the site doesn't
+    answer, or answers with a page that isn't its list of years (NotThePage), and there is a
+    copy (COPY_DIR), the copy's, with a warning that says how old it is, as ukmerge.download
+    does. `get`: the pages from there instead, no copy."""
+    if get is not None:
+        return _download(today, get)
+    try:
+        return _download(today, _get)
+    except OSError as error:
+        if not (COPY_DIR / snapshot.SITE_COPY_INDEX).exists():
+            raise
+        files, warnings = _download(today, partial(snapshot.site_copy, COPY_DIR))
+        note = snapshot.site_copy_note(START_URL, error, COPY_DIR, today)
+        print(note, file=sys.stderr)
+        return files, [note, *warnings]
+
+
+def _download(
+    today: date, get: Callable[[str], bytes]
+) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
+    """The schedule pages (get), or NotThePage where the site answers any of the pages with one
+    that has neither a title nor a list of pages (a bot check, an error page)."""
+
+    def checked(url: str) -> bytes:
+        content = get(url)
+        page = _Page.read(content)
+        if not page.title and not page.children:
+            where = "" if url == START_URL else f"{url}: "
+            raise snapshot.NotThePage(
+                f"{where}not its page (it answered {snapshot.answered(content)})"
+            )
+        return content
+
+    start = checked(START_URL)
+    first = _Page.read(start)
+    try:
+        years, warnings = find_years(first)
+    except build.ValidationError as error:
+        raise build.ValidationError(f"{error} (it answered {snapshot.answered(start)})") from None
     chosen, notes = select_years(years, today)
     warnings += notes
     sources: list[tuple[SourceFile, bytes]] = []
     for year, url in chosen:
         try:
-            pages, more = _year_pages(year, url, get)
+            pages, more = _year_pages(year, url, checked)
         except NotListed as error:
             if year <= today.year or year == chosen[0][0]:
                 raise
             warnings.append(f"{error}; the page of {year} isn't read yet")
             continue
         warnings += more
-        sources += [(page, get(page.url)) for page in pages]
+        sources += [(page, checked(page.url)) for page in pages]
     return sources, warnings
 
 
 def _get(url: str) -> bytes:
     # With the project's own user agent (http.USER_AGENT).
     return http.get(url, timeout=60)
+
+
+# A copy of the pages the daily job reads, taken from a machine in Lithuania (save_copy, run
+# daily by snapshot.py --copies): eku.lt, on the same servers as skuodas.lt, answers some of
+# GitHub's runners with a page that isn't one of its pages, in main runs each time with
+# skuodas.lt (5 of 56 main runs from 25 November to 16 December 2026). The list is the copy's
+# page, the other pages its files, under the numbers their URLs end with ("652").
+COPY_DIR = snapshot.ELEKTRENAI_COPY_DIR
+# The form's one-time token in every page (<input type="hidden" name="SITEXSRF141" value="...">),
+# new at each request: left out of the copy, so the same schedules make the same copy.
+_TOKEN = re.compile(rb'(<input\b[^>]*\bname="[^"]*(?:xsrf|csrf)[^"]*"[^>]*\bvalue=")[^"]*', re.I)
+
+
+def save_copy(folder: Path | None = None, today: date | None = None) -> bool:
+    """Saves the pages the daily job would read in `folder` (COPY_DIR), for download when the
+    site answers the runner without them: python -m schedule_pipeline.snapshot --copies, daily,
+    so next year's pages come within a day. Each schedule page is read first, so pages the job
+    can't read fail the refresh. The years' pages and the lists under them count as pages: their
+    markup alone is no change; the schedule pages' content is. False if nothing changed, and the
+    copy there is then left as it is."""
+    today = today or snapshot.utc_today()
+    fetched: dict[str, bytes] = {}
+
+    def get(url: str) -> bytes:
+        fetched[url] = snapshot.redact(_TOKEN.sub(rb"\1", _get(url)))
+        return fetched[url]
+
+    files, warnings = _download(today, get)
+    for warning in warnings:
+        print(f"Elektrėnų sav.: {warning}", file=sys.stderr)
+    for source, content in files:
+        parse_file(source, content)
+    start = fetched.pop(START_URL)
+    schedules = {source.url for source, _ in files}
+    others = [url for url in fetched if url not in schedules]
+    return snapshot.save_site_copy(
+        folder or COPY_DIR, START_URL, start, list(fetched.items()), today, others
+    )
 
 
 # --- the tables ------------------------------------------------------------------
