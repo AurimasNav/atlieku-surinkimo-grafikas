@@ -229,9 +229,12 @@ starts, its routes continue this year's whose places they cover. If no newer fil
 when a year ends, its routes keep their last dates and the build warns ("no mixed waste schedule
 for 2027 on the page"). Installed apps find `skuodo-r/` through `regions.json` (below).
 skuodas.lt sometimes answers GitHub's runners with a page that links no spreadsheet (HTTP 200;
-on the same runs as eku.lt, below): the build then reads the copy of the page and its files in
-`pipeline/data/schedules-skuodo-r/` that the daily refresh takes (as for Kėdainių r.), with a
-build warning that says what the site answered and how old the copy is.
+in main runs each time with eku.lt, below): the build then reads the copy of the page and its
+files in `pipeline/data/schedules-skuodo-r/` that the daily refresh takes (as for Kėdainių r.),
+with a build warning that says what the site answered and how old the copy is. A page that
+changed for good (links, but not a spreadsheet of each kind) still fails the build. If the
+cluster gets the bot page too, the refresh fails (`KubeJobFailed`) while the builds keep reading
+the copy, so it doesn't show as `ScheduleDataStale`.
 
 `ukmerge` is Ukmergės r., from the PDFs of UAB „Ukmergės autobusų parkas“ on the
 municipality's page: mixed waste, packaging and glass of the town and of the district, a file
@@ -293,11 +296,13 @@ until its year starts); until then, its routes continue this year's whose places
 If no newer year is listed when a year ends, its routes keep their last dates and the build
 warns ("no page of 2027"). Installed apps find `elektrenu-sav/` through `regions.json` (below).
 eku.lt, on the same servers as skuodas.lt, sometimes answers GitHub's runners with a page that
-isn't its list of years (in 5 of about 50 main runs from 25 November to 16 December 2026, always
-with skuodas.lt): the build then reads the copy of the pages in
+isn't one of its pages (in 5 of 56 main runs from 25 November to 16 December 2026, each time with
+skuodas.lt): the build then reads the copy of the pages in
 `pipeline/data/schedules-elektrenu-sav/` that the daily refresh takes, with a build warning that
 says what the site answered and how old the copy is. The copy leaves out the pages' one-time form
-token, so it changes only when a schedule page does.
+token, so it changes only when a schedule page does. A list that changed for good (no year's page)
+still fails the build. If the cluster gets the bot page too, the refresh fails (`KubeJobFailed`)
+while the builds keep reading the copy, so it doesn't show as `ScheduleDataStale`.
 
 `sirvintos` is Širvintų r., from the PDFs on the municipality's two pages: mixed waste for
 periods of their own (May to April until 2026, then April to June and June to December 2026),
@@ -954,8 +959,9 @@ or the tests change. They must parse, use only metrics the data job writes, and 
 scenarios in [`monitoring.test.yml`](monitoring.test.yml) with the 15-minute scrape above:
 stale data, a failing fetch, a schedule running out, fewer places, new warnings, a vanished
 source (with and without the list of expected sources), a source removed or added on purpose
-and healthy data. Run the same locally with `sh docs/monitoring-check.sh` (needs
-promtool and python3).
+and healthy data. Run the same locally with
+`uv run --project pipeline sh docs/monitoring-check.sh` from the repository's root (needs
+promtool and uv).
 
 ## Grafana without Prometheus
 

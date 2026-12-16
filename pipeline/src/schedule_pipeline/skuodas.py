@@ -293,23 +293,38 @@ def _get(url: str) -> bytes:
 
 # A copy of the page and the files the daily job reads from it, taken from a machine in
 # Lithuania (save_copy, run daily by snapshot.py --copies). skuodas.lt answers some of GitHub's
-# runners with a page that has none of its links ("no mixed waste schedule on the page"), and
-# eku.lt (elektrenai), on the same servers, at the same time: in 5 of about 50 main runs from
-# 25 November to 16 December 2026. The page and its files then come from the copy.
+# runners with a page that has none of its links ("no mixed waste schedule on the page"): in 5 of
+# 56 main runs from 25 November to 16 December 2026, each time with eku.lt (elektrenai), on the
+# same servers. The page and its files then come from the copy.
 COPY_DIR = snapshot.SKUODAS_COPY_DIR
+# The first bytes of an .xls (an OLE2 file) and an .xlsx (a zip).
+_SPREADSHEET = (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", b"PK\x03\x04")
 
 
 def _download(
     today: date, get: Callable[[str], bytes]
 ) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
+    """The files from the page (get), or NotThePage where the site answers with a page that
+    links no spreadsheet, or with something else than a spreadsheet for one."""
     page = get(PAGE_URL)
     found, warnings = find_files(page.decode("utf-8", errors="replace"))
     if not found and not warnings:
         raise snapshot.NotThePage(
             f"no spreadsheet linked on the page (it answered {snapshot.answered(page)})"
         )
-    chosen, notes = select_files(found, today)
-    return [(f, get(f.url)) for f in chosen], warnings + notes
+    try:
+        chosen, notes = select_files(found, today)
+    except build.ValidationError as error:
+        raise build.ValidationError(f"{error} (it answered {snapshot.answered(page)})") from None
+    files = []
+    for file in chosen:
+        content = get(file.url)
+        if not content.startswith(_SPREADSHEET):
+            raise snapshot.NotThePage(
+                f"{file.file_name}: no spreadsheet (it answered {snapshot.answered(content)})"
+            )
+        files.append((file, content))
+    return files, warnings + notes
 
 
 def download(today: date, keep_days: int) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:

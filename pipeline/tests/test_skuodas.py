@@ -180,8 +180,26 @@ def test_the_copy_when_the_site_answers_without_the_page(tmp_path, monkeypatch):
         return page if url == skuodas.PAGE_URL else serve(url)
 
     monkeypatch.setattr(skuodas.http, "get", changed)
-    with pytest.raises(build.ValidationError, match="no glass schedule on the page"):
+    with pytest.raises(
+        build.ValidationError, match="no glass schedule on the page \\(it answered [0-9,]+ bytes"
+    ):
         skuodas.download(TODAY, 31)
+    # Nor a page that links only spreadsheets of no kind we read.
+    no_kind = b'<html><body><p><a href="/x.xlsx">Kitos atliekos 2026 m.</a></p></body></html>'
+    monkeypatch.setattr(skuodas.http, "get", lambda url, timeout=0: no_kind)
+    with pytest.raises(build.ValidationError, match="no mixed waste schedule on the page"):
+        skuodas.download(TODAY, 31)
+    # A spreadsheet answered with a page, after the page: the copy.
+
+    def not_a_spreadsheet(url, timeout=0):
+        return NOT_THE_PAGE if url.endswith("cia-2.xlsx") else serve(url)
+
+    monkeypatch.setattr(skuodas.http, "get", not_a_spreadsheet)
+    files, warnings = skuodas.download(TODAY, 31)
+    assert len(files) == 3
+    assert warnings[0].startswith(
+        f"{skuodas.PAGE_URL}: unavailable (cia-2.xlsx: no spreadsheet (it answered 73 bytes"
+    )
 
 
 def test_a_copy_of_a_page_the_job_cant_read_isnt_saved(tmp_path, monkeypatch):

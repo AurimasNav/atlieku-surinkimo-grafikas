@@ -538,6 +538,49 @@ def test_the_copy_when_the_site_answers_without_its_page(tmp_path, monkeypatch):
         elektrenai.download(TODAY, 31)
 
 
+def test_which_answers_read_the_copy(tmp_path, monkeypatch):
+    """Any page answered with neither a title nor a list of pages reads the copy; a page with
+    one of them is the site's own, read or failed on as it is."""
+    copy = tmp_path / "copy"
+    key = b"AIza" + b"Sy" + b"0123456789abcdefghijKLMNOPQRS_-xy"
+
+    def with_key(url, timeout=0):
+        page = serve(url)
+        return page.replace(b"</body>", b"<script>k='" + key + b"'</script></body>")
+
+    monkeypatch.setattr(elektrenai.http, "get", with_key)
+    assert elektrenai.save_copy(copy, TODAY)
+    # The schedule pages' Google keys are left out too.
+    assert key not in (copy / "656").read_bytes()
+    assert b"AIza_REDACTED" in (copy / "656").read_bytes()
+    monkeypatch.setattr(elektrenai, "COPY_DIR", copy)
+
+    def answering(changed_url, content):
+        def get(url, timeout=0):
+            return content if url.endswith(changed_url) else serve(url)
+
+        return get
+
+    # A schedule page answered with a bot check, after the list: the copy.
+    monkeypatch.setattr(elektrenai.http, "get", answering("/656", NOT_THE_PAGE))
+    files, warnings = elektrenai.download(TODAY, 31)
+    assert len(files) == 2 and warnings[0].startswith(
+        f"{elektrenai.START_URL}: unavailable (https://www.eku.lt/2026-m./rusiuoju-buitines-"
+        "atliekas/buitiniu-atlieku-isvezimo-grafikas/656: not its page (it answered 73 bytes"
+    )
+    # The list with its title but without the list of pages: a changed page, no copy.
+    start = fixture("elektrenai/grafikai.html")
+    no_list = start.replace(b"childlist_cont", b"other_cont")
+    monkeypatch.setattr(elektrenai.http, "get", answering("/569", no_list))
+    with pytest.raises(build.ValidationError, match="no year's page"):
+        elektrenai.download(TODAY, 31)
+    # The list without its title: the site's own, read as it is.
+    no_title = start.replace(b"main_title", b"other_title")
+    monkeypatch.setattr(elektrenai.http, "get", answering("/569", no_title))
+    files, warnings = elektrenai.download(TODAY, 31)
+    assert len(files) == 2 and not any("used the copy" in w for w in warnings)
+
+
 def test_the_committed_copy_can_be_built(monkeypatch):
     """The copy in pipeline/data, as the daily job reads it when the site answers without its
     page (it is refreshed, so only that it builds: build_dataset checks the counts)."""

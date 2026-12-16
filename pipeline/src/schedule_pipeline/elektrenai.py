@@ -374,11 +374,21 @@ def download(
 def _download(
     today: date, get: Callable[[str], bytes]
 ) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
-    start = get(START_URL)
+    """The schedule pages (get), or NotThePage where the site answers any of the pages with one
+    that has neither a title nor a list of pages (a bot check, an error page)."""
+
+    def checked(url: str) -> bytes:
+        content = get(url)
+        page = _Page.read(content)
+        if not page.title and not page.children:
+            where = "" if url == START_URL else f"{url}: "
+            raise snapshot.NotThePage(
+                f"{where}not its page (it answered {snapshot.answered(content)})"
+            )
+        return content
+
+    start = checked(START_URL)
     first = _Page.read(start)
-    if not first.title and not first.children:
-        # No title and no list of pages: not the site's page (a bot check, an error page).
-        raise snapshot.NotThePage(f"not its page (it answered {snapshot.answered(start)})")
     try:
         years, warnings = find_years(first)
     except build.ValidationError as error:
@@ -388,14 +398,14 @@ def _download(
     sources: list[tuple[SourceFile, bytes]] = []
     for year, url in chosen:
         try:
-            pages, more = _year_pages(year, url, get)
+            pages, more = _year_pages(year, url, checked)
         except NotListed as error:
             if year <= today.year or year == chosen[0][0]:
                 raise
             warnings.append(f"{error}; the page of {year} isn't read yet")
             continue
         warnings += more
-        sources += [(page, get(page.url)) for page in pages]
+        sources += [(page, checked(page.url)) for page in pages]
     return sources, warnings
 
 
@@ -406,9 +416,9 @@ def _get(url: str) -> bytes:
 
 # A copy of the pages the daily job reads, taken from a machine in Lithuania (save_copy, run
 # daily by snapshot.py --copies): eku.lt, on the same servers as skuodas.lt, answers some of
-# GitHub's runners with a page that isn't its list of years, at the same runs as skuodas.lt
-# (5 of about 50 main runs from 25 November to 16 December 2026). The list is the copy's page,
-# the other pages its files, under the numbers their URLs end with ("652").
+# GitHub's runners with a page that isn't one of its pages, in main runs each time with
+# skuodas.lt (5 of 56 main runs from 25 November to 16 December 2026). The list is the copy's
+# page, the other pages its files, under the numbers their URLs end with ("652").
 COPY_DIR = snapshot.ELEKTRENAI_COPY_DIR
 # The form's one-time token in every page (<input type="hidden" name="SITEXSRF141" value="...">),
 # new at each request: left out of the copy, so the same schedules make the same copy.
