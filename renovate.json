@@ -17,7 +17,7 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "Minor, patch, digest and pin updates merge by themselves: one group a week (Monday morning), merged by Renovate once every check on it is green, the Android build and the smoke test included. Renovate merges it itself (platformAutomerge off): GitHub's auto-merge would merge once the required check and build pass, before android and smoke finish. One group a week means at most one Play internal release a week from these updates (a merge that touches app/ makes one) and one 25-minute Android build instead of one per update. A group with a red check stays open for a person. Majors, and everything that must match the Expo SDK (npx expo install --check: expo's bundledNativeModules.json) or React Native, are left out (the negated names) and stay manual.",
+      "description": "Minor, patch, digest and pin updates merge by themselves: one group a week (Monday morning), merged by Renovate once every check on it is green, the Android build and the smoke test included. Renovate merges it itself (platformAutomerge off): GitHub's auto-merge would merge once the required check and build pass, before android and smoke finish. One group a week means at most one Play internal release a week from these updates (a merge that touches app/ or release.yml makes one) and one 25-minute Android build instead of one per update. A group with a red check stays open for a person. Majors, and everything that must match the Expo SDK (npx expo install --check: expo's bundledNativeModules.json plus the SDK's relatedPackages) or React Native, are left out (the negated names) and stay manual.",
       "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
       "matchPackageNames": [
         "!expo",
@@ -25,10 +25,14 @@
         "!@expo/*",
         "!jest-expo",
         "!eslint-config-expo",
+        "!babel-preset-expo",
         "!sentry-expo",
         "!react",
         "!react-dom",
         "!react-server-dom-webpack",
+        "!@types/react-dom",
+        "!metro",
+        "!metro-*",
         "!*react-native*",
         "!@*/*react-native*",
         "!@react-native/*",
@@ -43,14 +47,27 @@
       ],
       "groupName": "non-major dependencies",
       "groupSlug": "non-major",
-      "schedule": ["before 6am on monday"],
+      "schedule": ["* 0-5 * * 1"],
       "automerge": true,
       "automergeType": "pr",
+      "automergeStrategy": "merge-commit",
       "platformAutomerge": false
     },
     {
-      "description": "npm releases wait 3 days before Renovate offers them: a broken or hijacked release is usually pulled within that time, before it could merge by itself.",
-      "matchDatasources": ["npm"],
+      "description": "The pipeline side (its Python packages, and the actions and promtool of the data and monitoring workflows) in a group of its own, same schedule and auto-merge: its live builds depend on the providers' sites and its ruff can change lint and format, so a red check there holds only these, and the app's group doesn't run the live builds. It touches neither app/ nor release.yml, so it makes no Play release.",
+      "matchFileNames": ["pipeline/**", ".github/workflows/schedule-data*.yml", ".github/workflows/monitoring.yml"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "pipeline non-major dependencies",
+      "groupSlug": "pipeline-non-major"
+    },
+    {
+      "description": "The pipeline's Python dependencies are >= floors: with the default range strategy (replace) a new release still fits, so Renovate never offered one. Update uv.lock within the ranges instead.",
+      "matchManagers": ["pep621"],
+      "rangeStrategy": "update-lockfile"
+    },
+    {
+      "description": "npm and PyPI releases wait 3 days before Renovate offers them: a broken or hijacked release is usually pulled within that time, before it could merge by itself.",
+      "matchDatasources": ["npm", "pypi"],
       "matchUpdateTypes": ["minor", "patch"],
       "minimumReleaseAge": "3 days"
     }
