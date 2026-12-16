@@ -43,6 +43,24 @@ def test_metrics_for_both_sources(tmp_path):
     assert published["sources"]["kauno"]["areas"] == {"food": 13, "household": 43}
 
 
+def test_metrics_have_the_register_snapshot_date(tmp_path, monkeypatch):
+    # The oldest committed register snapshot, which the builds read (ScheduleDataRegisterOld).
+    (tmp_path / "schedule.json").write_text(
+        json.dumps({"generatedAt": "2026-12-16T04:20:00+00:00", "areas": [], "locations": []}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(status.snapshot, "register_taken_at", lambda: "2026-12-01")
+    assert status.main(["--site", str(tmp_path)]) == 0
+    text = (tmp_path / "metrics.txt").read_text(encoding="utf-8")
+    assert "\nsiuksliaveze_register_snapshot_timestamp_seconds 1796083200\n" in text
+    published = json.loads((tmp_path / "status.json").read_text(encoding="utf-8"))
+    assert published["registerTakenAt"] == "2026-12-01"
+    # Without a date (no snapshot), no sample.
+    assert "\nsiuksliaveze_register_snapshot_timestamp_seconds " not in status.metrics(
+        {"checkedAt": "2026-12-16T05:00:00+00:00", "sources": {}}
+    )
+
+
 def test_kaisiadorys_is_a_source_of_its_own(tmp_path):
     # Published in kauno-r/ with Kauno r. (schedule_pipeline.svara), counted apart.
     (tmp_path / "kauno-r").mkdir()

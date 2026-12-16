@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 from test_parsers import FIXTURES, fixture
 
-from schedule_pipeline import build, regions, sirvintos, snapshot, status
+from schedule_pipeline import regions, sirvintos, snapshot, status
 from schedule_pipeline.build import ValidationError, build_dataset, merge_parts
 from schedule_pipeline.registry import Registry
 
@@ -807,8 +807,6 @@ def refused(url, timeout=0):
 
 def test_main_writes_the_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(sirvintos.http, "get", serve)
-    monkeypatch.setattr(sirvintos.raseiniai.address_register, "fetch", refused)
-    monkeypatch.setattr(sirvintos.raseiniai.address_points, "fetch", refused)
     assert sirvintos.main(["--out", str(tmp_path)]) == 0
     data = json.loads((tmp_path / "schedule.json").read_text(encoding="utf-8"))
     assert [p["id"] for p in data["providers"]] == ["sirvintos"]
@@ -886,6 +884,5 @@ def test_the_committed_copy_can_be_built(monkeypatch):
 
 def test_pages_without_the_files_fail(tmp_path, monkeypatch):
     monkeypatch.setattr(sirvintos.http, "get", lambda url, timeout=0: b"<html></html>")
-    monkeypatch.setattr(build, "live_or_snapshot", lambda name, live, snap: (snap()[0], None))
     assert sirvintos.main(["--out", str(tmp_path)]) == 1
     assert not (tmp_path / "schedule.json").exists()

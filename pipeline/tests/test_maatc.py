@@ -1121,13 +1121,8 @@ def test_a_municipality_that_fails_keeps_its_published_part(parts, tmp_path, mon
             raise OSError("HTTP Error 503: Service Unavailable")
         return serve(url)
 
-    def blocked(*args):
-        raise OSError("HTTP Error 403: Forbidden")
-
     monkeypatch.setattr(maatc, "MUNICIPALITIES", two)
     monkeypatch.setattr(maatc.http, "get", get)
-    monkeypatch.setattr(maatc.address_register, "fetch", blocked)
-    monkeypatch.setattr(maatc.address_points, "fetch", blocked)
     monkeypatch.setattr(build, "load_published", lambda url: lambda: published)
     assert maatc.main(["--out", str(tmp_path)]) == 0
     data = json.loads((tmp_path / "schedule.json").read_text(encoding="utf-8"))

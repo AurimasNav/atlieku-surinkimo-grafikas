@@ -97,8 +97,9 @@ uv run ruff check . && uv run ruff format .
 ```
 
 **Address Register snapshot and site copies.** get.data.gov.lt and registrucentras.lt block
-requests from cloud servers, including GitHub Actions, so the daily job falls back to the
-snapshot in `pipeline/data/`. silute.lt, kedainiai.lt, ukmerge.lt, sirvintos.lt, svencionys.lt
+requests from cloud servers, including GitHub Actions (every try from the daily job got HTTP 500
+or 403 from October to December 2026), so the builds read the snapshot in `pipeline/data/` and
+don't ask them. silute.lt, kedainiai.lt, ukmerge.lt, sirvintos.lt, svencionys.lt
 and zarasai.lt refuse GitHub's runners too, and skuodas.lt and eku.lt sometimes answer them with
 a page without its links, so the job reads copies of their pages and schedule files in
 `pipeline/data/schedules-silutes-r/`, `schedules-kedainiu-r/`, `schedules-ukmerges-r/`,
@@ -107,8 +108,8 @@ and `schedules-elektrenu-sav/` (its build warning says how old they are).
 
 Both are refreshed automatically from the maintainer's cluster in Lithuania
 ([k8s-at-home](https://github.com/AurimasNav/k8s-at-home), `gitops/siuksliaveze-snapshot`): a
-CronJob takes the copies daily at 03:00 UTC, another the register snapshots on the 1st of each
-month. Each opens a PR from a bot branch (`data/site-copies`, `data/address-register`) when
+CronJob takes the copies daily at 03:00 UTC, another the register snapshots every Thursday at
+01:00 UTC, so a newly registered address reaches the app within a week. Each opens a PR from a bot branch (`data/site-copies`, `data/address-register`) when
 something changed and merges it once `check` and `build` pass, so a new schedule file is
 published the same morning. A copy whose files didn't change is left as it is, its `takenAt`
 too, even if the page's markup did, so most days there is no PR. Google API keys in the saved
@@ -125,9 +126,12 @@ uv run python -m schedule_pipeline.snapshot --register  # the Address Register s
 uv run python -m schedule_pipeline.snapshot             # both
 ```
 
-The job summary says which source was used and asks for a refresh when the register snapshot
-is over 60 days old (two missed monthly runs). It asks for none for a site copy: an unchanged
-copy keeps its date, so its age is how long the site's files have stayed the same.
+The job summary gives the register snapshot's date and asks for a refresh from 10 days
+old (a missed weekly run and three days); `metrics.txt` publishes the date of the oldest one
+(`siuksliaveze_register_snapshot_timestamp_seconds`), and `ScheduleDataRegisterOld` fires that day
+(at 06:30 UTC) until a refresh is published ([docs/monitoring.md](docs/monitoring.md)). It asks for none for a
+site copy: an unchanged copy keeps its date, so its age is how long the site's files have stayed
+the same.
 
 **Location matching** (`locations.py`) links each Address Register settlement and street to
 its row in every schedule. The job summary on the Actions tab shows how many places resolve

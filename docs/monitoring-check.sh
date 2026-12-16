@@ -39,6 +39,7 @@ from schedule_pipeline import status  # noqa: E402
 text = status.metrics(
     {
         "checkedAt": "2026-11-21T04:20:00+00:00",
+        "registerTakenAt": "2026-11-18",
         "expected": ["mazeikiai"],
         "sources": {
             "mazeikiai": {

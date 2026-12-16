@@ -116,7 +116,6 @@ def test_a_failing_provider_build_passes_its_error_on(github, monkeypatch, tmp_p
     # Ignalinos r. with a page that links no files: the build fails, and its step's output is
     # the error the step after it shows.
     monkeypatch.setattr(ignalina.http, "get", failing_page)
-    monkeypatch.setattr(build, "live_or_snapshot", lambda name, live, snap: (snap()[0], None))
     assert failure.run(lambda: ignalina.main(["--out", str(tmp_path / "out")])) == 1
     (error,) = outputs(github["output"]).values()
     assert error.startswith("ValidationError: ")

@@ -570,12 +570,7 @@ def test_a_municipality_that_fails_keeps_its_published_part(parts, tmp_path, mon
             raise OSError("HTTP Error 503: Service Unavailable")
         return serve(url)
 
-    def blocked(*args):
-        raise OSError("HTTP Error 403: Forbidden")
-
     monkeypatch.setattr(ecoservice.http, "get", get)
-    monkeypatch.setattr(ecoservice.address_register, "fetch", blocked)
-    monkeypatch.setattr(ecoservice.address_points, "fetch", blocked)
     monkeypatch.setattr(build, "load_published", lambda url: lambda: published)
     assert ecoservice.main(["--region", "ecoservice", "--out", str(tmp_path)]) == 0
     data = json.loads((tmp_path / "schedule.json").read_text(encoding="utf-8"))

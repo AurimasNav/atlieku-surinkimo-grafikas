@@ -70,7 +70,6 @@ import pdfplumber
 
 from . import addresses as address_points
 from . import aratc, build, failure, http, snapshot, tratc
-from . import registry as address_register
 from .dates import WEEKDAY_NAMES
 from .locations import _STREET_TYPE, Clause, Index, _section_parts
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
@@ -828,15 +827,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    name, code = MUNICIPALITY.register
-    registry, registry_note = build.live_or_snapshot(
+    registry, registry_note = build.from_snapshot(
         "Address Register",
-        partial(address_register.fetch, name),
         partial(snapshot.load_registry, MUNICIPALITY.registry_file),
     )
-    points, points_note = build.live_or_snapshot(
+    points, points_note = build.from_snapshot(
         "Address points",
-        partial(address_points.fetch, code),
         partial(snapshot.load_points, MUNICIPALITY.addresses_file),
     )
     loader = None if args.strict else cache(build.load_published(args.published))
