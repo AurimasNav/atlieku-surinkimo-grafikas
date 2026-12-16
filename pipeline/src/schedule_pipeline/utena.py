@@ -75,7 +75,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 import pdfplumber
 
-from . import aratc, build, http, maatc, raseiniai, snapshot, tratc
+from . import aratc, build, failure, http, maatc, raseiniai, snapshot, tratc
 from .dates import WEEKDAY_NAMES, month_end
 from .locations import _STREET_TYPES, Index, _street_type, street_key
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
@@ -832,4 +832,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(failure.run(main))

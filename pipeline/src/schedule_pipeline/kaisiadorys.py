@@ -99,7 +99,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 import pdfplumber
 
-from . import build, http, maatc, raseiniai, snapshot
+from . import build, failure, http, maatc, raseiniai, snapshot
 from .dates import WEEKDAY_NAMES, assign_years, find_year, parse_month
 from .locations import (
     _ROW_HEAD,
@@ -857,4 +857,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(failure.run(main))

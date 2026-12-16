@@ -1239,6 +1239,8 @@ def test_without_ekonovus_its_published_part_is_kept(monkeypatch, tmp_path, caps
     out = capsys.readouterr().out
     assert "::warning::The Ekonovus part of the Kauno r. build failed; the data published on" in out
     assert "Today's read failed (published data from" in out
+    # Its traceback in a collapsed group of the log.
+    assert "::group::Traceback: the Ekonovus part of the Kauno r. build\n::stop-commands::" in out
 
 
 def run_main_only_ekonovus(monkeypatch, tmp_path, out, ekonovus_fails=False):
@@ -1408,7 +1410,8 @@ def test_strict_fails_without_ekonovus(monkeypatch, tmp_path, capsys):
     out = tmp_path / "kauno-r"
     assert run_main(monkeypatch, tmp_path, out, "--strict", ekonovus_fails=True) == 1
     assert not out.exists()
-    assert "Validation failed: Ekonovus: no Power BI report" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "Validation failed: Ekonovus: ValidationError: no Power BI report on the page\n" in err
     assert run_main(monkeypatch, tmp_path, out, "--strict") == 0
     assert [p["id"] for p in schedule(out)["providers"]] == ["kauno-svara", "ekonovus"]
 
