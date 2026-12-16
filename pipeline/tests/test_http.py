@@ -268,6 +268,26 @@ def code(text: str) -> list[str]:
     ]
 
 
+def opened_url(tokens: list[str]) -> bool:
+    """Whether the code calls an opener's .open(…): `opener.open(`, `self.opener.open(`, or
+    `build_opener(…).open(`."""
+    for i, token in enumerate(tokens[2:-1], 2):
+        if token != "open" or tokens[i - 1] != "." or tokens[i + 1] != "(":
+            continue
+        if "opener" in tokens[i - 2].lower():
+            return True
+        if tokens[i - 2] == ")":  # the result of a call: whose?
+            depth, k = 0, i - 2
+            while k >= 0:
+                depth += {")": 1, "(": -1}.get(tokens[k], 0)
+                if depth == 0:
+                    break
+                k -= 1
+            if k > 0 and tokens[k - 1] == "build_opener":
+                return True
+    return False
+
+
 def test_every_request_goes_through_open_request():
     # No module opens a URL itself: each goes through http (get, post or open_request). The only
     # other open() is pdfplumber's, of bytes already downloaded.
@@ -280,19 +300,19 @@ def test_every_request_goes_through_open_request():
         assert not {"urlopen", "urlretrieve", "HTTPConnection", "HTTPSConnection"} & set(tokens), (
             path.name
         )
-        # A call of .open(…) (an `open` attribute that isn't called is no request).
-        opens = [
-            i
-            for i, t in enumerate(tokens[1:-1], 1)
-            if t == "open" and tokens[i - 1] == "." and tokens[i + 1] == "("
-        ]
-        assert all(tokens[i - 2] == "pdfplumber" for i in opens), path.name
+        # An opener's .open(…): an OpenerDirector, by name or straight from build_opener(…).
+        # (A file's or a PDF's .open(…) is no request.)
+        assert not opened_url(tokens), path.name
         assert not re.search(
             r"^\s*(import|from)\s+(requests|httpx|urllib3|aiohttp)\b", text, re.M
         ), path.name
 
 
 def test_the_check_finds_a_request_but_not_a_quote():
+    assert opened_url(code("opener.open(r)\n")) and opened_url(code("self.opener.open(r)\n"))
+    assert opened_url(code("urllib.request.build_opener(h).open(r)\n"))
+    assert not opened_url(code("path.open('rb')\npdfplumber.open(io.BytesIO(b))\n"))
+    assert not opened_url(code("Path(x).open()\nself.open = []\n"))
     assert "urlopen" in code("with urllib.request.urlopen(url) as r:\n    pass\n")
     assert "urlopen" not in code('"""A `<urlopen error timed out>` line."""\n# urlopen\n')
     assert "urlopen" not in code('x = f"{error} <urlopen error>"\n')
