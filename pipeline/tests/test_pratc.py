@@ -923,6 +923,10 @@ def test_a_bracket_after_a_comma_and_a_full_stop_for_a_space():
         assert read_row(text, pratc.PANEVEZIO_R, unknown) == [
             "Paežerys I: Kedrų g., Medeinos g., Miglės g."
         ]
+    # Not when the names before the last aren't bare names: a house stays a house.
+    assert read_row(
+        "Panevėžio sen.: Paežerio I k. (Medeinos g. 1, Kedrų g.)", pratc.PANEVEZIO_R, unknown
+    ) == ["Paežerys I: Kedrų g.", "Paežerys I: Medeinos g. (some houses)"]
     assert unknown == []
     # A bracket with names it can't read as streets of one settlement stays unknown, rather
     # than giving the village some of them (Paežerys I has no Ievų g.).
