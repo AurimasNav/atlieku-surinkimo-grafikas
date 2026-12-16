@@ -1,5 +1,15 @@
+import email.message
+import email.utils
+import errno
 import io
+import re
+import socket
+import ssl
 import urllib.error
+import urllib.request
+from datetime import UTC, datetime, timedelta
+from http.client import IncompleteRead, RemoteDisconnected
+from pathlib import Path
 
 import pytest
 
@@ -14,7 +24,19 @@ class FakeResponse(io.BytesIO):
         return False
 
 
-def fake_urlopen(outcomes):
+class Clock:
+    """Seconds spent: each attempt that times out takes its timeout, each pause its length."""
+
+    def __init__(self):
+        self.now = 0.0
+        self.waits: list[float] = []
+
+    def sleep(self, seconds):
+        self.waits.append(seconds)
+        self.now += seconds
+
+
+def fake_urlopen(outcomes, clock=None):
     """Returns a urlopen replacement that raises/returns the given outcomes in order."""
     calls = []
 
@@ -22,36 +44,186 @@ def fake_urlopen(outcomes):
         calls.append(request.full_url)
         outcome = outcomes[len(calls) - 1]
         if isinstance(outcome, Exception):
+            if clock and http.no_answer(outcome):
+                clock.now += timeout
             raise outcome
         return FakeResponse(outcome)
 
     return urlopen, calls
 
 
-def http_error(code):
-    return urllib.error.HTTPError("https://example.test", code, "error", {}, None)
+def http_error(code, retry_after=None):
+    headers = email.message.Message()
+    if retry_after is not None:
+        headers["Retry-After"] = retry_after
+    return urllib.error.HTTPError("https://example.test", code, "error", headers, None)
+
+
+def timed_out():
+    return urllib.error.URLError(TimeoutError("timed out"))
 
 
 def test_retries_server_errors_then_succeeds(monkeypatch):
-    urlopen, calls = fake_urlopen([http_error(500), urllib.error.URLError("reset"), b"ok"])
+    reset = urllib.error.URLError(ConnectionResetError(104, "Connection reset by peer"))
+    urlopen, calls = fake_urlopen([http_error(500), reset, b"ok"])
     monkeypatch.setattr(http.urllib.request, "urlopen", urlopen)
     waits = []
     assert http.get("https://example.test", sleep=waits.append) == b"ok"
     assert len(calls) == 3
-    assert waits == [2, 4]
+    assert waits == [5, 20]
 
 
-def test_does_not_retry_client_errors(monkeypatch):
-    urlopen, calls = fake_urlopen([http_error(404)])
+@pytest.mark.parametrize(
+    "error",
+    [
+        timed_out(),
+        TimeoutError("timed out"),
+        urllib.error.URLError(ConnectionRefusedError(111, "Connection refused")),
+        urllib.error.URLError(socket.gaierror(-3, "Temporary failure in name resolution")),
+        urllib.error.URLError(OSError(errno.ENETUNREACH, "Network is unreachable")),
+        RemoteDisconnected("Remote end closed connection without response"),
+        IncompleteRead(b"half"),
+        http_error(408),
+        http_error(429),
+        http_error(502),
+        http_error(503),
+        http_error(504),
+        http_error(520),
+    ],
+    ids=repr,
+)
+def test_retries_what_may_pass(monkeypatch, error):
+    urlopen, calls = fake_urlopen([error, b"ok"])
     monkeypatch.setattr(http.urllib.request, "urlopen", urlopen)
-    with pytest.raises(urllib.error.HTTPError):
-        http.get("https://example.test", sleep=lambda _: None)
-    assert len(calls) == 1
+    waits = []
+    assert http.get("https://example.test", sleep=waits.append) == b"ok"
+    assert len(calls) == 2 and waits == [5]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        http_error(400),
+        http_error(401),
+        http_error(403),
+        http_error(404),
+        http_error(410),
+        urllib.error.URLError("unknown url type: htp"),
+        urllib.error.URLError(FileNotFoundError(2, "No such file or directory")),
+        urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed")),
+    ],
+    ids=repr,
+)
+def test_does_not_retry_what_wont_pass(monkeypatch, error):
+    # A site that refuses the runners (403) falls back to its copy at once.
+    urlopen, calls = fake_urlopen([error])
+    monkeypatch.setattr(http.urllib.request, "urlopen", urlopen)
+    waits = []
+    with pytest.raises(type(error)):
+        http.get("https://example.test", sleep=waits.append)
+    assert len(calls) == 1 and waits == []
 
 
 def test_gives_up_after_the_last_attempt(monkeypatch):
-    urlopen, calls = fake_urlopen([http_error(503)] * http.ATTEMPTS)
+    urlopen, calls = fake_urlopen([http_error(503)] * http.ATTEMPTS + [b"ok"])
     monkeypatch.setattr(http.urllib.request, "urlopen", urlopen)
     with pytest.raises(urllib.error.HTTPError):
-        http.get("https://example.test", sleep=lambda _: None)
-    assert len(calls) == http.ATTEMPTS
+        http.get("https://example.test/a", sleep=lambda _: None)
+    assert len(calls) == http.ATTEMPTS == 3
+    # The host answered (with an error): its other files are still asked for.
+    assert http.get("https://example.test/b", sleep=lambda _: None) == b"ok"
+
+
+def test_a_host_that_doesnt_answer_isnt_asked_again(monkeypatch):
+    # tratc.lt on 16 Dec 2026: every request timed out. The first request costs its attempts;
+    # the later ones to the same host fail at once; another host is still asked.
+    clock = Clock()
+    urlopen, calls = fake_urlopen([timed_out()] * 3 + [b"other"], clock)
+    monkeypatch.setattr(http.urllib.request, "urlopen", urlopen)
+    for municipality in ("mazeikiai", "telsiai", "plunge", "rietavas"):
+        with pytest.raises(urllib.error.URLError) as raised:
+            http.get(f"https://www.tratc.lt/{municipality}", timeout=60, sleep=clock.sleep)
+    assert len(calls) == 3
+    assert str(raised.value) == (
+        "<urlopen error www.tratc.lt didn't answer earlier in this run"
+        " (URLError: <urlopen error timed out>); not asked again>"
+    )
+    # 3 attempts of 60 s and the pauses: 3.4 minutes, where 5 attempts per municipality took 22.
+    assert clock.now == 3 * 60 + 5 + 20
+    assert http.get("https://example.test", sleep=clock.sleep) == b"other"
+
+
+def test_a_body_cut_short_doesnt_stop_the_host(monkeypatch):
+    urlopen, calls = fake_urlopen([IncompleteRead(b"")] * 3 + [b"ok"])
+    monkeypatch.setattr(http.urllib.request, "urlopen", urlopen)
+    with pytest.raises(IncompleteRead):
+        http.get("https://example.test/a", sleep=lambda _: None)
+    assert http.get("https://example.test/b", sleep=lambda _: None) == b"ok"
+
+
+def test_waits_as_long_as_the_server_asks_up_to_a_minute(monkeypatch):
+    urlopen, calls = fake_urlopen([http_error(429, "30"), http_error(503, "2"), b"ok"])
+    monkeypatch.setattr(http.urllib.request, "urlopen", urlopen)
+    waits = []
+    assert http.get("https://example.test", sleep=waits.append) == b"ok"
+    assert waits == [30, 20]  # the longer of the pause and Retry-After
+    # Retry-After as a date.
+    later = email.utils.format_datetime(datetime.now(UTC) + timedelta(seconds=45), usegmt=True)
+    urlopen, calls = fake_urlopen([http_error(503, later), b"ok"])
+    monkeypatch.setattr(http.urllib.request, "urlopen", urlopen)
+    waits = []
+    assert http.get("https://example.test", sleep=waits.append) == b"ok"
+    assert 40 <= waits[0] <= 45
+    # Longer than a minute: no retry.
+    urlopen, calls = fake_urlopen([http_error(429, "120"), b"ok"])
+    monkeypatch.setattr(http.urllib.request, "urlopen", urlopen)
+    waits = []
+    with pytest.raises(urllib.error.HTTPError):
+        http.get("https://example.test", sleep=waits.append)
+    assert len(calls) == 1 and waits == []
+    assert http.retry_after(http_error(503, "soon")) is None
+    assert http.retry_after(http_error(503)) is None
+
+
+def test_the_time_a_request_takes_is_bounded(monkeypatch):
+    # Every attempt times out: three timeouts and the two pauses, once per host.
+    clock = Clock()
+    urlopen, calls = fake_urlopen([timed_out()] * 3, clock)
+    monkeypatch.setattr(http.urllib.request, "urlopen", urlopen)
+    with pytest.raises(urllib.error.URLError):
+        http.get("https://example.test", timeout=120, sleep=clock.sleep)
+    assert clock.now == 3 * 120 + 25
+    # Server errors with the longest pauses a server may ask for.
+    clock = Clock()
+    urlopen, calls = fake_urlopen([http_error(503, "60")] * 3, clock)
+    monkeypatch.setattr(http.urllib.request, "urlopen", urlopen)
+    with pytest.raises(urllib.error.HTTPError):
+        http.get("https://busy.test", sleep=clock.sleep)
+    assert clock.waits == [60, 60]
+
+
+def test_posts_and_cookie_openers_retry_alike(monkeypatch):
+    urlopen, calls = fake_urlopen([http_error(502), b"posted"])
+    monkeypatch.setattr(http.urllib.request, "urlopen", urlopen)
+    assert http.post("https://example.test", {"a": "1"}, sleep=lambda _: None) == b"posted"
+    assert len(calls) == 2
+
+    class Opener:
+        def __init__(self):
+            self.open, self.calls = fake_urlopen([timed_out(), b"csv"])
+
+    opener = Opener()
+    request = urllib.request.Request("https://sharepoint.test/download")
+    assert http.open_request(request, 300, lambda _: None, opener) == b"csv"
+    assert len(opener.calls) == 2
+
+
+def test_every_request_goes_through_open_request():
+    # No module opens a URL itself: each goes through http (get, post or open_request).
+    package = Path(http.__file__).parent
+    for path in package.glob("*.py"):
+        if path.name == "http.py":
+            continue
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"\burlopen\(|\bopener\.open\(", text), path.name
+        assert not re.search(r"^\s*import (requests|httpx)\b", text, re.M), path.name
