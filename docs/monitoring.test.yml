@@ -64,11 +64,11 @@ tests:
             value: 1
 
   # ScheduleDataRegisterOld: the oldest register snapshot the builds read, refreshed weekly.
-  - name: the register snapshots get older than 10 days, then a refresh is published
+  - name: the register snapshots get 10 days and 6 hours old, then a refresh is published
     interval: 15m
     input_series:
-      # Taken 9 days and 12 hours before the test started, so 10 days old from 12h00; a refresh
-      # published at 20h00 (taken that day).
+      # Taken 9 days and 12 hours before the test started, so 10 days and 6 hours old from 18h00;
+      # a refresh published at 20h00 (taken that day).
       - series: 'siuksliaveze_register_snapshot_timestamp_seconds{job="siuksliaveze-data"}'
         values: "-820800x79 72000x16"
       - series: 'siuksliaveze_status_checked_timestamp_seconds{job="siuksliaveze-data"}'
@@ -76,17 +76,20 @@ tests:
       - series: 'up{job="siuksliaveze-data"}'
         values: "1x96"
     alert_rule_test:
-      # Over 10 days from 12h01m, so pending until 12h31m.
-      - eval_time: 12h20m
-        alertname: ScheduleDataRegisterOld
+      # 10 days old from 12h00 (00:00 UTC in real life): no alert in the night.
       - eval_time: 12h40m
+        alertname: ScheduleDataRegisterOld
+      # Over the threshold from 18h01m, so pending until 18h31m.
+      - eval_time: 18h20m
+        alertname: ScheduleDataRegisterOld
+      - eval_time: 18h40m
         alertname: ScheduleDataRegisterOld
         exp_alerts:
           - exp_labels:
               job: siuksliaveze-data
               severity: warning
             exp_annotations:
-              summary: "The Address Register snapshots are 10d 0h 40m 0s old"
+              summary: "The Address Register snapshots are 10d 6h 40m 0s old"
               description: "The weekly refresh hasn't landed: check the address-register job, or refresh them by hand (CONTRIBUTING.md)."
       # Still firing until the refresh is published, then resolved.
       - eval_time: 19h50m
@@ -112,26 +115,26 @@ tests:
   - name: a fetch outage keeps ScheduleDataRegisterOld firing until ScheduleDataNotScraped fires
     interval: 15m
     input_series:
-      # Snapshots 10 days old from 12h00; no fetch from 13h00 to 17h45.
+      # Over the threshold from 18h00; no fetch from 19h00 to 23h45.
       - series: 'siuksliaveze_register_snapshot_timestamp_seconds{job="siuksliaveze-data"}'
-        values: "-820800x51 _x19 -820800x24"
+        values: "-820800x75 _x19 -820800x4"
       - series: 'siuksliaveze_status_checked_timestamp_seconds{job="siuksliaveze-data"}'
-        values: "0x51 _x19 0x24"
+        values: "0x75 _x19 0x4"
       - series: 'up{job="siuksliaveze-data"}'
-        values: "1x51 0x19 1x24"
+        values: "1x75 0x19 1x4"
     alert_rule_test:
-      # The [2h30m] window still has the 12h45m sample at 15h10m, when ScheduleDataNotScraped
+      # The [2h30m] window still has the 18h45m sample at 21h10m, when ScheduleDataNotScraped
       # (2 hours of failed fetches) has fired.
-      - eval_time: 15h10m
+      - eval_time: 21h10m
         alertname: ScheduleDataRegisterOld
         exp_alerts:
           - exp_labels:
               job: siuksliaveze-data
               severity: warning
             exp_annotations:
-              summary: "The Address Register snapshots are 10d 3h 10m 0s old"
+              summary: "The Address Register snapshots are 10d 9h 10m 0s old"
               description: "The weekly refresh hasn't landed: check the address-register job, or refresh them by hand (CONTRIBUTING.md)."
-      - eval_time: 15h10m
+      - eval_time: 21h10m
         alertname: ScheduleDataNotScraped
         exp_alerts:
           - exp_labels:

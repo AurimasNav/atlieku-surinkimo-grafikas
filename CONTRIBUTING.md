@@ -128,8 +128,8 @@ uv run python -m schedule_pipeline.snapshot             # both
 
 The job summary gives the register snapshot's date and asks for a refresh from 10 days
 old (a missed weekly run and three days); `metrics.txt` publishes the date of the oldest one
-(`siuksliaveze_register_snapshot_timestamp_seconds`), and `ScheduleDataRegisterOld` fires then
-until a refresh is published ([docs/monitoring.md](docs/monitoring.md)). It asks for none for a
+(`siuksliaveze_register_snapshot_timestamp_seconds`), and `ScheduleDataRegisterOld` fires that day
+(at 06:30 UTC) until a refresh is published ([docs/monitoring.md](docs/monitoring.md)). It asks for none for a
 site copy: an unchanged copy keeps its date, so its age is how long the site's files have stayed
 the same.
 

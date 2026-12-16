@@ -945,13 +945,14 @@ groups:
           summary: "{{ $labels.source }} is missing from metrics.txt"
           description: "Its build or the publish step broke. It stays until the source is back or a PR removes it from pipeline/expected-sources.json."
       # The builds read the Address Register's snapshots in pipeline/data (its sites refuse
-      # GitHub's runners), and a CronJob in the maintainer's cluster refreshes them weekly. Over
-      # 10 days old (a missed weekly run and three days), newly registered addresses aren't
-      # found until a refresh lands; it stays until a newer snapshot is published. [2h30m], as
+      # GitHub's runners), and a CronJob in the maintainer's cluster refreshes them weekly. 10
+      # days old (a missed weekly run and three days), newly registered addresses aren't found
+      # until a refresh lands; it stays until a newer snapshot is published. The metric is the
+      # start of the snapshot's day (UTC): 6 hours more make it fire at 06:30 UTC, not at night. [2h30m], as
       # for ScheduleDataNotPublished: it keeps firing through a fetch outage until
       # ScheduleDataNotScraped has fired.
       - alert: ScheduleDataRegisterOld
-        expr: time() - last_over_time(siuksliaveze_register_snapshot_timestamp_seconds{job="siuksliaveze-data"}[2h30m]) > 10 * 86400
+        expr: time() - last_over_time(siuksliaveze_register_snapshot_timestamp_seconds{job="siuksliaveze-data"}[2h30m]) > (10 * 24 + 6) * 3600
         for: 30m
         labels: { severity: warning }
         annotations:
