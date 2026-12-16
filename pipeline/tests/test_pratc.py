@@ -47,6 +47,9 @@ FILES = {
         "panevezio-r-stiklas.xlsx"
     ),
     "Mišrių komunalinių grafikas1.doc": "panevezio-r-mka.doc",
+    "2027 m- mišrių komunalinių atliekų išvežimo grafikas (iki 2027-07).xlsx": (
+        "panevezio-r-mka-2027.xlsx"
+    ),
 }
 REGISTRIES = {
     "pasvalys": "registry-pasvalio-r-2026-11-21.json",
@@ -54,6 +57,19 @@ REGISTRIES = {
     "birzai": "registry-birzu-r-2026-11-21.json",
     "panevezio-r": "registry-panevezio-r-2026-11-21.json",
 }
+# The page in December 2026: Panevėžio r.'s mixed waste for January to July 2027, a spreadsheet,
+# linked above the 2026 Word document.
+MKA_2027 = "panevezio-r-mka-2027.xlsx"
+DOC_ITEM = (
+    '<li>Mišrių komunalinių atliekų surinkimo <a href="/uploads/rinkliava/pan_raj/2026%20grafikai/'
+    'Mi%C5%A1ri%C5%B3%20komunalini%C5%B3%20grafikas1.doc">grafikas</a></li>'
+)
+PAGE_2027 = PAGE.replace(
+    DOC_ITEM,
+    '<li>Mišrių komunalinių atliekų surinkimo <a href="/uploads/2027%20m-%20mi%C5%A1ri%C5%B3%20'
+    'komunalini%C5%B3%20atliek%C5%B3%20i%C5%A1ve%C5%BEimo%20grafikas%20(iki%202027-07).xlsx">'
+    f"grafikas</a></li>\n{DOC_ITEM}",
+)
 
 
 def serve(url, timeout=0):
@@ -61,9 +77,9 @@ def serve(url, timeout=0):
     return fixture(f"pratc/{FILES[unquote(urlsplit(url).path).rsplit('/', 1)[-1]]}")
 
 
-def saved(municipality, name):
+def saved(municipality, name, page=PAGE):
     """A saved file as the page links it."""
-    files, _ = pratc.find_files(PAGE)
+    files, _ = pratc.find_files(page)
     source = next(f for m, f, _ in files if m is municipality and FILES[f.file_name] == name)
     return source, fixture(f"pratc/{name}")
 
@@ -83,10 +99,10 @@ def registry(municipality):
     return Registry.load(FIXTURES / "pratc" / REGISTRIES[municipality.provider.id])
 
 
-def build(municipality, today=TODAY, keep_days=31):
+def build(municipality, today=TODAY, keep_days=31, page=PAGE):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(pratc.http, "get", serve)
-        source = pratc.source(municipality, lambda: PAGE)
+        source = pratc.source(municipality, lambda: page)
         files, warnings = source.download(today, keep_days)
         data, more = build_dataset(files, registry(municipality), today, keep_days, source)
     return files, data, warnings + more
@@ -179,13 +195,28 @@ def test_a_word_document_of_a_kind_that_is_read_is_reported():
         "Pasvalio r.: Maisto atliekų konteinerių aptarnavimo grafikas_Pasvalio r-.docx: "
         "not a spreadsheet; not read"
     ]
-    # Panevėžio r.'s mixed waste in another format than the Word 97-2003 one it reads.
+    # Panevėžio r.'s mixed waste in another format than the Word 97-2003 document or the
+    # spreadsheet it reads.
     html = PAGE.replace("grafikas1.doc", "grafikas1.docx")
     files, warnings = pratc.find_files(html)
     assert warnings == [
-        "Panevėžio r.: Mišrių komunalinių grafikas1.docx: not a Word 97-2003 document; not read"
+        "Panevėžio r.: Mišrių komunalinių grafikas1.docx: not a Word 97-2003 document or a "
+        "spreadsheet; not read"
     ]
     assert not any(f.kind == "household" for m, f, _ in files if m is pratc.PANEVEZIO_R)
+
+
+def test_a_spreadsheet_of_a_kind_published_as_a_document():
+    """Panevėžio r.'s mixed waste: a Word document for 2026, a spreadsheet for January to July
+    2027, each read in its own format (parse_file)."""
+    files, warnings = pratc.find_files(PAGE_2027)
+    mixed = [
+        (FILES[f.file_name], year, pratc.is_document(f))
+        for m, f, year in files
+        if m is pratc.PANEVEZIO_R and f.kind == "household"
+    ]
+    assert mixed == [(MKA_2027, 2027, False), ("panevezio-r-mka.doc", 2026, True)]
+    assert not [w for w in warnings if w.startswith("Panevėžio r.")]
 
 
 def test_the_year_of_a_file_without_one_in_its_link():
@@ -384,6 +415,79 @@ def test_a_packaging_file_with_a_sheet_of_glass():
     workbook.save(both)
     result = pratc.parse_file(source, both.getvalue(), pratc.PANEVEZIO_R)
     assert Counter(a.kind for a in result.areas) == {"packaging": 16, "glass": 48}
+
+
+# --- Panevėžio r.'s mixed waste in 2027: a spreadsheet ---------------------------------------
+
+
+def mixed_2027(**cells):
+    """The rows of Panevėžio r.'s 2027 mixed waste spreadsheet, with some cells changed."""
+    source, content = saved(pratc.PANEVEZIO_R, MKA_2027, PAGE_2027)
+    if cells:
+        workbook = openpyxl.load_workbook(io.BytesIO(content))
+        for cell, value in cells.items():
+            workbook.active[cell] = value
+        changed = io.BytesIO()
+        workbook.save(changed)
+        content = changed.getvalue()
+    return pratc.parse_file(source, content, pratc.PANEVEZIO_R)
+
+
+def test_the_mixed_waste_spreadsheet_of_panevezio_r():
+    """22 routes from January to July 2027, in the layout of the other spreadsheets, with notes
+    on lines of their own in two route cells (_route_notes)."""
+    result = mixed_2027()
+    assert result.warnings == []
+    assert {a.kind for a in result.areas} == {"household"}
+    assert {d.year for a in result.areas for d in a.dates} == {2027}
+    rows = {a.name: a for a in result.areas}
+    # Route 3, and "Panevėžio aplinkl. 201, Šeškų k., aptarnaujamas 01.14; 02.11; ...; 07.01,29;"
+    # under it: a house of the route with days of its own, a row of its own (23 rows).
+    assert len(rows) == 23
+    route = next(a for name, a in rows.items() if name.startswith("Paįstrio sen.: Šeškų k."))
+    assert route.name.endswith(
+        "Velžio sen.: Dembavos k., Karužiškių k., Keravos k., Oželių k., "
+        "Pakalnių k., Velželio k., Vyčių k."
+    )
+    assert len(route.dates) == 15 and route.weekday == "Ketvirtadienis"
+    house = rows["Panevėžio aplinkl. 201, Šeškų k."]
+    assert sorted(house.dates) == [
+        date(2027, month, day)
+        for month, day in ((1, 14), (2, 11), (3, 11), (4, 8), (5, 6), (6, 3), (7, 1), (7, 29))
+    ]
+    assert house.dates < route.dates and house.weekday == "Ketvirtadienis"
+    # Route 5: "* Vietoje 2027m. sausio 1d. aptarnausime sausio 2d.*", which its days have.
+    route = next(a for name, a in rows.items() if name.startswith("Panevėžio sen.: Piniavos k."))
+    assert route.name.endswith("Velžio seniūnija: Kirkūnų k., Liūdynės k., Staniūnų k., Velžio k.")
+    assert sorted(d for d in route.dates if d.month == 1) == [
+        date(2027, 1, 2),
+        date(2027, 1, 15),
+        date(2027, 1, 29),
+    ]
+
+
+def test_notes_in_a_route_cell():
+    def route_5(result):
+        return next(a for a in result.areas if a.name.startswith("Panevėžio sen.: Piniavos k."))
+
+    def january(area):
+        return sorted(d.day for d in area.dates if d.month == 1)
+
+    # The day a note moves is taken out of the route's days, the other put in.
+    assert january(route_5(mixed_2027(C7="1; 15; 29"))) == [2, 15, 29]
+    # A note for some of the route's places isn't applied: it stays in the route's places,
+    # where it is reported as a part not read.
+    note = "* Vietoje 2027m. sausio 1d. Velžio gyvenvietę aptarnausime sausio 2d.*"
+    text = f"Panevėžio sen.: Piniavos k., Skynimų k.\nVelžio sen.: Velžio k.\n{note}"
+    route = route_5(mixed_2027(B7=text, C7="1; 15; 29"))
+    assert january(route) == [1, 15, 29] and route.name.endswith(note)
+    unknown: list[str] = []
+    read_row(route.name, pratc.PANEVEZIO_R, unknown)
+    assert unknown and all("Vietoje" in u or "aptarnausime" in u for u in unknown)
+    # Days of a note that aren't days fail the file.
+    note = "Panevėžio aplinkl. 201, Šeškų k., aptarnaujamas 02.30"
+    with pytest.raises(ValueError, match="row 5: can't read the note"):
+        mixed_2027(B5=f"Paįstrio sen.: Šeškų k.\n{note}")
 
 
 # --- Panevėžio r.'s mixed waste: a Word document ------------------------------------------
@@ -652,7 +756,7 @@ def test_counts(parts):
         "rokiskis": (
             {"household": 18, "packaging": 14, "glass": 42, "food": 2},
             {"household": 249, "packaging": 352, "glass": 350, "food": 6},
-            20,
+            19,
         ),
         "birzai": (
             {"household": 46, "packaging": 46, "glass": 46, "food": 3},
@@ -805,12 +909,94 @@ def test_a_bracket_after_a_comma_and_a_full_stop_for_a_space():
         "Panevėžio sen.: Molainių k., Vaivadų k., (Beržyno g.)", pratc.PANEVEZIO_R, unknown
     ) == ["Molainiai: all", "Vaivadai: Beržyno g."]
     assert unknown == []
+    # 2027's mixed waste route 4 of Paežerys I, "(Medeinos, Miglės, Kedrų g. )": a type written
+    # once after a list of streets is each one's (_shared_type), also in a bracket right after
+    # the village, where the untyped names were left out unread before.
+    for text in (
+        "Panevėžio sen.: Paežerio I k., (Medeinos, Miglės, Kedrų g. )",
+        "Panevėžio sen.: Paežerio I k. (Medeinos, Miglės, Kedrų g.)",
+    ):
+        assert read_row(text, pratc.PANEVEZIO_R, unknown) == [
+            "Paežerys I: Kedrų g., Medeinos g., Miglės g."
+        ]
+    assert unknown == []
     # A bracket with names it can't read as streets of one settlement stays unknown, rather
-    # than giving the village one of three streets (2027's mixed waste route 4 of Paežerys I).
+    # than giving the village some of them (Paežerys I has no Ievų g.).
     assert read_row(
-        "Panevėžio sen.: Paežerio I k., (Medeinos, Miglės, Kedrų g. )", pratc.PANEVEZIO_R, unknown
+        "Panevėžio sen.: Paežerio I k., (Medeinos, Ievų, Kedrų g. )", pratc.PANEVEZIO_R, unknown
     ) == ["Paežerys I: all"]
     assert unknown == ["Panevėžio sen.: "]
+
+
+def test_the_lists_of_panevezio_r_2027():
+    """The ways the 2027 mixed waste spreadsheet writes its places."""
+    unknown: list[str] = []
+    # A town's streets without their type, up to a full stop or the next eldership's part.
+    assert read_row(
+        "Krekenavos sen.: Dobrovolės k. Krekenavos gatvių: Akmenės, Sodų, Žibučių. "
+        "Naujamiesčio sen.: Dailidiškio k.",
+        pratc.PANEVEZIO_R,
+        unknown,
+    ) == ["Dailidiškis: all", "Dobrovolė: all", "Krekenava: Akmenės g., Sodų g., Žibučių g."]
+    assert read_row(
+        "Ramygalos sen.: Uliūnų k. Ramygalos gatvių: Dariaus ir Girėno, J.Biliūno, Laisvės a., "
+        "Malūno sk., S. Nėries, Sporto g.",
+        pratc.PANEVEZIO_R,
+        unknown,
+    ) == [
+        "Ramygala: Dariaus ir Girėno g., J. Biliūno g., Laisvės a., Malūno skg., S. Nėries g., "
+        "Sporto g.",
+        "Uliūnai: all",
+    ]
+    # An eldership's part written in full.
+    assert read_row(
+        "Panevėžio sen.: Piniavos k. Velžio seniūnija: Kirkūnų k.", pratc.PANEVEZIO_R, unknown
+    ) == ["Kirkūnai: all", "Piniava: all"]
+    # An address, the street and house before the village: some houses of the street.
+    assert read_row("Panevėžio aplinkl. 201, Šeškų k.", pratc.PANEVEZIO_R, unknown) == [
+        "Šeškai: Panevėžio aplinkl. (some houses)"
+    ]
+    assert unknown == []
+    # "(visos išskyrus Miglės, Kedrų ir Medeinos gatves)": all but these.
+    reader = pratc.Places(
+        pratc.Index(registry(pratc.PANEVEZIO_R)), pratc.PANEVEZIO_R.provider, defaultdict(dict)
+    )
+    text = "Panevėžio sen.: Paežerio I k. (visos išskyrus Miglės, Kedrų ir Medeinos gatves)"
+    [(village, clause)] = reader.clauses(Area("household", text, provider="panevezio-r"))[0]
+    labels = {f"s{t.code}": t.label for t in village.streets}
+    assert village.name == "Paežerys I" and clause.streets is None
+    assert sorted(labels[k] for k in clause.excluded) == ["Kedrų g.", "Medeinos g.", "Miglės g."]
+
+
+def test_a_village_a_row_names_twice(parts):
+    """ "Vadoklių sen.: ..., Mėtytinių vs. ... Ramygalos sen.: Mėtytinių vs." (2027's route 20):
+    Vadoklių sen. has no Mėtytiniai, and the row names Ramygalos sen.'s in its own part: the
+    same village, not a place to report. Named in the wrong part only, while another row of the
+    kind names it in its own, it stays reported (Places.settlements)."""
+    # Rokiškio r.'s glass "Jūžintų sen.: Karveliškio k., Palūšnių k. ... Rokiškio kaimiškoji
+    # sen.: ..., Palūšnių k., ...", the same.
+    _, _, warnings = parts["rokiskis"]
+    assert not [w for w in warnings if "Palūšnių" in w]
+    reader = pratc.Places(
+        pratc.Index(registry(pratc.PANEVEZIO_R)), pratc.PANEVEZIO_R.provider, defaultdict(dict)
+    )
+    twice = Area(
+        "household",
+        "Vadoklių sen.: Mikėnų k., Mėtytinių vs. Ramygalos sen.: Mėtytinių vs.",
+        provider="panevezio-r",
+    )
+    wrong = Area("household", "Vadoklių sen.: Mėtytinių vs., Mikėnų k.", provider="panevezio-r")
+    other = Area("household", "Ramygalos sen.: Mėtytinių vs.", provider="panevezio-r")
+    reader.prepare([twice, wrong, other])
+    found, _ = reader.clauses(twice)
+    assert sorted({(s.name, s.district) for s, _ in found}) == [
+        ("Mikėnai", "Vadoklių"),
+        ("Mėtytiniai", "Ramygalos"),
+    ]
+    assert reader.unknown == []
+    found, _ = reader.clauses(wrong)
+    assert {s.name for s, _ in found} == {"Mikėnai"}
+    assert reader.unknown == ["Vadoklių sen.: Mėtytinių vs."]
 
 
 def test_an_eldership_after_a_settlement_tells_which(parts):
@@ -1039,6 +1225,82 @@ def test_next_years_document_continues_the_same_routes():
     rows = {a.name: a for a in results[0][1].areas}
     for name in ("Šeškų k. (Panevėžio aplinkl. 201)", "Plukių sodų gyventojų"):
         assert {d.year for d in rows[name].dates} == {2026, 2027}
+
+
+JANUARY = date(2027, 1, 5)
+
+
+@pytest.fixture(scope="module")
+def mixed_years():
+    """Panevėžio r. with its 2026 document and 2027 spreadsheet of mixed waste linked: as on 21
+    November 2026 and on 5 January 2027."""
+    return {day: build(pratc.PANEVEZIO_R, day, page=PAGE_2027) for day in (TODAY, JANUARY)}
+
+
+def test_the_document_and_the_spreadsheet_are_read_each_their_way():
+    """DocumentRoutes reads the document's rows (Area.from_document) through
+    pratc_word.places, the spreadsheet's as lists."""
+    reader = pratc.DocumentRoutes(
+        pratc.Index(registry(pratc.PANEVEZIO_R)), pratc.PANEVEZIO_R.provider, defaultdict(dict)
+    )
+    sheet = Area(
+        "household",
+        "Krekenavos sen.: Dobrovolės k. Krekenavos gatvių: Akmenės, Sodų. "
+        "Naujamiesčio sen.: Dailidiškio k.",
+        provider="panevezio-r",
+    )
+    found, _ = reader.clauses(sheet)
+    assert {s.name for s, _ in found} == {"Dobrovolė", "Krekenava", "Dailidiškis"}
+    assert reader.unknown == []
+    document = Area(
+        "household",
+        "Naujarodžių gyvenvietės ir Krekenavos gatvių: Akmenės, Sodų",
+        provider="panevezio-r",
+        from_document=True,
+    )
+    found, _ = reader.clauses(document)
+    assert {s.name for s, _ in found} == {"Naujarodžiai", "Krekenava"}
+    assert reader.unknown == []
+
+
+def test_the_2027_spreadsheet_continues_the_documents_routes(mixed_years):
+    """Before 1 January the document's 29 rows are in force; the spreadsheet's routes that cover
+    the same places (or more) give them their dates to July 2027, so RunsOut doesn't fire on 2
+    January's last date; the rest wait for 1 January, with a warning."""
+    _, data, warnings = mixed_years[TODAY]
+    household = {a["name"]: a for a in data["areas"] if a["kind"] == "household"}
+    assert len(household) == 29
+    assert max(d for a in household.values() for d in a["dates"]) == "2027-07-30"
+    # The house of route 3: 2026's transcribed "Šeškų k. (Panevėžio aplinkl. 201)", 2027's
+    # "Panevėžio aplinkl. 201, Šeškų k., aptarnaujamas ...".
+    assert household["Šeškų k. (Panevėžio aplinkl. 201)"]["dates"][-1] == "2027-07-29"
+    joins = [w for w in warnings if w.startswith("household: the 202")]
+    assert Counter(w.split()[2] for w in joins) == {"2026": 7, "2027": 5}
+    assert not [w for w in warnings if w.startswith("not a settlement") and "2027" in w]
+
+
+def test_the_2027_spreadsheet_from_1_january(mixed_years):
+    _, data, warnings = mixed_years[JANUARY]
+    household = [a for a in data["areas"] if a["kind"] == "household"]
+    assert len(household) == 23 and {a["dates"][-1][:4] for a in household} == {"2027"}
+    # "Krekenavos gatvių: Akmenės, ...": Krekenava by street.
+    whole, streets = mixed_waste(data, place(data, "Krekenava", "mstl."))
+    assert whole is None and len(streets) == 24
+    assert streets["Akmenės g."][0].startswith("Krekenavos sen.: Ąžuolytės k.")
+    assert streets["Bažnyčios g."][0].startswith("Krekenavos sen.: Baibokų k.")
+    # Paežerys I: route 3 but three streets, which have route 4.
+    whole, streets = mixed_waste(data, place(data, "Paežerys I"))
+    assert whole.startswith("Paįstrio sen.: Šeškų k.")
+    assert set(streets) == {"Miglės g.", "Kedrų g.", "Medeinos g."}
+    assert streets["Miglės g."] == ["Panevėžio sen.: Paežerio I k., (Medeinos, Miglės, Kedrų g. )"]
+    # Šeškai: one house of Panevėžio aplinkl. has days of its own, one more choice.
+    whole, streets = mixed_waste(data, place(data, "Šeškai"))
+    assert whole.startswith("Paįstrio sen.: Šeškų k.")
+    assert sorted(streets["Panevėžio aplinkl."]) == ["Panevėžio aplinkl. 201, Šeškų k.", whole]
+    # "Velžio seniūnija: Kirkūnų k., ...".
+    assert mixed_waste(data, place(data, "Kirkūnai"))[0].startswith("Panevėžio sen.: Piniavos k.")
+    unknown = sorted(w.split(": ", 2)[-1] for w in warnings if w.startswith("not a settlement"))
+    assert unknown == ["Ramygalos m.: Maironio g."]
 
 
 # --- the published file ------------------------------------------------------------------
