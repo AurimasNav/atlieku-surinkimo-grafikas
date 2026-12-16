@@ -539,6 +539,31 @@ and they don't fail the check, so one new warning on the site doesn't turn every
 To fix a warning instead, fix the parser or the data (an alias, a correction); once the build no
 longer gives it, `--write-known` drops it from the file the next time.
 
+Entries no build gives any more are also dropped by themselves, 30 days after their source last
+gave them (`schedule_pipeline.known`). Years and dates are written as `#`, so without that a note
+acknowledged in December about next year's routes ("the 2026 route '…' doesn't match one 2027
+route") would match the same note a year later and hide it. Nothing is ever added this way:
+
+- After the status step, the daily job writes
+  `https://aurimasnav.github.io/atlieku-surinkimo-grafikas/known-warnings-seen.json`: for each
+  source the time of its latest build (`builtAt`, its `generatedAt`) and for each entry the time
+  of the latest build that gave it (`seen`), carried forward from the published file. A part
+  kept from an earlier build republishes that build's warnings and time, so a source whose build
+  fails ages none of its entries (ScheduleDataStale is the alert for that). An entry the file
+  doesn't have yet (just acknowledged) is counted from that run; so is everything if the
+  published file couldn't be read, which only delays the drops.
+- On the 1st of each month the `known-warnings` CronJob in k8s-at-home
+  (`gitops/siuksliaveze-snapshot`, next to the jobs that refresh `pipeline/data`) runs
+  `uv run python -m schedule_pipeline.known --prune` on main: it drops the entries whose source
+  has built for 30 days since one last gave them (a source no longer in
+  `pipeline/expected-sources.json`: 30 days of the calendar), then opens the PR and merges it once
+  `check` and `build` pass. It drops nothing if the published file is missing or more than 3 days
+  old, and fails, so KubeJobFailed says the daily job has stopped writing it.
+
+A warning that comes back after its entry was dropped is new again, as any warning nobody has
+checked: green waste out of season, a file of a quarter or half a year, or a file that can't be
+read for over 30 days while the rest of its source builds.
+
 ### The index of regions
 
 The last step before the deploy writes
