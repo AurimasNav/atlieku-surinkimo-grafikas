@@ -296,6 +296,8 @@ _MONTH_NUMBER = re.compile(r"(0[1-9]|1[0-2])")
 # where 2026's had the names); at least this many in a row before the first route.
 _MIXED_MONTH_NUMBER = re.compile(r"0?[1-9]|1[0-2]")
 MIN_MONTH_NUMBERS = 6
+# A word of a cell of days: digits, their separators, a stray backtick, no pickup ("-", "_").
+_DAY_WORD = re.compile(r"[\d`,;.\-–_]+")
 # Rows under the mixed waste routes: the shared containers ("Mišrių komunalinių atliekų
 # konteineriai prie kapinių ...", "... prie daugiabučių ...", "... iš juridinių asmenų ...") and
 # when to put the containers out ("Pastaba: ...") (folded).
@@ -382,10 +384,12 @@ def _month_numbers(cells: list[str]) -> dict[int, int]:
 
 def _table_rows(page) -> list[list[list[str | None]]]:
     """The tables of a page (TABLE_SETTINGS), each a list of rows of cell texts as
-    extract_tables gives them, except where a cell spans the columns to its right (the file
-    leaves a border out: a 2027 route's January cell runs on under February, with February's
-    day in it, "18 15"). Such a cell's words are split among those columns, each word into
-    the one its middle is in; the columns start where the other rows' cells start."""
+    extract_tables gives them, except where a cell of days spans the columns to its right (the
+    file leaves a border out: a 2027 route's January cell runs on under February, with
+    February's day in it, "18 15"). Such a cell's words are split among those columns, each
+    word into the one its middle is in; the columns start where the other rows' cells start.
+    A cell with other words (a title, a note), or whose words all fall in one column, or whose
+    columns can't be told, stays as it is."""
     tables: list[list[list[str | None]]] = []
     for table in page.find_tables(TABLE_SETTINGS):
         texts = table.extract(y_tolerance=2)
@@ -403,6 +407,8 @@ def _table_rows(page) -> list[list[list[str | None]]]:
                     continue  # the columns it spans can't be told
                 parts: list[list[str]] = [[] for _ in range(end - i)]
                 words = page.within_bbox(cell).extract_words(y_tolerance=2)
+                if not words or not all(_DAY_WORD.fullmatch(w["text"]) for w in words):
+                    continue  # a title or a note: read as extract_tables does
                 for word in sorted(words, key=lambda w: (w["top"], w["x0"])):
                     middle = (word["x0"] + word["x1"]) / 2
                     parts[sum(x <= middle for x in inner)].append(word["text"])

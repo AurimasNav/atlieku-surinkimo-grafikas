@@ -5,6 +5,7 @@ import json
 from collections import Counter
 from dataclasses import replace
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 from test_parsers import FIXTURES, fixture
@@ -430,6 +431,68 @@ def test_months_as_numbers_only_above_the_routes():
     }
     # Fewer than six numbers are no row of months.
     assert sirvintos._month_numbers(["x", "1", "2", "3", "4", "5"]) == {}
+
+
+class _Words:
+    def __init__(self, words):
+        self.words = words
+
+    def extract_words(self, y_tolerance=3):
+        return self.words
+
+
+class _StubTable:
+    def __init__(self, rows, texts):
+        self.rows = [SimpleNamespace(cells=cells) for cells in rows]
+        self.texts = texts
+
+    def extract(self, y_tolerance=3):
+        return [list(row) for row in self.texts]
+
+
+class _StubPage:
+    """A table of a route column (x 0-100) and months 20 wide from x 100, as pdfplumber gives
+    it: cells as bboxes (None under a cell that spans it), texts, words."""
+
+    def __init__(self, other_row, row, texts, words):
+        first = ["a", *("1" if cell else None for cell in other_row[1:])]
+        self.table = _StubTable([other_row, row], [first, texts])
+        self.words = words
+
+    def find_tables(self, settings):
+        return [self.table]
+
+    def within_bbox(self, bbox):
+        inside = [w for w in self.words if bbox[0] <= (w["x0"] + w["x1"]) / 2 <= bbox[2]]
+        return _Words(inside)
+
+
+def _word(text, x0, x1):
+    return {"text": text, "x0": x0, "x1": x1, "top": 12}
+
+
+ROW = [(0, 0, 100, 10), (100, 0, 120, 10), (120, 0, 140, 10), (140, 0, 160, 10)]
+SPANNING = [(0, 10, 100, 20), (100, 10, 140, 20), None, (140, 10, 160, 20)]
+
+
+def test_a_cell_of_days_that_spans_two_months_is_split():
+    texts = ["ZIBALŲ SEN.", "18 15", None, "15"]
+    words = [_word("18", 104, 110), _word("15", 124, 130)]
+    page = _StubPage(ROW, SPANNING, texts, words)
+    assert sirvintos._table_rows(page)[0][1] == ["ZIBALŲ SEN.", "18", "15", "15"]
+    # Both days under January: one cell, as extracted.
+    words = [_word("18", 102, 108), _word("15", 108, 114)]
+    assert sirvintos._table_rows(_StubPage(ROW, SPANNING, texts, words))[0][1] == texts
+    # Words that aren't days (a title or a note): as extracted.
+    words = [_word("Širvintų", 102, 112), _word("m.", 124, 130)]
+    assert sirvintos._table_rows(_StubPage(ROW, SPANNING, texts, words))[0][1] == texts
+    # A cell over three months where no other row starts a cell at 140: which of the last two
+    # months a day is in can't be told.
+    other = [(0, 0, 100, 10), (100, 0, 120, 10), (120, 0, 160, 10), None, (160, 0, 180, 10)]
+    spanning = [(0, 10, 100, 20), (100, 10, 160, 20), None, None, (160, 10, 180, 20)]
+    texts = ["ZIBALŲ SEN.", "18 15 15", None, None, "19"]
+    words = [_word("18", 104, 110), _word("15", 124, 130), _word("15", 144, 150)]
+    assert sirvintos._table_rows(_StubPage(other, spanning, texts, words))[0][1] == texts
 
 
 def test_2027_continues_the_routes_of_2026():
