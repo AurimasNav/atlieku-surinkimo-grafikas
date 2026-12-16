@@ -1685,7 +1685,7 @@ def _ekonovus_summary(found: Ekonovus | None, error: str | None, addresses: int)
     lines = ["## Kauno r. glass and packaging (Ekonovus)", ""]
     if error:
         state = f"published data from {found.entry['generatedAt']} kept" if found else "left out"
-        lines += [f"**Today's read failed ({state}):** {error}", ""]
+        lines += [f"**Today's read failed ({state}):** {failure.markdown(error)}", ""]
     if not found:
         return lines
     stats = found.entry["stats"]
@@ -1800,7 +1800,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             kept = "there is no published data to keep, so it is left out"
         # An annotation on the workflow run.
-        print(f"::warning::The Ekonovus part of the Kauno r. build failed; {kept}. {error}")
+        failure.annotate(f"The Ekonovus part of the Kauno r. build failed; {kept}. {error}")
     if found:
         add_ekonovus(parts[0], found)
     dataset, files_of = assemble(parts, today, found)

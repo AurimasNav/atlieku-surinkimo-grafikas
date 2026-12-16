@@ -61,6 +61,43 @@ def test_a_failed_build_reports_its_traceback_line_and_output(github, capsys):
     assert outputs(github["output"]) == {"error": line}
 
 
+def test_a_provider_text_in_the_traceback_cant_act_as_a_command(capsys):
+    # Workflow commands are off between ::stop-commands::<token> and ::<token>::, inside the group.
+    failure.traceback_group(ValueError("row 3:\n::warning::not ours"), "Traceback")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "::group::Traceback" and lines[-1] == "::endgroup::"
+    stop, resume = lines[1], lines[-2]
+    token = stop.removeprefix("::stop-commands::")
+    assert len(token) == 32 and resume == f"::{token}::"
+    assert "::warning::not ours" in lines[2:-2]
+    failure.traceback_group(ValueError("x"))
+    assert capsys.readouterr().out.splitlines()[1] != stop  # a new token each time
+
+
+def test_annotations_and_summaries_keep_the_whole_error(capsys):
+    failure.annotate("The Telšių r. build failed; kept. ValueError: 100% of\nthe rows")
+    assert capsys.readouterr().out == (
+        "::warning::The Telšių r. build failed; kept. ValueError: 100%25 of%0Athe rows\n"
+    )
+    assert failure.markdown("URLError: <urlopen error timed out>") == (
+        "URLError: &lt;urlopen error timed out&gt;"
+    )
+
+
+def test_a_part_that_fails_shows_its_traceback_and_error(capsys):
+    # build_parts with yesterday's data: the part's traceback in a group, the summary readable.
+    def download(today, keep_days):
+        raise urllib.error.URLError(TimeoutError("timed out"))
+
+    source = build.Source(build.nemezio.PROVIDER, download, build.nemezio.parse_file, {})
+    (result,) = build.build_parts((source,), None, None, 31, lambda: {"providers": []})
+    assert result.part is None and result.error == "URLError: <urlopen error timed out>"
+    out = capsys.readouterr().out
+    assert f"::group::Traceback: the {build.nemezio.PROVIDER.name} build\n::stop-commands::" in out
+    summary = "\n".join(build._part_summary(result))
+    assert "(left out):** URLError: &lt;urlopen error timed out&gt;" in summary
+
+
 def test_an_error_the_build_doesnt_catch_is_reported_too(github, capsys):
     def main():
         return {}["household"]
@@ -115,11 +152,13 @@ class Site:
         self.base = f"{SITE}/{folder}"
         self.files = files
         self.asked: list[str] = []
+        self.timeouts: set[float] = set()
 
     def get(self, url: str, timeout: float = 0) -> bytes:
         assert url.startswith(f"{self.base}/")
         name = url.removeprefix(f"{self.base}/")
         self.asked.append(name)
+        self.timeouts.add(timeout)
         answer = self.files.get(name, 404)
         if isinstance(answer, int):
             raise urllib.error.HTTPError(url, answer, "status", None, None)
@@ -153,8 +192,10 @@ def annotation(capsys) -> str:
 
 def test_keeps_yesterdays_folder_with_the_error(github, monkeypatch, tmp_path, capsys):
     files = {"schedule.json": SCHEDULE, "addresses.json": b'{"points":[]}'}
-    code, out, _ = keep(monkeypatch, tmp_path, "kupiskio-r", files)
+    code, out, site = keep(monkeypatch, tmp_path, "kupiskio-r", files)
     assert code == 0
+    # Pages answers in seconds: a slow answer doesn't wait the job's limit away.
+    assert site.timeouts == {failure.KEEP_TIMEOUT} == {30}
     assert sorted(p.name for p in out.iterdir()) == ["addresses.json", "schedule.json"]
     assert (out / "schedule.json").read_bytes() == SCHEDULE
     assert annotation(capsys) == (
@@ -233,6 +274,18 @@ def test_a_folder_that_cant_be_downloaded_fails_the_job(
         f" ({why}"
     )
     assert line.endswith(". ValueError: row 12: 6.2")
+
+
+def test_the_summary_shows_an_error_with_angle_brackets(github, monkeypatch, tmp_path, capsys):
+    # Markdown would read `<urlopen error timed out>` as an HTML tag and leave it out.
+    files = {"schedule.json": SCHEDULE, "addresses.json": b"{}"}
+    keep(monkeypatch, tmp_path, "mazeikiu-r", files, error="URLError: <urlopen error timed out>")
+    assert annotation(capsys).endswith("is kept. URLError: <urlopen error timed out>")
+    assert (
+        github["summary"]
+        .read_text(encoding="utf-8")
+        .endswith(":** URLError: &lt;urlopen error timed out&gt;\n\n")
+    )
 
 
 def test_without_an_error_line_it_says_where_to_look(github, monkeypatch, tmp_path, capsys):

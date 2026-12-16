@@ -7,8 +7,8 @@ Every provider's build (python -m schedule_pipeline.<module>) reports a failure 
 - its last line (`ValueError: …`) on stderr, after "Validation failed:";
 - in a workflow, the same line as the step's output `error`.
 
-The step after a failed build passes that output on to this module's command line, which puts it
-in the run's annotation and the job summary:
+The step after a failed build runs this module, which puts that output (passed in the environment
+variable ERROR) in the run's annotation and the job summary:
 
     python -m schedule_pipeline.failure --label "Kupiškio r." --keep ../site/kupiskio-r
 
@@ -24,19 +24,25 @@ provider's file can't change the command.
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
+import secrets
 import shutil
 import sys
 import traceback
 import urllib.error
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from . import http
 
 # The longest error line passed on; a whole PDF's text in a message would bury the annotation.
 MAX_LENGTH = 500
+# Seconds a download of yesterday's folder may wait for an answer. Pages answers in under 6 s
+# (the 27 files of kauno-r); a longer wait only brings the job's 45-minute limit nearer.
+KEEP_TIMEOUT = 30
 UNKNOWN = "no error line (the build stopped before it could report one): see the build step's log"
 
 
@@ -55,11 +61,26 @@ def escape(value: str) -> str:
     return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
+def markdown(value: str) -> str:
+    """For the job summary (Markdown): `<urlopen error timed out>` would be read as an HTML tag
+    and left out."""
+    return html.escape(value, quote=False)
+
+
+def annotate(message: str, level: str = "warning") -> None:
+    """An annotation on the workflow run (a message of several lines stays one annotation)."""
+    print(f"::{level}::{escape(message)}", flush=True)
+
+
 def traceback_group(error: BaseException, title: str = "Traceback") -> None:
-    """The error's traceback in a collapsed group of the step's log."""
+    """The error's traceback in a collapsed group of the step's log. Workflow commands are off
+    inside it, so a line of a provider's text in a message can't act as one."""
+    token = secrets.token_hex(16)
     sys.stderr.flush()
     print(f"::group::{escape(title)}")
+    print(f"::stop-commands::{token}")
     print("".join(traceback.format_exception(error)), end="")
+    print(f"::{token}::")
     print("::endgroup::", flush=True)
 
 
@@ -92,8 +113,8 @@ def keep(out: Path, base_url: str, get: Callable[[str], bytes] | None = None) ->
     or for Kauno r.'s format (schedule.json lists `elderships`) an addresses/<id>.json each and
     points.json if it was published. Returns the published schedule.json, or None when there was
     none (schedule.json 404: the folder is left out). Raises NotKept if it can't be
-    downloaded. `get`: http.get, which retries what may pass."""
-    get = get or http.get
+    downloaded. `get`: http.get, which retries what may pass, with KEEP_TIMEOUT."""
+    get = get or partial(http.get, timeout=KEEP_TIMEOUT)
 
     def download(name: str, optional: bool = False) -> bytes | None:
         try:
@@ -168,10 +189,11 @@ def main(argv: list[str] | None = None) -> int:
                     else "yesterday's published data is kept"
                 )
                 message = f"The {args.label} build failed; {state}. {error}"
-    print(f"::{level}::{escape(message)}", flush=True)
+    annotate(message, level)
     lines = [f"### {args.label}", ""]
+    shown = markdown(error)
     lines.append(
-        f"**Today's build failed ({state}):** {error}" if state else f"**Build failed:** {error}"
+        f"**Today's build failed ({state}):** {shown}" if state else f"**Build failed:** {shown}"
     )
     summary = "\n".join(lines) + "\n\n"
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):

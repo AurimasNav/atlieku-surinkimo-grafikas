@@ -858,7 +858,7 @@ def main(argv: list[str] | None = None) -> int:
         if r.error:
             kept = f"the data published on {r.part['generatedAt'][:10]} is kept" if r.part else ""
             # An annotation on the workflow run.
-            print(f"::warning::The {MUNICIPALITY.label} build failed; {kept}. {r.error}")
+            failure.annotate(f"The {MUNICIPALITY.label} build failed; {kept}. {r.error}")
 
     args.out.mkdir(parents=True, exist_ok=True)
     for file_name, data in (("schedule.json", dataset), ("addresses.json", addresses)):

@@ -1479,11 +1479,11 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 kept = "there is no published data to keep, so it is left out"
             # An annotation on the workflow run.
-            print(f"::warning::The {municipality.label} build failed; {kept}. {r.error}")
+            failure.annotate(f"The {municipality.label} build failed; {kept}. {r.error}")
         # A Word document that can't be read (parse_document): the rows kept say why.
         for warning in r.warnings:
             if municipality.documents and "can't be read" in warning:
-                print(f"::warning::{municipality.label}: {warning}")
+                failure.annotate(f"{municipality.label}: {warning}")
 
     args.out.mkdir(parents=True, exist_ok=True)
     for file_name_, data in (("schedule.json", dataset), ("addresses.json", addresses)):

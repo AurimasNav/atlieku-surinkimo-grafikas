@@ -437,7 +437,7 @@ def _part_summary(result: PartResult) -> list[str]:
     lines = [f"### {provider.name}", ""]
     if result.error:
         state = f"published data from {part['generatedAt']} kept" if part else "left out"
-        lines += [f"**Today's build failed ({state}):** {result.error}", ""]
+        lines += [f"**Today's build failed ({state}):** {failure.markdown(result.error)}", ""]
     if part is None:
         return lines
     counts: dict[str, int] = {}
@@ -506,7 +506,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 kept = "there is no published data to keep, so it is left out"
             # An annotation on the workflow run.
-            print(f"::warning::The {r.provider.name} build failed; {kept}. {r.error}")
+            failure.annotate(f"The {r.provider.name} build failed; {kept}. {r.error}")
 
     notes = [n for n in (registry_note, points_note) if n]
     args.out.parent.mkdir(parents=True, exist_ok=True)

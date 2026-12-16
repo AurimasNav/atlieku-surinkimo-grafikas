@@ -743,8 +743,8 @@ def run(
     for r in results:
         if r.error:
             # An annotation on the workflow run.
-            print(
-                f"::warning::The {municipality.label} build failed; the data published on "
+            failure.annotate(
+                f"The {municipality.label} build failed; the data published on "
                 f"{r.part['generatedAt'][:10]} is kept. {r.error}"
             )
     out.mkdir(parents=True, exist_ok=True)

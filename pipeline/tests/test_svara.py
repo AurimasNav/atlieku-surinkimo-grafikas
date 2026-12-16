@@ -1239,6 +1239,8 @@ def test_without_ekonovus_its_published_part_is_kept(monkeypatch, tmp_path, caps
     out = capsys.readouterr().out
     assert "::warning::The Ekonovus part of the Kauno r. build failed; the data published on" in out
     assert "Today's read failed (published data from" in out
+    # Its traceback in a collapsed group of the log.
+    assert "::group::Traceback: the Ekonovus part of the Kauno r. build\n::stop-commands::" in out
 
 
 def run_main_only_ekonovus(monkeypatch, tmp_path, out, ekonovus_fails=False):

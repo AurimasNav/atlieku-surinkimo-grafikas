@@ -1002,7 +1002,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 kept = "there is no published data to keep, so it is left out"
             # An annotation on the workflow run.
-            print(f"::warning::The {municipality.label} build failed; {kept}. {r.error}")
+            failure.annotate(f"The {municipality.label} build failed; {kept}. {r.error}")
 
     args.out.mkdir(parents=True, exist_ok=True)
     for file_name, data in (("schedule.json", dataset), ("addresses.json", addresses)):
