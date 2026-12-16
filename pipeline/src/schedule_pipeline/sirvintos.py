@@ -30,10 +30,14 @@ has lines of spaces 3 points above its days, "2 5" for 25):
     Maršruto pavadinimas | Vietovės                          | Balandis | Gegužė | Birželis
     Šešuolėlių I         | ZIBALŲ SEN. Aukštadvario k., ...   | 11       | 4      | 1
 
+The 2027 file has the first layout with the months' numbers ("1" to "12") in place of their
+names; in one of its rows January's cell runs on under February with both days in it, read by
+the words' positions (_table_rows), and a backtick in a day ("1`7") is a stray key press.
+
 The packaging file is a table of places under the rows of their elderships, a row of packaging
-("POP/PLAST/M") and one of glass ("STIKLAS") each, under the months "01" to "12". Its places are
-read from the positions of the words, not the table finder's cells: it finds no cell for the
-last place of Širvintų sen., whose text is taller than its rows. Strict: a month's
+("POP/PLAST/M", in 2027 "POP/PLAST") and one of glass ("STIKLAS") each, under the months "01" to
+"12". Its places are read from the positions of the words, not the table finder's cells: it finds
+no cell for the last place of Širvintų sen., whose text is taller than its rows. Strict: a month's
 cell that isn't days ("-" is none), a day the month doesn't have, a month of mixed waste or
 packaging without days, months out of order, a title of another kind or of other years, a row of
 no waste type we read, dates without places, places without dates, too few routes and dates that
@@ -288,14 +292,23 @@ def save_copy(folder: Path | None = None, today: date | None = None) -> bool:
 TABLE_SETTINGS = {"text_y_tolerance": 2}
 # The months' numbers of the packaging file's header.
 _MONTH_NUMBER = re.compile(r"(0[1-9]|1[0-2])")
+# The months' numbers of a mixed waste file's header, as the 2027 file writes them ("1" to "12"
+# where 2026's had the names); at least this many in a row before the first route.
+_MIXED_MONTH_NUMBER = re.compile(r"0?[1-9]|1[0-2]")
+MIN_MONTH_NUMBERS = 6
 # Rows under the mixed waste routes: the shared containers ("Mišrių komunalinių atliekų
 # konteineriai prie kapinių ...", "... prie daugiabučių ...", "... iš juridinių asmenų ...") and
 # when to put the containers out ("Pastaba: ...") (folded).
 _NOTES = re.compile(r"\bkonteineriai (?:prie|is)\b|^pastaba\b")
 # The column titles before the months of the mixed waste files (folded).
 _COLUMNS = {"marsruto pavadinimas": "route", "vietoves": "places"}
-# The waste type of a row of the packaging file (folded).
-ROW_KINDS: dict[str, Kind] = {"pop plast m": "packaging", "stiklas": "glass"}
+# The waste type of a row of the packaging file (folded): "POP/PLAST/M" in 2026, "POP/PLAST" in
+# 2027.
+ROW_KINDS: dict[str, Kind] = {
+    "pop plast m": "packaging",
+    "pop plast": "packaging",
+    "stiklas": "glass",
+}
 # The row of an eldership in the packaging file: "ALIONIŲ SENIŪNIJA".
 _ELDERSHIP_ROW = re.compile(rf"{_WORD}\s+SENIŪNIJA", re.I)
 # Routes or places in a file of each kind, at least: the mixed waste files of 2025-2026 had 20
@@ -344,9 +357,11 @@ def _months(numbers: list[int], years: set[int], where: str) -> list[date]:
 
 
 def _dates(cells: list[str], months: list[date], kind: Kind, where: str) -> set[date]:
-    """The dates of a row's cells under the months. "-", "_" or nothing: none that month."""
+    """The dates of a row's cells under the months. "-", "_" or nothing: none that month. A
+    backtick is a stray key press, not part of a day (the 2027 file's "1`7", "21`")."""
     dates: set[date] = set()
     for cell, month in zip(cells, months, strict=True):
+        cell = cell.replace("`", "")
         days = maatc._days(cell, where)
         if not days and kind in EVERY_MONTH and cell not in maatc.NO_PICKUP:
             raise ValueError(f"{where}: no {kind} days in {month:%Y-%m}")
@@ -357,16 +372,57 @@ def _dates(cells: list[str], months: list[date], kind: Kind, where: str) -> set[
     return dates
 
 
+def _month_numbers(cells: list[str]) -> dict[int, int]:
+    """A row of months written as numbers ("1", ..., "12"), by column; {} unless there are at
+    least MIN_MONTH_NUMBERS of them. Only a row above the first route can be one (_mixed): a
+    route's days are numbers too."""
+    found = {i: int(c) for i, c in enumerate(cells) if _MIXED_MONTH_NUMBER.fullmatch(c)}
+    return found if len(found) >= MIN_MONTH_NUMBERS else {}
+
+
+def _table_rows(page) -> list[list[list[str | None]]]:
+    """The tables of a page (TABLE_SETTINGS), each a list of rows of cell texts as
+    extract_tables gives them, except where a cell spans the columns to its right (the file
+    leaves a border out: a 2027 route's January cell runs on under February, with February's
+    day in it, "18 15"). Such a cell's words are split among those columns, each word into
+    the one its middle is in; the columns start where the other rows' cells start."""
+    tables: list[list[list[str | None]]] = []
+    for table in page.find_tables(TABLE_SETTINGS):
+        texts = table.extract(y_tolerance=2)
+        starts = {cell[0] for row in table.rows for cell in row.cells if cell is not None}
+        for row, values in zip(table.rows, texts, strict=True):
+            cells = row.cells
+            for i, cell in enumerate(cells):
+                end = i + 1
+                while end < len(cells) and cells[end] is None:
+                    end += 1
+                if cell is None or end == i + 1:
+                    continue
+                inner = sorted(x for x in starts if cell[0] + 1 < x < cell[2] - 1)
+                if len(inner) != end - i - 1:
+                    continue  # the columns it spans can't be told
+                parts: list[list[str]] = [[] for _ in range(end - i)]
+                words = page.within_bbox(cell).extract_words(y_tolerance=2)
+                for word in sorted(words, key=lambda w: (w["top"], w["x0"])):
+                    middle = (word["x0"] + word["x1"]) / 2
+                    parts[sum(x <= middle for x in inner)].append(word["text"])
+                if sum(1 for part in parts if part) > 1:
+                    values[i:end] = [" ".join(part) for part in parts]
+        tables.append(texts)
+    return tables
+
+
 def _mixed(pdf, where: str) -> _Table:
-    """A mixed waste file: the title above a row of months, then a row per route, its places
-    (and its name) and its days under the months."""
+    """A mixed waste file: the title above a row of months (their names, or from 2027 their
+    numbers), then a row per route, its places (and its name) and its days under the months.
+    A cell that spans several months has its days split among them (_table_rows)."""
     title: list[str] = []
     # The months' columns, the columns of the places and of the routes' names, the first month's.
     header: tuple[dict[int, int], int, int | None, int] | None = None
     months: list[date] = []
     routes: list[_Route] = []
     for page in pdf.pages:
-        for table in page.extract_tables(TABLE_SETTINGS):
+        for table in _table_rows(page):
             for row in table:
                 cells = [maatc._cell(value) for value in row]
                 text = " ".join(c for c in cells if c)
@@ -375,6 +431,8 @@ def _mixed(pdf, where: str) -> _Table:
                 found = {
                     i: aratc.MONTHS[fold(c)] for i, c in enumerate(cells) if fold(c) in aratc.MONTHS
                 }
+                if header is None and len(found) < 2:
+                    found = _month_numbers(cells)
                 if len(found) >= 2:
                     columns = sorted(found)
                     if header is not None or columns != list(range(columns[0], columns[-1] + 1)):
@@ -399,6 +457,10 @@ def _mixed(pdf, where: str) -> _Table:
                 if _NOTES.search(fold(cells[places] if places < len(cells) else text)):
                     continue
                 width = first + len(found_months)
+                if not any(cells[:width]):
+                    # Only text right of the months, no places or days: the end of a note's long
+                    # line under the table running into it (2027: "... aptarnavimo poreikio").
+                    continue
                 if len(cells) < width or any(cells[width:]):
                     raise ValueError(f"{where}: a row of other columns: {text[:80]!r}")
                 name = cells[places]

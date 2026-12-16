@@ -361,6 +361,95 @@ def test_rows_of_other_waste_types_fail(monkeypatch):
         parsed(PACKAGING)
 
 
+# The files of 2027, linked on 16 December 2026.
+NEXT_MIXED = sirvintos.ScheduleFile(
+    "household",
+    f"{UPLOADS}2026/12/misrios-2027-m..pdf",
+    "misrios-2027-m..pdf",
+    text="INDIVIDUALIŲ VALDŲ MIŠRIŲ KOMUNALINIŲ ATLIEKŲ SURINKIMO GRAFIKAS ŠIRVINTŲ SAVIVALDYBĖ "
+    "2027 m.",
+)
+NEXT_PACKAGING = sirvintos.ScheduleFile(
+    "packaging",
+    f"{UPLOADS}2026/12/2027-m.-grafikas.pdf",
+    "2027-m.-grafikas.pdf",
+    text="2027 metų antrinių žaliavų surinkimo grafikas",
+)
+COPIES |= {
+    NEXT_MIXED.file_name: "misrios-2027.pdf",
+    NEXT_PACKAGING.file_name: "antrines-2027.pdf",
+}
+
+
+def test_mixed_waste_of_2027():
+    # The months as numbers ("1" to "12"), not names.
+    file = dated(NEXT_MIXED)
+    assert (file.start, file.end) == (date(2027, 1, 1), date(2027, 12, 31))
+    result = parsed(file)
+    assert len(names(result)) == 20
+    assert result.warnings == []
+    # One route's January cell runs on under February (the file leaves the border out), with
+    # both days in it ("18 15"), and two of its days have a stray backtick ("1`7", "21`").
+    route = by_start(result, ZIBALAI)
+    assert sorted(route.dates) == [
+        date(2027, 1, 18),
+        date(2027, 2, 15),
+        date(2027, 3, 15),
+        date(2027, 4, 19),
+        date(2027, 5, 17),
+        date(2027, 6, 21),
+        date(2027, 7, 19),
+        date(2027, 8, 16),
+        date(2027, 9, 20),
+        date(2027, 10, 18),
+        date(2027, 11, 15),
+        date(2027, 12, 20),
+    ]
+    assert route.weekday == "Pirmadienis"
+    # The town's routes twice a month from May to September.
+    town = by_start(result, TOWN_1)
+    assert len(town.dates) == 17 and town.weekday == "Antradienis"
+
+
+def test_packaging_and_glass_of_2027(monkeypatch):
+    # The packaging rows say "POP/PLAST", not 2026's "POP/PLAST/M".
+    file = dated(NEXT_PACKAGING)
+    assert (file.start, file.end) == (date(2027, 1, 1), date(2027, 12, 31))
+    result = parsed(file)
+    assert (len(names(result, "packaging")), len(names(result, "glass"))) == (20, 20)
+    alionys = by_start(result, "ALIONIŲ SENIŪNIJA: Visa seniūnija", "packaging")
+    assert len(alionys.dates) == 13 and min(alionys.dates) == date(2027, 1, 11)
+    monkeypatch.delitem(sirvintos.ROW_KINDS, "pop plast")
+    with pytest.raises(ValueError, match="a row of 'POP/PLAST'"):
+        parsed(file)
+
+
+def test_months_as_numbers_only_above_the_routes():
+    assert sirvintos._month_numbers(["GRAFIKAS 2027 m.", *map(str, range(1, 13)), ""]) == {
+        i: i for i in range(1, 13)
+    }
+    # Fewer than six numbers are no row of months.
+    assert sirvintos._month_numbers(["x", "1", "2", "3", "4", "5"]) == {}
+
+
+def test_2027_continues_the_routes_of_2026():
+    # 16 December: 18 of the 20 routes of 2027 name the places of a June-December route and give
+    # it their dates; two changed (Petriškių k. and one of Nečionių k.'s two routes left out).
+    june, packaging = dated(JUNE), dated(PACKAGING)
+    files = [(f, content(f)) for f in (june, packaging, dated(NEXT_MIXED), dated(NEXT_PACKAGING))]
+    data, warnings = build_dataset(files, REGISTRY, date(2026, 12, 16), 31, sirvintos.SOURCE)
+    joins = [w for w in warnings if "2027-01-01" in w]
+    assert len(joins) == 4
+    assert all("GELVONŲ SEN. Davonių" in w or "ŠIRVINTŲ SEN. Akmenių" in w for w in joins)
+    zibalai = place(data, "Zibalai", kind_of_place="mstl.")
+    dates = row(data, zibalai["schedule"]["household"]["area"])["dates"]
+    assert dates[-1] == "2027-12-20"
+    # 5 January: only 2027's files; Petriškės, which its file no longer names, has no route.
+    data, warnings = build_dataset(files, REGISTRY, date(2027, 1, 5), 31, sirvintos.SOURCE)
+    assert not [w for w in warnings if "2027-01-01" in w]
+    assert "household" not in place(data, "Petriškės").get("schedule", {})
+
+
 # --- the places ------------------------------------------------------------------
 
 
