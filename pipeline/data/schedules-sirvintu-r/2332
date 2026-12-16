@@ -152,7 +152,7 @@ window.onload=onLoadFunctions;
 					</li>
 			<li class=""><a class="" href="/lt/taryba/savivaldybes-kolegija/3609">Savivaldybės kolegija</a>
 					</li>
-			<li class=""><a class="" href="https://www.lrs.lt/pls/proj/dokpaieska.rezult_l?p_nr=&p_nuo=&p_iki=&p_org=1095&p_drus=54&p_kalb_id=1&p_title=&p_text=&p_pub=&p_met=&p_lnr=&p_denr=&p_es=&p_rus=1&p_tid=&p_tkid=&p_t=0&p_tr1=2&p_tr2=2&p_gal=&p_fix=n&p_gov=n" target="_blank">Sprendimų projektai</a>
+			<li class=""><a class="" href="https://e-seimas.lrs.lt/portal/documentSearch/lt" target="_blank">Sprendimų projektai</a>
 					</li>
 			<li class=""><a class="" href="https://www.sirvintos.lt/lt/taryba/teises-aktai/2086?sqid=1f7e198ee23f956a5edca4c8997bb3ba78d91c76">Sprendimai</a>
 					</li>
@@ -216,9 +216,10 @@ window.onload=onLoadFunctions;
 				
 			<div class="col-md-9 col-sm-12 left-side">
 														<h2 class="main_title add-line"><span>Antrinių žaliavų išvežimo grafikas</span></h2>
-									<div class="content_date">2026.04.17</div>
+									<div class="content_date">2026.12.16</div>
 <div class="plain_content">
 	<p><a href="/data/public/uploads/2025/12/sirvintos-2026-m.-grafikas.pdf" target="_blank" rel="noopener">2026 metų antrinių žaliavų surinkimo grafikas</a></p>
+<p><a href="/data/public/uploads/2026/12/2027-m.-grafikas.pdf" target="_blank" rel="noopener">2027 metų antrinių žaliavų surinkimo grafikas</a></p>
 </div>
 	
 															</div>
@@ -450,7 +451,7 @@ window.onload=onLoadFunctions;
 	<span>Naujienų prenumerata</span>
 </h3>
 <form action="/lt/subscription/subscribe" method="post" class="form_mod validate_form ng-non-bindable" id="subscription_form">
-	<input type="hidden" name="SITEXSRF141" value="nws72rtrm7z5a4vzmnuvjejcqhxwwn9u"/>
+	<input type="hidden" name="SITEXSRF141" value="f2hk6umf47m7xrxadp9qkj69ykxnb5q3"/>
 	<div class="sub_title">El. pašto adresas</div>
 	<div class="type_item sub_input">
 		<input type="email" aria-label="email" name="email" value="" required="required"/>
@@ -657,7 +658,7 @@ window.onload=onLoadFunctions;
 			<div class="disp_table">
 									<div class="disp_cell">
 						<h3 class="footer_title add-line"><span>Rekvizitai</span></h3>
-						<div class="footer_text"><p>Biudžetinė įstaiga, Vilniaus g. 61, LT-19120 Širvintos, tel. (0 382) 51 590, el. p. <a href="/cdn-cgi/l/email-protection#f6d3c1c5d3c0c7d3c1c0d3c0cfd3c1c0d3c0c7d3c095d3c0c2d3c1cfd3c0c4d3c0c3d3c2c6d3c1c5d3c0cfd3c1c4d3c1c0d3c0cfd3c093d3c1c2d3c090d3c1c5d3c493d3c095d3c1c2">&#x73;&#x61;&#x76;&#x69;&#x76;&#x61;&#x6C;&#x64;&#x79;&#x62;&#x65;&#x40;&#x73;&#x69;&#x72;&#x76;&#x69;&#x6E;&#x74;&#x6F;&#x73;&#x2E;&#x6C;&#x74;</a></p>
+						<div class="footer_text"><p>Biudžetinė įstaiga, Vilniaus g. 61, LT-19120 Širvintos, tel. (0 382) 51 590, el. p. <a href="/cdn-cgi/l/email-protection#7d584a4e584b4c584a4b584b44584a4b584b4c584b1e584b49584a44584b4f584b4858494d584a4e584b44584a4f584a4b584b44584b18584a49584b1b584a4e584f18584b1e584a49">&#x73;&#x61;&#x76;&#x69;&#x76;&#x61;&#x6C;&#x64;&#x79;&#x62;&#x65;&#x40;&#x73;&#x69;&#x72;&#x76;&#x69;&#x6E;&#x74;&#x6F;&#x73;&#x2E;&#x6C;&#x74;</a></p>
 <p>Duomenys kaupiami ir saugomi Juridinių asmenų registre, kodas 188722373</p></div>
 					</div>
 																	<div class="disp_cell clear-left">
@@ -795,7 +796,7 @@ window.onload=onLoadFunctions;
 	<span>Naujienų prenumerata</span>
 </h3>
 <form action="/lt/subscription/subscribe" method="post" class="form_mod validate_form ng-non-bindable" id="subscription_form">
-	<input type="hidden" name="SITEXSRF141" value="nws72rtrm7z5a4vzmnuvjejcqhxwwn9u"/>
+	<input type="hidden" name="SITEXSRF141" value="f2hk6umf47m7xrxadp9qkj69ykxnb5q3"/>
 	<div class="sub_title">El. pašto adresas</div>
 	<div class="type_item sub_input">
 		<input type="email" aria-label="email" name="email" value="" required="required"/>
@@ -906,7 +907,7 @@ window.onload=onLoadFunctions;
 	<span>Naujienų prenumerata</span>
 </h3>
 <form action="/lt/subscription/subscribe" method="post" class="form_mod validate_form ng-non-bindable" id="subscription_form">
-	<input type="hidden" name="SITEXSRF141" value="nws72rtrm7z5a4vzmnuvjejcqhxwwn9u"/>
+	<input type="hidden" name="SITEXSRF141" value="f2hk6umf47m7xrxadp9qkj69ykxnb5q3"/>
 	<div class="sub_title">El. pašto adresas</div>
 	<div class="type_item sub_input">
 		<input type="email" aria-label="email" name="email" value="" required="required"/>
@@ -937,7 +938,7 @@ window.onload=onLoadFunctions;
 					</li>
 			<li ><a class="" href="/lt/taryba/savivaldybes-kolegija/3609">Savivaldybės kolegija</a>
 					</li>
-			<li ><a class="" href="https://www.lrs.lt/pls/proj/dokpaieska.rezult_l?p_nr=&p_nuo=&p_iki=&p_org=1095&p_drus=54&p_kalb_id=1&p_title=&p_text=&p_pub=&p_met=&p_lnr=&p_denr=&p_es=&p_rus=1&p_tid=&p_tkid=&p_t=0&p_tr1=2&p_tr2=2&p_gal=&p_fix=n&p_gov=n" target="_blank">Sprendimų projektai</a>
+			<li ><a class="" href="https://e-seimas.lrs.lt/portal/documentSearch/lt" target="_blank">Sprendimų projektai</a>
 					</li>
 			<li ><a class="" href="https://www.sirvintos.lt/lt/taryba/teises-aktai/2086?sqid=1f7e198ee23f956a5edca4c8997bb3ba78d91c76">Sprendimai</a>
 					</li>
@@ -1019,7 +1020,7 @@ window.onload=onLoadFunctions;
 	<span>Naujienų prenumerata</span>
 </h3>
 <form action="/lt/subscription/subscribe" method="post" class="form_mod validate_form ng-non-bindable" id="subscription_form">
-	<input type="hidden" name="SITEXSRF141" value="nws72rtrm7z5a4vzmnuvjejcqhxwwn9u"/>
+	<input type="hidden" name="SITEXSRF141" value="f2hk6umf47m7xrxadp9qkj69ykxnb5q3"/>
 	<div class="sub_title">El. pašto adresas</div>
 	<div class="type_item sub_input">
 		<input type="email" aria-label="email" name="email" value="" required="required"/>
@@ -1146,7 +1147,7 @@ window.onload=onLoadFunctions;
 	<span>Naujienų prenumerata</span>
 </h3>
 <form action="/lt/subscription/subscribe" method="post" class="form_mod validate_form ng-non-bindable" id="subscription_form">
-	<input type="hidden" name="SITEXSRF141" value="nws72rtrm7z5a4vzmnuvjejcqhxwwn9u"/>
+	<input type="hidden" name="SITEXSRF141" value="f2hk6umf47m7xrxadp9qkj69ykxnb5q3"/>
 	<div class="sub_title">El. pašto adresas</div>
 	<div class="type_item sub_input">
 		<input type="email" aria-label="email" name="email" value="" required="required"/>
@@ -1239,7 +1240,7 @@ window.onload=onLoadFunctions;
 	<span>Naujienų prenumerata</span>
 </h3>
 <form action="/lt/subscription/subscribe" method="post" class="form_mod validate_form ng-non-bindable" id="subscription_form">
-	<input type="hidden" name="SITEXSRF141" value="nws72rtrm7z5a4vzmnuvjejcqhxwwn9u"/>
+	<input type="hidden" name="SITEXSRF141" value="f2hk6umf47m7xrxadp9qkj69ykxnb5q3"/>
 	<div class="sub_title">El. pašto adresas</div>
 	<div class="type_item sub_input">
 		<input type="email" aria-label="email" name="email" value="" required="required"/>
