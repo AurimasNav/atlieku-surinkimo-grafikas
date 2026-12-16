@@ -149,13 +149,17 @@ def test_a_corrected_file_replaces_the_original():
 @pytest.mark.parametrize(
     ("value", "expected"),
     [(28, [28]), (28.0, [28]), ("5; 19", [5, 19]), ("3;31", [3, 31]), ("3; 17;31", [3, 17, 31])]
-    + [(None, []), ("  ", [])],
+    + [(None, []), ("  ", [])]
+    # Two days typed with a dot: a number, or as its cell shows it (pratc._as_shown).
+    + [(14.28, [14, 28]), ("6.20", [6, 20]), ("14.28", [14, 28])],
 )
 def test_parse_days(value, expected):
     assert tratc.parse_days(value) == expected
 
 
-@pytest.mark.parametrize("value", ["antradienis", "32", 2.5, "5-19", date(2027, 1, 5)])
+@pytest.mark.parametrize(
+    "value", ["antradienis", "32", 2.5, "5-19", date(2027, 1, 5), "6.2", "20.10", "6.200"]
+)
 def test_parse_days_rejects_anything_else(value):
     with pytest.raises(ValueError):
         tratc.parse_days(value)

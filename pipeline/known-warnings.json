@@ -565,6 +565,7 @@
   "pagegiai": [],
   "panevezio-r": [
     "<file> route 3*: #-#-# isn't a day of the rule 'ketvirtadieniai'",
+    "Panevėžio r.: # m- mišrių komunalinių atliekų išvežimo grafikas (iki #-#).xlsx: not a Word #-# document; not read",
     "not a settlement or a street: household: Panevėžio r.: Dvareliškių",
     "not a settlement or a street: household: Panevėžio r.: Pučiakų",
     "not a settlement or a street: household: Ramygalos m.: Lauko g.",
@@ -574,6 +575,8 @@
   "pasvalys": [
     "<file> [Pasvalio raj. MA] row #: shared containers; not read",
     "<file> [Pasvalio raj. MKA #] row #: shared containers; not read",
+    "household: the # route 'Daujėnų sen.: Baluškių k., Barklainių k., Baukų k., Galinių ' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Daujėnų sen.: Baluškių k., Barklainių k., Baukų k., Galinių ' has no dates for #",
     "not a settlement or a street: glass: Joniškėlio m.: S. Nėries g.",
     "not a settlement or a street: glass: Pasvalio m.: P. Cvirkos g.",
     "not a settlement or a street: glass: Pasvalio m.: S. Nėries g.",
@@ -632,6 +635,8 @@
   "rokiskis": [
     "<file> [#] row #: shared containers; not read",
     "<file> [Rokiškio raj. MA #] row #: shared containers; not read",
+    "household: the # route 'Rokiškėlių-Meldučių-Bagdoniškio-Buniuškių-Pakriaunio-Vakarių' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Rokiškėlių-Meldučių-Bagdoniškio-Buniuškių-Pakriaunio-Vakarių' has no dates for #",
     "not a settlement or a street: food: Rokiškio m.: P. Cvirkos g.",
     "not a settlement or a street: glass: Jūžintų sen.: Palūšnių k.",
     "not a settlement or a street: glass: Rokiškio m.: P. Cvirkos g.",
