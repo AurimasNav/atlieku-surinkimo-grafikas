@@ -488,6 +488,10 @@ def test_notes_in_a_route_cell():
     note = "Panevėžio aplinkl. 201, Šeškų k., aptarnaujamas 02.30"
     with pytest.raises(ValueError, match="row 5: can't read the note"):
         mixed_2027(B5=f"Paįstrio sen.: Šeškų k.\n{note}")
+    # So does one place with days of its own under two routes.
+    note = "Panevėžio aplinkl. 201, Šeškų k., aptarnaujamas 01.07"
+    with pytest.raises(ValueError, match="row 6: 'Panevėžio aplinkl. 201, Šeškų k.' twice"):
+        mixed_2027(B6=f"Panevėžio sen.: Paežerio I k.\n{note}")
 
 
 # --- Panevėžio r.'s mixed waste: a Word document ------------------------------------------
@@ -938,6 +942,16 @@ def test_the_lists_of_panevezio_r_2027():
         pratc.PANEVEZIO_R,
         unknown,
     ) == ["Dailidiškis: all", "Dobrovolė: all", "Krekenava: Akmenės g., Sodų g., Žibučių g."]
+    assert read_row(
+        "Krekenavos sen.: Krekenavos gatvių: Akmenės, Sodų. Dobrovolės k.",
+        pratc.PANEVEZIO_R,
+        unknown,
+    ) == ["Dobrovolė: all", "Krekenava: Akmenės g., Sodų g."]
+    assert read_row(
+        "Krekenavos sen.: Krekenavos gatvių: Akmenės, Sodų Naujamiesčio sen.: Dailidiškio k.",
+        pratc.PANEVEZIO_R,
+        unknown,
+    ) == ["Dailidiškis: all", "Krekenava: Akmenės g., Sodų g."]
     assert read_row(
         "Ramygalos sen.: Uliūnų k. Ramygalos gatvių: Dariaus ir Girėno, J.Biliūno, Laisvės a., "
         "Malūno sk., S. Nėries, Sporto g.",
@@ -1401,6 +1415,9 @@ def test_a_route_to_transcribe_again_keeps_yesterdays_mixed_waste(
     assert dataset["providers"][0]["generatedAt"] > yesterday
     rows = {a["id"]: a for a in dataset["areas"]}
     assert all(rows[a["id"]]["dates"] == a["dates"] for a in old)  # yesterday's household rows
+    # Read as the document's rows: route 1's "... ir kitų Karsakiškio seniūnijos gyvenviečių".
+    karsakiskio = [loc for loc in dataset["locations"] if loc["district"] == "Karsakiškio"]
+    assert karsakiskio and all("household" in loc["schedule"] for loc in karsakiskio)
     assert {a["kind"] for a in dataset["areas"]} == {"household", "packaging", "glass"}
     out = capsys.readouterr().out
     assert "::warning::Panevėžio r.: Mišrių komunalinių grafikas1.doc: can't be read" in out
