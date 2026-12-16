@@ -58,7 +58,7 @@ import openpyxl
 import xlrd
 from openpyxl.utils import column_index_from_string
 
-from . import aratc, build, http, maatc, raseiniai, snapshot, tratc
+from . import aratc, build, failure, http, maatc, raseiniai, snapshot, tratc
 from .dates import WEEKDAY_NAMES, month_end, parse_weekdays, weekly_dates
 from .locations import _WORD, Clause, Index, _Stop
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
@@ -684,4 +684,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(failure.run(main))

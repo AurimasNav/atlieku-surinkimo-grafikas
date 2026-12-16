@@ -16,6 +16,7 @@ from schedule_pipeline.model import Provider
 PACKAGE = Path(live_builds.__file__).parent
 ROOT = Path(__file__).resolve().parents[2]
 DAILY = ROOT / ".github" / "workflows" / "schedule-data.yml"
+LIVE = ROOT / ".github" / "workflows" / "schedule-data-live.yml"
 EXPECTED = ROOT / "pipeline" / "expected-sources.json"
 MONITORING = ROOT / "docs" / "monitoring.md"
 
@@ -65,10 +66,11 @@ def daily_steps():
 
 
 def test_every_build_that_may_fail_keeps_yesterdays_folder():
-    # A build that fails (continue-on-error) is followed by a step that downloads the folder
-    # published yesterday. Only a 404 (nothing was published) may leave the folder out: any
-    # other error fails the job, so the site keeps everything it has and a part published
-    # yesterday never silently vanishes.
+    # A build that fails (continue-on-error) is followed by the step that puts the folder
+    # published yesterday in its place and shows the build's error (schedule_pipeline.failure
+    # --keep, test_failure.py): only a 404 (nothing was published) leaves the folder out; any
+    # other error fails that step and the job, so the site keeps everything it has and a part
+    # published yesterday never silently vanishes.
     steps = daily_steps()
     builds = [
         (re.search(r"id: (\w+)", s)[1], re.search(r"--out \.\./site/([\w.-]+)", s)[1])
@@ -78,13 +80,33 @@ def test_every_build_that_may_fail_keeps_yesterdays_folder():
     assert len(builds) == len(BUILDS) - 1  # all but the root build, which keeps parts itself
     for step_id, folder in builds:
         (keep,) = [s for s in steps if f"if: steps.{step_id}.outcome == 'failure'" in s]
-        assert f"out=../site/{folder}\n" in keep
-        assert f"/atlieku-surinkimo-grafikas/{folder}\n" in keep
-        assert "|| true" not in keep.replace("-w '%{http_code}' \"$base/$1\" || true;", "")
-        dropped, failed = keep.split('elif [ "$code" = 404 ]; then')
-        assert 'rm -rf "$out"\n' in failed.split("else")[0]
-        assert "exit 1" in failed.split("else", 1)[1]
-        assert "exit 1" not in dropped or "couldn't be downloaded" in dropped
+        assert f"          ERROR: ${{{{ steps.{step_id}.outputs.error }}}}\n" in keep
+        assert re.search(
+            r'run: uv run python -m schedule_pipeline\.failure --label "[^"$]+"'
+            rf" --keep \.\./site/{re.escape(folder)}$",
+            keep,
+            re.MULTILINE,
+        ), step_id
+        assert "continue-on-error" not in keep
+
+
+def test_a_failed_build_shows_its_error():
+    # The root build, whose failure fails the daily job, and each build of the live check: the
+    # step after it puts the build's error (its output `error`) in the annotation.
+    steps = daily_steps()
+    (root,) = [s for s in steps if "python -m schedule_pipeline --out" in s]
+    assert "        id: vilnius\n" in root
+    (shown,) = [s for s in steps if "steps.vilnius.outcome == 'failure'" in s]
+    assert "if: failure() && steps.vilnius.outcome == 'failure'\n" in shown
+    assert "ERROR: ${{ steps.vilnius.outputs.error }}\n" in shown
+    assert 'python -m schedule_pipeline.failure --label "Vilniaus r."\n' in shown
+    live = LIVE.read_text(encoding="utf-8")
+    build_step = live[live.index("      - name: ${{ matrix.title }}\n") :]
+    assert build_step.split("\n")[1] == "        id: build"
+    shown = build_step[build_step.index("      - name: Show why the build failed\n") :]
+    assert "if: failure() && steps.build.outcome == 'failure'\n" in shown
+    assert "ERROR: ${{ steps.build.outputs.error }}\n" in shown
+    assert 'run: uv run python -m schedule_pipeline.failure --label "$NAME"\n' in shown
 
 
 def test_prints_the_matrix_on_one_line(capsys):

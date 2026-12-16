@@ -46,7 +46,6 @@ import argparse
 import io
 import json
 import re
-import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
@@ -58,7 +57,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 import pdfplumber
 
 from . import addresses as address_points
-from . import build, http, snapshot
+from . import build, failure, http, snapshot
 from . import registry as address_register
 from .dates import WEEKDAY_NAMES, month_end
 from .locations import (
@@ -973,8 +972,7 @@ def main(argv: list[str] | None = None) -> int:
         if len(addresses["points"]) < MIN_ADDRESS_POINTS:
             raise build.ValidationError(f"only {len(addresses['points'])} address points")
     except (build.ValidationError, OSError, ValueError) as error:
-        print(f"Validation failed: {error}", file=sys.stderr)
-        return 1
+        return failure.report(error)
 
     args.out.mkdir(parents=True, exist_ok=True)
     for out_name, data in (("schedule.json", dataset), ("addresses.json", addresses)):
@@ -988,4 +986,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(failure.run(main))

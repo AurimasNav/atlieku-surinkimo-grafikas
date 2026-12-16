@@ -60,7 +60,7 @@ from urllib.parse import urljoin
 
 import pdfplumber
 
-from . import aratc, build, http, maatc, raseiniai, snapshot
+from . import aratc, build, failure, http, maatc, raseiniai, snapshot
 from .dates import WEEKDAY_NAMES, month_end
 from .kretinga import _Links, _month_word, file_name
 from .locations import _WORD, Index
@@ -657,4 +657,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(failure.run(main))
