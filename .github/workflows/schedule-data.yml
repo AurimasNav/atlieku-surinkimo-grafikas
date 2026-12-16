@@ -394,9 +394,9 @@ jobs:
       # status.json and metrics.txt for monitoring (docs/monitoring.md).
       - name: Publish the state of the data
         run: uv run python -m schedule_pipeline.status --site ../site
-      # known-warnings-seen.json: when a build last gave each acknowledged warning, carried
-      # forward from the published one. A monthly job drops the entries of
-      # pipeline/known-warnings.json no build has given for 30 days (schedule_pipeline.known).
+      # known-warnings-seen.json: since when the builds don't give each acknowledged warning,
+      # carried forward from the published one. A monthly job drops the entries of
+      # pipeline/known-warnings.json missing for 30 days (schedule_pipeline.known).
       # A failure here only delays that, so it doesn't hold back the deploy.
       - name: Record when each acknowledged warning was last given
         continue-on-error: true
