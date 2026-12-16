@@ -865,7 +865,11 @@
     "not a settlement or a street: household: Širvintų sen.: Sapnų vs.",
     "not a settlement or a street: packaging: Širvintų m.: L. Giros g.",
     "not a settlement or a street: packaging: Širvintų m.: Miško g.",
-    "not a settlement or a street: packaging: Širvintų m.: P. Cvirkos g."
+    "not a settlement or a street: packaging: Širvintų m.: P. Cvirkos g.",
+    "Širvintų r. household: the #-#-# place 'GELVONŲ SEN. Davonių k., Garliaučiznos k., Lapiškių I k., La' doesn't match one #-#-# place; its dates are left out until #-#-#",
+    "Širvintų r. household: the #-#-# place 'GELVONŲ SEN. Davonių k., Garliaučiznos k., Lapiškių I k., La' has no dates for #-#-#",
+    "Širvintų r. household: the #-#-# place 'ŠIRVINTŲ SEN. Akmenių k., Augūnijos k., Banišonių k., Barčių' doesn't match one #-#-# place; its dates are left out until #-#-#",
+    "Širvintų r. household: the #-#-# place 'ŠIRVINTŲ SEN. Akmenių k., Augūnijos k., Banišonių k., Barčių' has no dates for #-#-#"
   ],
   "skuodas": [
     "not a settlement or a street: packaging: Šačių sen.: (no places after it)",
