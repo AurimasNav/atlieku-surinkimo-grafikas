@@ -800,7 +800,17 @@ def test_a_bracket_after_a_comma_and_a_full_stop_for_a_space():
     assert read_row(
         "Panevėžio sen.: Bobkalnio k.,Vabalų.k., Vaivadų k.", pratc.PANEVEZIO_R, unknown
     ) == ["Bobkalnis: all", "Vabalai: all", "Vaivadai: all"]
+    # The nearest of two settlements that have the street (Molainiai and Vaivadai: Beržyno g.).
+    assert read_row(
+        "Panevėžio sen.: Molainių k., Vaivadų k., (Beržyno g.)", pratc.PANEVEZIO_R, unknown
+    ) == ["Molainiai: all", "Vaivadai: Beržyno g."]
     assert unknown == []
+    # A bracket with names it can't read as streets of one settlement stays unknown, rather
+    # than giving the village one of three streets (2027's mixed waste route 4 of Paežerys I).
+    assert read_row(
+        "Panevėžio sen.: Paežerio I k., (Medeinos, Miglės, Kedrų g. )", pratc.PANEVEZIO_R, unknown
+    ) == ["Paežerys I: all"]
+    assert unknown == ["Panevėžio sen.: "]
 
 
 def test_an_eldership_after_a_settlement_tells_which(parts):

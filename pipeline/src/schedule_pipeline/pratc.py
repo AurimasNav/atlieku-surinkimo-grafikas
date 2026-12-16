@@ -511,7 +511,7 @@ class Places(SectionRoutes):
             head = head.strip(" ,;:")
             if not head and spec and (owner := self.owner(stops, spec)):
                 # "Vaivadų k., Vabalų k., (Agluonos g., ...)": a bracket after a comma lists
-                # streets of a settlement before it, the nearest that has one of them.
+                # streets of a settlement before it, the nearest that has all of them.
                 current, last = [owner], []
                 self.spec(current, spec)
                 continue
@@ -572,9 +572,18 @@ class Places(SectionRoutes):
 
     @staticmethod
     def owner(stops: list[_Stop], spec: str) -> _Stop | None:
-        """Of the settlements of a section so far, the nearest that has a street a bracket
-        names with its type (typed_streets)."""
-        return next((s for s in reversed(stops) if typed_streets(spec, s.settlement)), None)
+        """Of the settlements of a section so far, the nearest that has every street a bracket
+        names, each with its type (typed_streets); None if none has them all ("(Medeinos,
+        Miglės, Kedrų g.)" names two streets without one), so the bracket stays unknown."""
+        parts = _section_parts(spec)
+        return next(
+            (
+                s
+                for s in reversed(stops)
+                if parts and all(typed_streets(part, s.settlement) for part in parts)
+            ),
+            None,
+        )
 
 
 class DocumentRoutes(Places):
