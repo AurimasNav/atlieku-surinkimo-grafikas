@@ -62,6 +62,7 @@ Run: python -m schedule_pipeline.pratc --out ../site/panevezio-ratc
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
 import json
 import re
@@ -70,7 +71,7 @@ import zipfile
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from functools import cache, partial
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
@@ -168,9 +169,11 @@ _GARDENS = re.compile(rf"\b({_WORD})\s+sodai\s*:", re.U)
 # "Krekenavos gatvių: Akmenės, Antanaičio, ..., Žibučių." (Panevėžio r. 2027): streets of a town
 # without their type, which town_streets reads up to a full stop after a name.
 _TOWN_STREETS = re.compile(rf"(?:^|(?<=[\s,;:]))({_WORD})\s+gatvių\s*:\s*", re.U)
-# A full stop that ends a sentence: after a word, not after a type or an initial ("Laisvės a.",
-# "S. Nėries", "Upytės g."), before a space or the end.
-_SENTENCE_END = re.compile(r"(?<=[^\W\d_]{3})(?<!mstl)(?<!aklg)(?<!skg)(?<!tak)(?<!sen)\.(?=\s|$)")
+# A full stop that ends a sentence: after a word, before a space or the end; not after an initial
+# or a short type ("S. Nėries", "Laisvės a."). A type's full stop inside a list is followed by a
+# comma ("Malūno skg., Sporto"); a longer type's followed by a space ends the list ("Malūno skg.
+# Uliūnų k."), as a word's does.
+_SENTENCE_END = re.compile(r"(?<=[^\W\d_]{3})\.(?=\s|$)")
 # A name, with an initial or not: "Medeinos", "S. Nėries", "J.Biliūno", "Dariaus Girėno".
 _NAME = rf"(?:[{_UPPER}]\.\s*)?{_WORD}(?:\s+{_WORD})*"
 # The last of a list of streets in brackets with its type: "Kedrų g." of "(Medeinos, Miglės,
@@ -1220,22 +1223,41 @@ class _Note:
     its own (`place`, `dates`)."""
 
     line: int
+    text: str
     moved: tuple[date, date] | None = None
     place: str = ""
     dates: frozenset[date] = frozenset()
 
 
+def _moved_to(moved_from: date, month: int, day: int) -> date:
+    """The day a pickup is moved to, in the year that puts it nearest the day it is moved from
+    ("Vietoje 2027m. sausio 1d. aptarnausime gruodžio 31d.": 31 December 2026). Strict: a day
+    more than a week away raises ValueError."""
+    candidates = []
+    for year in (moved_from.year - 1, moved_from.year, moved_from.year + 1):
+        with contextlib.suppress(ValueError):
+            candidates.append(date(year, month, day))
+    if not candidates:
+        raise ValueError(f"no day {day} of month {month}")
+    moved_to = min(candidates, key=lambda d: abs(d - moved_from))
+    if abs(moved_to - moved_from) > timedelta(days=7):
+        raise ValueError("a pickup moved by more than a week")
+    return moved_to
+
+
 def _note(text: str, year: int | None, line: int, where: str) -> _Note | None:
     """A line of a route's cell as a note (_MOVED, _OWN_DAYS); None: not one. Strict: a month
-    or a day that isn't one, or no year to read it in, raise ValueError."""
+    or a day that isn't one, a move by more than a week, or no year to read it in, raise
+    ValueError."""
     try:
         if moved := _MOVED.fullmatch(text):
             year = int(moved["year"]) if moved["year"] else year
             month, to_month = parse_month(moved["month"]), parse_month(moved["to_month"])
             if year is None or month is None or to_month is None:
                 raise ValueError("no year or month")
-            pair = date(year, month, int(moved["day"])), date(year, to_month, int(moved["to_day"]))
-            return _Note(line, moved=pair)
+            moved_from = date(year, month, int(moved["day"]))
+            moved_to = _moved_to(moved_from, to_month, int(moved["to_day"]))
+            return _Note(line, text, moved=(moved_from, moved_to))
         if own := _OWN_DAYS.fullmatch(text):
             if year is None:
                 raise ValueError("no year")
@@ -1246,7 +1268,7 @@ def _note(text: str, year: int | None, line: int, where: str) -> _Note | None:
                     month = int(month_text)
                 dates.add(date(year, month, int(token)))
             place = clean_text(own["place"]).rstrip(" ,")
-            return _Note(line, place=place, dates=frozenset(dates))
+            return _Note(line, text, place=place, dates=frozenset(dates))
     except ValueError as error:
         raise ValueError(f"{where} row {line}: can't read the note {text!r}: {error}") from error
     return None
@@ -1257,7 +1279,8 @@ def _route_notes(
 ) -> tuple[list[list[object]], dict[str, list[_Note]]]:
     """The rows without the notes on lines of their own in their route's cell (_note), and the
     notes by the name parse_sheet gives the route. A line that isn't a note stays, read as
-    places (and reported if it isn't one), so no note is dropped unread."""
+    places (and reported if it isn't one), and a cell of notes only stays as it is, for
+    parse_sheet to read or report, so no note is dropped unread."""
     column = _route_column(texts, header)
     notes: dict[str, list[_Note]] = {}
     if column is None:
@@ -1266,7 +1289,7 @@ def _route_notes(
     result: list[list[object]] = []
     for line_no, row in enumerate(rows, start=1):
         value = row[column] if column < len(row) else None
-        if line_no <= header + 1 or not isinstance(value, str):
+        if not isinstance(value, str):
             result.append(row)
             continue
         kept, found = [], []
@@ -1276,7 +1299,7 @@ def _route_notes(
                 kept.append(line)
             else:
                 found.append(note)
-        if not found:
+        if not found or not clean_text("\n".join(kept)):
             result.append(row)
             continue
         cell = "\n".join(kept)
@@ -1285,16 +1308,24 @@ def _route_notes(
     return result, notes
 
 
-def _apply_notes(areas: list[Area], notes: dict[str, list[_Note]], where: str) -> list[Area]:
+def _apply_notes(
+    areas: list[Area], notes: dict[str, list[_Note]], where: str
+) -> tuple[list[Area], list[str]]:
     """Each route's notes on its row: a pickup moved (its day out, the other in), and a place
-    with days of its own, a row of its own (returned). Strict: two such rows of one name raise
+    with days of its own, a row of its own (returned), and warnings for the notes of a route
+    not read (no dates, shared containers). Strict: two such rows of one name raise
     ValueError."""
     by_name = {area.name: area for area in areas}
     more: dict[str, Area] = {}
+    warnings: list[str] = []
     for name, found in notes.items():
         route = by_name.get(name)
         if route is None:
-            continue  # not read: no dates, or shared containers (parse_sheet says so)
+            warnings += [
+                f"{where} row {note.line}: {note.text!r}: the note of a route not read; not read"
+                for note in found
+            ]
+            continue
         for note in found:
             if note.moved:
                 route.dates.discard(note.moved[0])
@@ -1304,7 +1335,7 @@ def _apply_notes(areas: list[Area], notes: dict[str, list[_Note]], where: str) -
             if area.id in more or area.id in {a.id for a in areas}:
                 raise ValueError(f"{where} row {note.line}: {note.place!r} twice")
             more[area.id] = area
-    return list(more.values())
+    return list(more.values()), warnings
 
 
 def parse_rules(
@@ -1497,8 +1528,10 @@ def parse_file(
                 texts = [[clean_text(c) for c in row] for row in rows]
                 rows, notes = _route_notes(rows, texts, header, f"{above} {sheet.title}", where)
                 parsed = parse_sheet(rows, kind, sheet.title, where, provider)
+                more, unread = _apply_notes(parsed.areas, notes, where)
+                parsed.areas += more
                 parsed.warnings[:0] = shared
-                parsed.areas += _apply_notes(parsed.areas, notes, where)
+                parsed.warnings += unread
         result.areas += parsed.areas
         result.warnings += parsed.warnings
     if not result.areas:

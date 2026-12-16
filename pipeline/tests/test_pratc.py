@@ -494,6 +494,38 @@ def test_notes_in_a_route_cell():
         mixed_2027(B6=f"Panevėžio sen.: Paežerio I k.\n{note}")
 
 
+ROUTE_5 = "Panevėžio sen.: Piniavos k., Skynimų k.\nVelžio sen.: Velžio k."
+
+
+def test_a_pickup_moved_across_the_new_year():
+    """The day a pickup moves to is in the year nearest the day it moves from; a note of
+    another year than the file's, or a move by more than a week, fails it."""
+    with pytest.raises(ValueError, match=r"the dates are of \[2026, 2027\]"):
+        mixed_2027(B7=f"{ROUTE_5}\n* Vietoje 2027m. sausio 1d. aptarnausime gruodžio 31d.*")
+    with pytest.raises(ValueError, match=r"the dates are of \[2027, 2028\]"):
+        mixed_2027(B7=f"{ROUTE_5}\n* Vietoje 2028m. sausio 1d. aptarnausime sausio 2d.*")
+    with pytest.raises(ValueError, match="row 7: can't read the note .*more than a week"):
+        mixed_2027(B7=f"{ROUTE_5}\n* Vietoje 2027m. sausio 1d. aptarnausime sausio 20d.*")
+
+
+def test_a_note_without_its_route_is_reported():
+    note = "* Vietoje 2027m. sausio 1d. aptarnausime sausio 2d.*"
+    # A note on a row of its own, below the table: reported as a row without dates, as before.
+    result = mixed_2027(B28=note)
+    assert [w.split("] ", 1)[1] for w in result.warnings] == [f"row 28: no dates for {note!r}"]
+    # In place of a route: read as one (its places reported, build), as before.
+    assert note in {a.name for a in mixed_2027(B8=note).areas}
+    # Under a route without dates: the route and its note.
+    house = "Panevėžio aplinkl. 201, Šeškų k., aptarnaujamas 01.14; 02.11"
+    cells = {f"{column}5": None for column in "CDEFGHI"}
+    result = mixed_2027(B5=f"Paįstrio sen.: Šeškų k.\n{house}", **cells)
+    assert [w.split("] ", 1)[1] for w in result.warnings] == [
+        "row 5: no dates for 'Paįstrio sen.: Šeškų k.'",
+        f"row 5: {house!r}: the note of a route not read; not read",
+    ]
+    assert not [a for a in result.areas if a.name.startswith("Panevėžio aplinkl.")]
+
+
 # --- Panevėžio r.'s mixed waste: a Word document ------------------------------------------
 
 DOC = "panevezio-r-mka.doc"
@@ -970,11 +1002,31 @@ def test_the_lists_of_panevezio_r_2027():
     assert read_row(
         "Panevėžio sen.: Piniavos k. Velžio seniūnija: Kirkūnų k.", pratc.PANEVEZIO_R, unknown
     ) == ["Kirkūnai: all", "Piniava: all"]
+    assert read_row("Panevėžio seniūnijos: Piniavos k.", pratc.PANEVEZIO_R, unknown) == [
+        "Piniava: all"
+    ]
+    # A type's full stop ends a town's street list when a space follows it, not a comma.
+    assert read_row(
+        "Ramygalos sen.: Ramygalos gatvių: Malūno skg., Sporto, Pašto. Uliūnų k.",
+        pratc.PANEVEZIO_R,
+        unknown,
+    ) == ["Ramygala: Malūno skg., Pašto g., Sporto g.", "Uliūnai: all"]
+    assert read_row(
+        "Ramygalos sen.: Ramygalos gatvių: Sporto, Malūno skg. Uliūnų k.",
+        pratc.PANEVEZIO_R,
+        unknown,
+    ) == ["Ramygala: Malūno skg., Sporto g.", "Uliūnai: all"]
     # An address, the street and house before the village: some houses of the street.
     assert read_row("Panevėžio aplinkl. 201, Šeškų k.", pratc.PANEVEZIO_R, unknown) == [
         "Šeškai: Panevėžio aplinkl. (some houses)"
     ]
     assert unknown == []
+    # Only a whole text: one in a list doesn't stand for the list.
+    assert read_row(
+        "Paįstrio sen.: Daukniškių k., Panevėžio aplinkl. 201, Šeškų k.", pratc.PANEVEZIO_R, unknown
+    ) == ["Daukniškiai: all", "Šeškai: all"]
+    assert unknown == ["Daukniškių k.: Panevėžio aplinkl. 201"]
+    unknown.clear()
     # "(visos išskyrus Miglės, Kedrų ir Medeinos gatves)": all but these.
     reader = pratc.Places(
         pratc.Index(registry(pratc.PANEVEZIO_R)), pratc.PANEVEZIO_R.provider, defaultdict(dict)
