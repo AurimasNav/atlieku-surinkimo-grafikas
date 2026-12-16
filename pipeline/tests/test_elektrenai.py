@@ -3,6 +3,7 @@ the years' pages, their tables of three layouts, the village whose packaging is 
 earlier, the towns' individual houses, next year's pages, and the folder."""
 
 import json
+import re
 from datetime import date
 
 import pytest
@@ -442,3 +443,107 @@ def test_the_folder(tmp_path, monkeypatch):
     assert status.main(["--site", str(tmp_path)]) == 0
     text = (tmp_path / "metrics.txt").read_text(encoding="utf-8")
     assert 'siuksliaveze_data_places{source="elektrenai"} 169' in text
+
+
+# A page with none of the site's, served with HTTP 200 (as some of GitHub's runners get it).
+NOT_THE_PAGE = b"<html><head><title>Just a moment...</title></head><body>...</body></html>"
+
+
+def test_the_copy_when_the_site_answers_without_its_page(tmp_path, monkeypatch):
+    calls = []
+
+    def new_token(url, timeout=0):
+        # A new form token at each request, as eku.lt gives.
+        calls.append(url)
+        token = f'name="SITEXSRF141" value="token{len(calls)}"'.encode()
+        return re.sub(rb'name="SITEXSRF141" value="[^"]*"', token, serve(url))
+
+    monkeypatch.setattr(elektrenai.http, "get", new_token)
+    copy = tmp_path / "copy"
+    assert elektrenai.save_copy(copy, TODAY)
+    index = json.loads((copy / "copy.json").read_text(encoding="utf-8"))
+    assert index["takenAt"] == "2026-11-22" and index["page"] == elektrenai.START_URL
+    # This year's page, its list, and its two schedule pages, by their URLs' numbers.
+    assert index["files"] == ["652", "654", "656", "653"]
+    assert b'name="SITEXSRF141" value=""' in (copy / "656").read_bytes()
+    # New tokens the next day: no change, the copy (takenAt included) stays; a schedule page
+    # whose content changed is a change.
+    assert not elektrenai.save_copy(copy, date(2026, 11, 23))
+
+    def new_dates(url, timeout=0):
+        return new_token(url).replace(b"08", b"09") if url.endswith("/656") else new_token(url)
+
+    monkeypatch.setattr(elektrenai.http, "get", new_dates)
+    assert elektrenai.save_copy(copy, date(2026, 11, 23))
+    monkeypatch.setattr(elektrenai.http, "get", new_token)
+    assert elektrenai.save_copy(copy, TODAY)
+
+    # New markup of the list or the year's pages alone is no change either.
+    def new_markup(url, timeout=0):
+        page = new_token(url)
+        return (
+            page.replace(b"</body>", b"<!-- 2026-11-23 --></body>")
+            if url[-3:]
+            in (
+                "569",
+                "652",
+                "654",
+            )
+            else page
+        )
+
+    monkeypatch.setattr(elektrenai.http, "get", new_markup)
+    assert new_markup(elektrenai.START_URL) != new_token(elektrenai.START_URL)
+    assert not elektrenai.save_copy(copy, date(2026, 11, 23))
+    # A schedule page the job can't read isn't saved: the refresh fails, the copy stays.
+    before = {p.name: p.read_bytes() for p in copy.iterdir()}
+
+    def unreadable(url, timeout=0):
+        page = new_token(url)
+        return page.replace(b"Sausis", b"Sausio") if url.endswith("/656") else page
+
+    monkeypatch.setattr(elektrenai.http, "get", unreadable)
+    with pytest.raises(ValueError):
+        elektrenai.save_copy(copy, date(2026, 11, 23))
+    assert {p.name: p.read_bytes() for p in copy.iterdir()} == before
+
+    def not_the_page(url, timeout=0):
+        return NOT_THE_PAGE if url == elektrenai.START_URL else serve(url)
+
+    monkeypatch.setattr(elektrenai.http, "get", not_the_page)
+    monkeypatch.setattr(elektrenai, "COPY_DIR", copy)
+    files, warnings = elektrenai.download(TODAY, 31)
+    assert [f.file_name for f, _ in files] == [
+        f"2026 m. {HOUSEHOLD}",
+        f"2026 m. {PACKAGING}",
+    ]
+    assert warnings[0] == (
+        f"{elektrenai.START_URL}: unavailable (not its page (it answered 73 bytes titled 'Just a "
+        "moment...')); used the copy from 2026-11-22 (0 days old)"
+    )
+    assert status.new_warnings(warnings[:1], set()) == []
+    # Without a copy, the error; a list of pages without a year's is a changed page: no copy.
+    monkeypatch.setattr(elektrenai, "COPY_DIR", tmp_path / "none")
+    with pytest.raises(OSError, match="not its page"):
+        elektrenai.download(TODAY, 31)
+    monkeypatch.setattr(elektrenai, "COPY_DIR", copy)
+    no_years = fixture("elektrenai/grafikai.html").replace(b">2026 m.<", b">Grafikai<")
+    no_years = no_years.replace(b">2025 m.<", b">Archyvas<")
+
+    def changed(url, timeout=0):
+        return no_years if url == elektrenai.START_URL else serve(url)
+
+    monkeypatch.setattr(elektrenai.http, "get", changed)
+    with pytest.raises(build.ValidationError, match="no year's page \\(it answered [0-9,]+ bytes"):
+        elektrenai.download(TODAY, 31)
+
+
+def test_the_committed_copy_can_be_built(monkeypatch):
+    """The copy in pipeline/data, as the daily job reads it when the site answers without its
+    page (it is refreshed, so only that it builds: build_dataset checks the counts)."""
+    monkeypatch.setattr(elektrenai.http, "get", lambda url, timeout=0: NOT_THE_PAGE)
+    files, warnings = elektrenai.download(date.today(), 31)
+    assert "used the copy from" in warnings[0]
+    assert {f.kind for f, _ in files} == {"household", "packaging"}
+    registry = Registry.load(FIXTURES / REGISTRY)
+    build_dataset(files, registry, date.today(), 31, elektrenai.SOURCE)

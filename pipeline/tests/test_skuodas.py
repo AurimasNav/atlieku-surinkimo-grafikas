@@ -138,6 +138,83 @@ def test_a_page_without_a_file_of_each_kind_fails():
         skuodas.select_files([f for f in files if f.kind != "glass"], TODAY)
 
 
+# A page with none of the links, served with HTTP 200 (as some of GitHub's runners get it).
+NOT_THE_PAGE = b"<html><head><title>Just a moment...</title></head><body>...</body></html>"
+
+
+def test_the_copy_when_the_site_answers_without_the_page(tmp_path, monkeypatch):
+    monkeypatch.setattr(skuodas.http, "get", serve)
+    copy = tmp_path / "copy"
+    assert skuodas.save_copy(copy, TODAY)
+    index = json.loads((copy / "copy.json").read_text(encoding="utf-8"))
+    assert index["takenAt"] == "2026-11-21" and index["page"] == skuodas.PAGE_URL
+    assert index["files"] == ["cia-1.xls", "cia.xlsx", "cia-2.xlsx"]
+    # The same files a day later: no change, the copy (takenAt included) stays.
+    assert not skuodas.save_copy(copy, date(2026, 11, 22))
+
+    def not_the_page(url, timeout=0):
+        return NOT_THE_PAGE if url == skuodas.PAGE_URL else serve(url)
+
+    monkeypatch.setattr(skuodas.http, "get", not_the_page)
+    monkeypatch.setattr(skuodas, "COPY_DIR", copy)
+    files, warnings = skuodas.download(TODAY, 31)
+    assert [f.file_name for f, _ in files] == ["cia-1.xls", "cia.xlsx", "cia-2.xlsx"]
+    assert warnings == [
+        f"{skuodas.PAGE_URL}: unavailable (no spreadsheet linked on the page (it answered 73 "
+        "bytes titled 'Just a moment...')); used the copy from 2026-11-21 (0 days old)"
+    ]
+    # A copy read is never a new warning (status.new_warnings).
+    assert status.new_warnings(warnings, set()) == []
+    # A refused request reads the copy too; without a copy, the error.
+    monkeypatch.setattr(skuodas.http, "get", refused)
+    assert "HTTP Error 403" in skuodas.download(TODAY, 31)[1][0]
+    monkeypatch.setattr(skuodas, "COPY_DIR", tmp_path / "none")
+    with pytest.raises(OSError, match="no spreadsheet linked on the page"):
+        monkeypatch.setattr(skuodas.http, "get", not_the_page)
+        skuodas.download(TODAY, 31)
+    # A page that links its files but not one of each kind is a changed page: no copy read.
+    monkeypatch.setattr(skuodas, "COPY_DIR", copy)
+    page = fixture("skuodas/page.html").replace(b"cia-2.xlsx", b"cia-2.pdf")
+
+    def changed(url, timeout=0):
+        return page if url == skuodas.PAGE_URL else serve(url)
+
+    monkeypatch.setattr(skuodas.http, "get", changed)
+    with pytest.raises(build.ValidationError, match="no glass schedule on the page"):
+        skuodas.download(TODAY, 31)
+
+
+def test_a_copy_of_a_page_the_job_cant_read_isnt_saved(tmp_path, monkeypatch):
+    monkeypatch.setattr(skuodas.http, "get", lambda url, timeout=0: NOT_THE_PAGE)
+    with pytest.raises(OSError, match="no spreadsheet linked on the page"):
+        skuodas.save_copy(tmp_path / "copy", TODAY)
+    assert not (tmp_path / "copy").exists()
+    # Nor a file the job can't read.
+    glass = edited("stiklo-2026.xlsx", A1="SKUODO RAJONO KITŲ ATLIEKŲ GRAFIKAS 2026 M.")
+
+    def unreadable(url, timeout=0):
+        return glass if url.endswith("cia-2.xlsx") else serve(url)
+
+    monkeypatch.setattr(skuodas.http, "get", unreadable)
+    with pytest.raises(ValueError):
+        skuodas.save_copy(tmp_path / "copy", TODAY)
+    assert not (tmp_path / "copy").exists()
+
+
+def test_the_committed_copy_can_be_built(monkeypatch):
+    """The copy in pipeline/data, as the daily job reads it when the site answers without the
+    page (it is refreshed, so only that it builds: build_dataset checks the counts)."""
+    monkeypatch.setattr(skuodas.http, "get", lambda url, timeout=0: NOT_THE_PAGE)
+    files, warnings = skuodas.download(date.today(), 31)
+    assert "used the copy from" in warnings[0]
+    assert {f.kind for f, _ in files} == {"household", "packaging", "glass"}
+    build_dataset(files, registry(), date.today(), 31, skuodas.SOURCE)
+
+
+def refused(url, timeout=0):
+    raise OSError("HTTP Error 403: Forbidden")
+
+
 # --- the tables ------------------------------------------------------------------
 
 

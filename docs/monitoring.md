@@ -228,6 +228,10 @@ folder is kept. Next year's file of a kind is read as soon as the page links it;
 starts, its routes continue this year's whose places they cover. If no newer file is linked
 when a year ends, its routes keep their last dates and the build warns ("no mixed waste schedule
 for 2027 on the page"). Installed apps find `skuodo-r/` through `regions.json` (below).
+skuodas.lt sometimes answers GitHub's runners with a page that links no spreadsheet (HTTP 200;
+on the same runs as eku.lt, below): the build then reads the copy of the page and its files in
+`pipeline/data/schedules-skuodo-r/` that the daily refresh takes (as for Kėdainių r.), with a
+build warning that says what the site answered and how old the copy is.
 
 `ukmerge` is Ukmergės r., from the PDFs of UAB „Ukmergės autobusų parkas“ on the
 municipality's page: mixed waste, packaging and glass of the town and of the district, a file
@@ -288,6 +292,12 @@ soon as its year's page lists them (a year's page that doesn't list them yet is 
 until its year starts); until then, its routes continue this year's whose places they cover.
 If no newer year is listed when a year ends, its routes keep their last dates and the build
 warns ("no page of 2027"). Installed apps find `elektrenu-sav/` through `regions.json` (below).
+eku.lt, on the same servers as skuodas.lt, sometimes answers GitHub's runners with a page that
+isn't its list of years (in 5 of about 50 main runs from 25 November to 16 December 2026, always
+with skuodas.lt): the build then reads the copy of the pages in
+`pipeline/data/schedules-elektrenu-sav/` that the daily refresh takes, with a build warning that
+says what the site answered and how old the copy is. The copy leaves out the pages' one-time form
+token, so it changes only when a schedule page does.
 
 `sirvintos` is Širvintų r., from the PDFs on the municipality's two pages: mixed waste for
 periods of their own (May to April until 2026, then April to June and June to December 2026),
@@ -493,11 +503,11 @@ source that published its data before the texts were published counts no new war
 entries of `known-warnings.json` are normalised the same way when they are read, so an entry
 written before a change to these rules still matches; `--write-known` writes them anew.
 
-A site copy used is never new, and `--write-known` doesn't list it: six sites (`kedainiai`,
-`silute`, `sirvintos`, `svencionys`, `ukmerge`, `zarasai`) refuse GitHub's runners on some days
-and answer on others, which nobody has to act on, and a baseline written on a day such a site
-answered would otherwise turn its next refusal into an alert. A source whose build keeps failing
-is `ScheduleDataStale`'s.
+A site copy used is never new, and `--write-known` doesn't list it: eight sites (`elektrenai`,
+`kedainiai`, `silute`, `sirvintos`, `skuodas`, `svencionys`, `ukmerge`, `zarasai`) refuse or
+mis-answer GitHub's runners on some days and answer on others, which nobody has to act on, and a
+baseline written on a day such a site answered would otherwise turn its next refusal into an
+alert. A source whose build keeps failing is `ScheduleDataStale`'s.
 
 A new warning stays new until it is fixed or acknowledged, however many days pass. The live
 check of a PR that touches `pipeline/` shows the same: its job summary compares each source's
