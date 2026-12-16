@@ -230,15 +230,18 @@ without the comma after the last one. The build reads each settlement, and the t
 as a row of its own, so next year's scan continues this year's rows of the places it names
 again before 1 January. Then build and test as above (`test_the_food_waste_transcriptions`).
 
-**Panevėžio r.'s mixed waste: re-transcribing its notes.** Panevėžio RATC publishes it as a
-Word document (.doc) of routes, some with notes in free words under them ("Vietoje 2026m.
-sausio 1d. ... aptarnausime sausio 2d."). Routes without notes are read from the file; those
-with notes, or marks in their days ("*26", "2-3"), from their transcription in
-`pipeline/data/schedule-panevezio-r-mixed.json` (`pratc_word.py`), which is used only while the
-route's text is exactly the same. When the centre changes such a route, or posts next year's
-document, the daily build keeps yesterday's mixed waste rows of Panevėžio r. and warns ("... can't
-be read (... notes that schedule-panevezio-r-mixed.json doesn't have: route 13 (...);
-re-transcribe it ...)"), and the live-build check of every pipeline PR fails. To transcribe:
+**Panevėžio r.'s mixed waste: re-transcribing its notes.** Panevėžio RATC published it for 2026
+as a Word document (.doc) of routes, some with notes in free words under them ("Vietoje 2026m.
+sausio 1d. ... aptarnausime sausio 2d."); for 2027 it is a spreadsheet, whose notes on lines of
+their own in a route's cell are read by general rules (a pickup moved, a house with days of its
+own; any other line is read as places and reported), so it needs no transcription. Routes of
+the document without notes are read from the file; those with notes, or marks in their days
+("*26", "2-3"), from their transcription in `pipeline/data/schedule-panevezio-r-mixed.json`
+(`pratc_word.py`), which is used only while the route's text is exactly the same. When the
+centre changes such a route, or posts a document again, the daily build keeps yesterday's mixed
+waste rows of Panevėžio r. and warns ("... can't be read (... notes that
+schedule-panevezio-r-mixed.json doesn't have: route 13 (...); re-transcribe it ...)"), and the
+live-build check of every pipeline PR fails. To transcribe:
 
 ```sh
 cd pipeline
