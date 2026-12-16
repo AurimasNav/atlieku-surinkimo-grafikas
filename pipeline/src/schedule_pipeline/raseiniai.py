@@ -49,7 +49,6 @@ import argparse
 import io
 import json
 import re
-import sys
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -62,7 +61,7 @@ from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
 import pdfplumber
 
 from . import addresses as address_points
-from . import aratc, build, http, maatc, snapshot, tratc
+from . import aratc, build, failure, http, maatc, snapshot, tratc
 from .dates import WEEKDAY_NAMES
 from .locations import Index, _Stop
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
@@ -736,13 +735,12 @@ def run(
                 f"{municipality.label}: only {len(addresses['points'])} address points"
             )
     except (build.ValidationError, OSError, ValueError) as error:
-        print(f"Validation failed: {error}", file=sys.stderr)
-        return 1
+        return failure.report(error)
     for r in results:
         if r.error:
             # An annotation on the workflow run.
-            print(
-                f"::warning::The {municipality.label} build failed; the data published on "
+            failure.annotate(
+                f"The {municipality.label} build failed; the data published on "
                 f"{r.part['generatedAt'][:10]} is kept. {r.error}"
             )
     out.mkdir(parents=True, exist_ok=True)
@@ -756,4 +754,4 @@ def run(
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(failure.run(main))

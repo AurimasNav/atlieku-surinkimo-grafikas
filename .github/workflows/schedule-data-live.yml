@@ -65,6 +65,7 @@ jobs:
       # --strict (in ARGS): a build that fails, or a part of it, fails the check, instead of
       # keeping its part of the published data as the daily job does.
       - name: ${{ matrix.title }}
+        id: build
         env:
           MODULE: ${{ matrix.module }}
           ARGS: ${{ matrix.args }}
@@ -72,6 +73,14 @@ jobs:
         run: |
           # shellcheck disable=SC2086 # $ARGS: none, or several, e.g. --region silutes-r --strict
           uv run python -m "$MODULE" $ARGS --out "$OUT"
+      # Why it failed, in the annotation and the job summary: the build's last error line, its
+      # output `error` (schedule_pipeline.failure; the traceback is in the build's log).
+      - name: Show why the build failed
+        if: failure() && steps.build.outcome == 'failure'
+        env:
+          NAME: ${{ matrix.name }}
+          ERROR: ${{ steps.build.outputs.error }}
+        run: uv run python -m schedule_pipeline.failure --label "$NAME"
       # The site with only this build's folder (or, for Vilniaus r., schedule.json and
       # addresses.json), for the job "live".
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

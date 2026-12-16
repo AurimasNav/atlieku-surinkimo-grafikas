@@ -54,9 +54,7 @@ import io
 import json
 import os
 import re
-import sys
 import time
-import traceback
 import unicodedata
 import urllib.error
 import urllib.parse
@@ -67,7 +65,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-from . import ekonovus, snapshot
+from . import ekonovus, failure, snapshot
 
 # Not `http`: that is the standard library's here (http.cookiejar, for fetch).
 from . import http as web
@@ -1687,7 +1685,7 @@ def _ekonovus_summary(found: Ekonovus | None, error: str | None, addresses: int)
     lines = ["## Kauno r. glass and packaging (Ekonovus)", ""]
     if error:
         state = f"published data from {found.entry['generatedAt']} kept" if found else "left out"
-        lines += [f"**Today's read failed ({state}):** {error}", ""]
+        lines += [f"**Today's read failed ({state}):** {failure.markdown(error)}", ""]
     if not found:
         return lines
     stats = found.entry["stats"]
@@ -1770,8 +1768,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         parts, not_read = read(content, today, registries)
     except ValidationError as error:
-        print(f"Validation failed: {error}", file=sys.stderr)
-        return 1
+        return failure.report(error)
     # The house numbers of the Address Register: coordinates for "use my location", and which of
     # the addresses only Ekonovus has are real ones.
     points_of = {
@@ -1785,29 +1782,25 @@ def main(argv: list[str] | None = None) -> int:
     try:
         kauno = points_of.get(parts[0].municipality.id)
         found = read_ekonovus(parts[0], args.ekonovus, today, kauno[0] if kauno else ())
-    except Exception as failure:
+    except Exception as cause:
         if args.strict:
-            print(f"Validation failed: Ekonovus: {failure}", file=sys.stderr)
-            return 1
-        traceback.print_exc()
-        error = f"{type(failure).__name__}: {failure}"
+            return failure.report(cause, "Ekonovus")
+        failure.traceback_group(cause, "Traceback: the Ekonovus part of the Kauno r. build")
+        error = f"{type(cause).__name__}: {cause}"
         try:
             found = kept_ekonovus(parts[0], *load_published(args.published), today, error)
         except (OSError, ValueError, KeyError, TypeError) as problem:
             # Without yesterday's files we can't tell whether leaving the part out takes
             # schedules away from users: fail, and the daily job keeps yesterday's folder.
-            print(
-                f"Validation failed: Ekonovus can't be read ({error}), nor its published part"
-                f" ({type(problem).__name__}: {problem})",
-                file=sys.stderr,
+            return failure.report(
+                problem, f"Ekonovus can't be read ({error}), nor its published part"
             )
-            return 1
         if found:
             kept = f"the data published on {found.entry['generatedAt'][:10]} is kept"
         else:
             kept = "there is no published data to keep, so it is left out"
         # An annotation on the workflow run.
-        print(f"::warning::The Ekonovus part of the Kauno r. build failed; {kept}. {error}")
+        failure.annotate(f"The Ekonovus part of the Kauno r. build failed; {kept}. {error}")
     if found:
         add_ekonovus(parts[0], found)
     dataset, files_of = assemble(parts, today, found)
@@ -1855,4 +1848,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(failure.run(main))

@@ -46,7 +46,6 @@ import argparse
 import io
 import json
 import re
-import sys
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -60,7 +59,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 import pdfplumber
 
 from . import addresses as address_points
-from . import build, http, snapshot
+from . import build, failure, http, snapshot
 from .dates import WEEKDAY_NAMES, month_end, parse_weekdays
 from .locations import (
     _HOUSE,
@@ -1683,8 +1682,7 @@ def main(argv: list[str] | None = None) -> int:
             if any(r.part for r in results if r.provider is provider) and count < minimum:
                 raise build.ValidationError(f"{_PARTS[provider.id][1]}: only {count} addresses")
     except (build.ValidationError, OSError, ValueError) as error:
-        print(f"Validation failed: {error}", file=sys.stderr)
-        return 1
+        return failure.report(error)
 
     for r in results:
         if r.error:
@@ -1693,7 +1691,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 kept = "there is no published data to keep, so it is left out"
             # An annotation on the workflow run.
-            print(f"::warning::The {_PARTS[r.provider.id][1]} build failed; {kept}. {r.error}")
+            failure.annotate(f"The {_PARTS[r.provider.id][1]} build failed; {kept}. {r.error}")
 
     args.out.mkdir(parents=True, exist_ok=True)
     for name, data in (("schedule.json", dataset), ("addresses.json", addresses)):
@@ -1710,4 +1708,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(failure.run(main))

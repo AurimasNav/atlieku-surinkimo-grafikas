@@ -135,7 +135,7 @@ yesterday's file (its `generatedAt` stays old, so `ScheduleDataStale` fires for 
 gets a warning annotation; the others are still updated. If none can be built, yesterday's
 `panevezio-ratc/` is kept. Installed apps find `panevezio-ratc/` through `regions.json` (below).
 
-Panevėžio r.'s mixed waste schedule is a Word document (.doc), a table of routes, some with
+Panevėžio r.'s 2026 mixed waste schedule is a Word document (.doc), a table of routes, some with
 notes in free words under them (a pickup moved for a holiday, for some villages only; one house
 with a route of its own). The routes without notes are read from the file. Those with notes are
 read from their transcription in `pipeline/data/schedule-panevezio-r-mixed.json`, which is used
@@ -146,9 +146,12 @@ its packaging and glass are still updated, and the build warns ("Mišrių komuna
 grafikas1.doc: can't be read (ValueError: …: notes that schedule-panevezio-r-mixed.json doesn't
 have: route 13 (…); re-transcribe it …); yesterday's 29 household rows of Panevėžio r. are
 kept"), so `ScheduleDataNewWarnings` fires but `generatedAt` moves. Re-transcribe the routes
-it names (CONTRIBUTING.md). Next year's document will need that too, since its notes are about
-next year's holidays: until it is transcribed, this year's rows run out and
-`ScheduleDataRunsOut` fires for `panevezio-r` mixed waste.
+it names (CONTRIBUTING.md). Its 2027 schedule (January to July) is a spreadsheet, read as the
+other spreadsheets are, with its notes on lines of their own in the route cells read by general
+rules (a pickup moved, a house with days of its own); its routes that cover the 2026 routes'
+places give them their dates now, so the mixed waste runs to 30 July 2027. The schedule for
+August to December 2027 isn't published yet: until it is read, `ScheduleDataRunsOut` fires for
+`panevezio-r` mixed waste from the end of July 2027.
 
 The five municipalities of Marijampolė county share `maatc/schedule.json` in the same way, a
 part each, built by one step from the regional waste centre's page of each municipality (the
@@ -702,12 +705,10 @@ groups:
       # 25-31 December 2026 (glass is collected once a quarter, but some route has a pickup in
       # the last week). Not food waste, whose last pickups are on 10-23 December. Its 2026
       # files were uploaded on 30 and 31 December 2025, so expect this to fire in the last week
-      # of December until next year's are read. Panevėžio r.'s mixed waste (a Word document,
-      # dated, a year at a time) ends on 2 January 2027, a pickup a note of the 2026 document
-      # moves from 1 January, so it fires from 27 December (its next pickup is due on 3
-      # January); the 2026 document was uploaded on 5
-      # January 2026, and next year's must be transcribed before it is read (its notes), so
-      # expect it to fire into January.
+      # of December until next year's are read. Panevėžio r.'s mixed waste (a Word document
+      # in 2026, a spreadsheet for January to July 2027, whose routes give the 2026 routes their
+      # dates) runs to 30 July 2027, so it fires from the end of July 2027 until the schedule
+      # for August to December is read.
       # The five municipalities of Marijampolė county get calendar-year files, posted in
       # December (the 2026 PDFs were made between 2 and 16 December 2025). Mixed waste,
       # packaging and food waste end on 28-31 December everywhere. Not glass: every four weeks,

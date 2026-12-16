@@ -1,5 +1,6 @@
 import sys
 
+from . import failure
 from .build import main
 
-sys.exit(main())
+sys.exit(failure.run(main))

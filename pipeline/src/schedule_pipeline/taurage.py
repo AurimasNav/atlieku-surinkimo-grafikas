@@ -71,7 +71,6 @@ import argparse
 import io
 import json
 import re
-import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date
@@ -87,7 +86,7 @@ from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
 from pdfminer.utils import apply_matrix_pt
 
 from . import addresses as address_points
-from . import build, http, snapshot
+from . import build, failure, http, snapshot
 from .dates import WEEKDAY_NAMES
 from .locations import (
     _HOUSE,
@@ -1332,8 +1331,7 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 raise build.ValidationError(f"{municipality.label}: only {count} address points")
     except (build.ValidationError, OSError, ValueError) as error:
-        print(f"Validation failed: {error}", file=sys.stderr)
-        return 1
+        return failure.report(error)
 
     for municipality, r in zip(MUNICIPALITIES, results, strict=True):
         if r.error:
@@ -1342,7 +1340,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 kept = "there is no published data to keep, so it is left out"
             # An annotation on the workflow run.
-            print(f"::warning::The {municipality.label} build failed; {kept}. {r.error}")
+            failure.annotate(f"The {municipality.label} build failed; {kept}. {r.error}")
 
     args.out.mkdir(parents=True, exist_ok=True)
     for file_name_, data in (("schedule.json", dataset), ("addresses.json", addresses)):
@@ -1359,4 +1357,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(failure.run(main))

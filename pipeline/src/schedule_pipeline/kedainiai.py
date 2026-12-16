@@ -69,7 +69,7 @@ from xml.etree import ElementTree
 import pdfplumber
 
 from . import addresses as address_points
-from . import aratc, build, http, snapshot, tratc
+from . import aratc, build, failure, http, snapshot, tratc
 from .dates import WEEKDAY_NAMES
 from .locations import _STREET_TYPE, Clause, Index, _section_parts
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
@@ -848,14 +848,13 @@ def main(argv: list[str] | None = None) -> int:
         if len(addresses["points"]) < MUNICIPALITY.min_address_points:
             raise build.ValidationError(f"only {len(addresses['points'])} address points")
     except (build.ValidationError, OSError, ValueError) as error:
-        print(f"Validation failed: {error}", file=sys.stderr)
-        return 1
+        return failure.report(error)
 
     for r in results:
         if r.error:
             kept = f"the data published on {r.part['generatedAt'][:10]} is kept" if r.part else ""
             # An annotation on the workflow run.
-            print(f"::warning::The {MUNICIPALITY.label} build failed; {kept}. {r.error}")
+            failure.annotate(f"The {MUNICIPALITY.label} build failed; {kept}. {r.error}")
 
     args.out.mkdir(parents=True, exist_ok=True)
     for file_name, data in (("schedule.json", dataset), ("addresses.json", addresses)):
@@ -869,4 +868,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(failure.run(main))
