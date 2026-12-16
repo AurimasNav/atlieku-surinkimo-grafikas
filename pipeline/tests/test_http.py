@@ -81,6 +81,8 @@ def test_retries_server_errors_then_succeeds(monkeypatch):
         urllib.error.URLError(ConnectionRefusedError(111, "Connection refused")),
         urllib.error.URLError(socket.gaierror(-3, "Temporary failure in name resolution")),
         urllib.error.URLError(OSError(errno.ENETUNREACH, "Network is unreachable")),
+        urllib.error.URLError(OSError(errno.EHOSTUNREACH, "No route to host")),
+        urllib.error.URLError(ssl.SSLEOFError(8, "EOF occurred in violation of protocol")),
         RemoteDisconnected("Remote end closed connection without response"),
         IncompleteRead(b"half"),
         http_error(408),
@@ -145,12 +147,40 @@ def test_a_host_that_doesnt_answer_isnt_asked_again(monkeypatch):
             http.get(f"https://www.tratc.lt/{municipality}", timeout=60, sleep=clock.sleep)
     assert len(calls) == 3
     assert str(raised.value) == (
-        "<urlopen error www.tratc.lt didn't answer earlier in this run"
+        "<urlopen error www.tratc.lt couldn't be reached earlier in this run"
         " (URLError: <urlopen error timed out>); not asked again>"
     )
     # 3 attempts of 60 s and the pauses: 3.4 minutes, where 5 attempts per municipality took 22.
     assert clock.now == 3 * 60 + 5 + 20
     assert http.get("https://example.test", sleep=clock.sleep) == b"other"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        # Unwrapped: the server took the request, then stalled or dropped the answer.
+        TimeoutError("timed out"),
+        RemoteDisconnected("Remote end closed connection without response"),
+        ConnectionResetError(104, "Connection reset by peer"),
+        http_error(503),
+    ],
+    ids=repr,
+)
+def test_a_host_that_took_the_request_is_asked_for_its_other_files(monkeypatch, error):
+    # One file that stalls three times keeps its rows of yesterday; the next is still read.
+    urlopen, calls = fake_urlopen([error] * 3 + [b"next"])
+    monkeypatch.setattr(http.urllib.request, "urlopen", urlopen)
+    with pytest.raises(type(error)):
+        http.get("https://example.test/stalls.pdf", sleep=lambda _: None)
+    assert http.get("https://example.test/next.pdf", sleep=lambda _: None) == b"next"
+
+
+def test_another_port_of_the_host_is_asked(monkeypatch):
+    urlopen, calls = fake_urlopen([timed_out()] * 3 + [b"other port"])
+    monkeypatch.setattr(http.urllib.request, "urlopen", urlopen)
+    with pytest.raises(urllib.error.URLError):
+        http.get("https://example.test/a", sleep=lambda _: None)
+    assert http.get("https://example.test:8443/a", sleep=lambda _: None) == b"other port"
 
 
 def test_a_body_cut_short_doesnt_stop_the_host(monkeypatch):
@@ -183,6 +213,12 @@ def test_waits_as_long_as_the_server_asks_up_to_a_minute(monkeypatch):
     assert len(calls) == 1 and waits == []
     assert http.retry_after(http_error(503, "soon")) is None
     assert http.retry_after(http_error(503)) is None
+    assert http.retry_after(http_error(503, "\u00b2")) is None  # a digit, not an ASCII one
+    assert http.retry_after(http_error(503, "-5")) is None
+    # A date in the past: the usual pause. "-0000" (no zone given) is UTC.
+    assert http.retry_after(http_error(503, "Wed, 16 Dec 2026 10:00:00 GMT")) == 0
+    in_a_while = (datetime.now(UTC) + timedelta(seconds=50)).strftime("%a, %d %b %Y %H:%M:%S")
+    assert 40 <= http.retry_after(http_error(503, f"{in_a_while} -0000")) <= 50
 
 
 def test_the_time_a_request_takes_is_bounded(monkeypatch):
@@ -219,11 +255,15 @@ def test_posts_and_cookie_openers_retry_alike(monkeypatch):
 
 
 def test_every_request_goes_through_open_request():
-    # No module opens a URL itself: each goes through http (get, post or open_request).
+    # No module opens a URL itself: each goes through http (get, post or open_request). The only
+    # other open() is pdfplumber's, of bytes already downloaded.
     package = Path(http.__file__).parent
     for path in package.glob("*.py"):
         if path.name == "http.py":
             continue
         text = path.read_text(encoding="utf-8")
-        assert not re.search(r"\burlopen\(|\bopener\.open\(", text), path.name
-        assert not re.search(r"^\s*import (requests|httpx)\b", text, re.M), path.name
+        assert not re.search(r"\b(urlopen|urlretrieve|HTTPS?Connection)\b", text), path.name
+        assert not re.search(r"(?<!pdfplumber)\.open\(", text), path.name
+        assert not re.search(
+            r"^\s*(import|from)\s+(requests|httpx|urllib3|aiohttp)\b", text, re.M
+        ), path.name

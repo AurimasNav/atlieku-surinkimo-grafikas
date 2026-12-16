@@ -1,17 +1,20 @@
 """HTTP downloads: every network request of the pipeline goes through `open_request` (`get` and
 `post` build the request), which retries what may pass and nothing else.
 
-Retried, twice (5 s, then 20 s later): a timeout, a refused, reset or dropped connection, a
-failed name lookup, a body cut short, and HTTP 408, 429 and 5xx. A `Retry-After` of up to a minute
-is waited for instead of the shorter pause; a longer one ends the retries at once. Any other HTTP
-error (403, 404, ...) fails at once: a site that refuses the runners (403) falls back to its copy
-without waiting.
+Retried, twice (5 s, then 20 s later): a timeout, a refused, reset or dropped connection (a TLS
+handshake cut short too), a failed name lookup, a body cut short, and HTTP 408, 429 and 5xx. A
+`Retry-After` of up to a minute is waited for instead of the shorter pause; a longer one ends the
+retries at once. Any other HTTP error (403, 404, ...) fails at once: a site that refuses the
+runners (403) falls back to its copy without waiting.
 
-The time is bounded. A request takes at most three times its timeout plus 25 s (two minutes when a
-server asks for longer pauses). A host that didn't answer at all (no response after the last
-attempt) isn't asked again in the same run: its later requests fail at once, so a provider whose
-site hangs costs one request's attempts, not one per file or municipality (on 16 Dec 2026 tratc.lt
-timing out cost the daily job 22.6 minutes: four municipalities, five attempts of 60 s each).
+The time is bounded. A request whose attempts all time out takes three times its timeout plus
+25 s of pauses (up to two minutes of pauses when a server asks for longer ones). A host that
+couldn't be reached at all (no connection after the last attempt: the name lookup, the connection
+or the TLS handshake failed) isn't asked again in the same run: its later requests fail at once,
+so a provider whose site is down costs one request's attempts, not one per file or municipality
+(on 16 Dec 2026 tratc.lt timing out cost the daily job 22.6 minutes: four municipalities, five
+attempts of 60 s each). A host that connected but stalled or failed on one file is still asked for
+the others.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ import email.utils
 import errno
 import http.client
 import socket
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -42,7 +46,7 @@ RETRY_STATUSES = frozenset({408, 429} | set(range(500, 600)))
 _UNREACHABLE_ERRNOS = frozenset(
     {errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN, errno.EHOSTDOWN}
 )
-# Hosts that didn't answer at all after the last attempt: host -> what happened.
+# Hosts (with their port) that couldn't be reached after the last attempt: host -> what happened.
 _unreachable: dict[str, str] = {}
 
 
@@ -68,10 +72,11 @@ def open_request(
 ) -> bytes:
     """Opens `request` (any method and headers; with `opener`, e.g. one that keeps cookies),
     retrying what may pass (see above)."""
-    host = urllib.parse.urlsplit(request.full_url).hostname or ""
+    host = urllib.parse.urlsplit(request.full_url).netloc
     if host in _unreachable:
         raise urllib.error.URLError(
-            f"{host} didn't answer earlier in this run ({_unreachable[host]}); not asked again"
+            f"{host} couldn't be reached earlier in this run ({_unreachable[host]});"
+            " not asked again"
         )
     open_url = opener.open if opener else urllib.request.urlopen
     for attempt in range(1, ATTEMPTS + 1):
@@ -82,7 +87,7 @@ def open_request(
             if not transient(error):
                 raise
             if attempt == ATTEMPTS:
-                if no_answer(error):
+                if not_reached(error):
                     _unreachable[host] = f"{type(error).__name__}: {error}"
                 raise
             wait = WAITS[attempt - 1]
@@ -105,12 +110,20 @@ def _reason(error: BaseException) -> BaseException | None:
 
 
 def no_answer(error: BaseException) -> bool:
-    """The host didn't answer: a timeout, a refused, reset or closed connection, an unreachable
-    network or host, or a failed name lookup."""
+    """No answer: a timeout, a refused, reset or closed connection (a TLS handshake cut short
+    too), an unreachable network or host, or a failed name lookup."""
     reason = _reason(error)
     if isinstance(reason, OSError) and reason.errno in _UNREACHABLE_ERRNOS:
         return True
-    return isinstance(reason, (TimeoutError, ConnectionError, socket.gaierror))
+    return isinstance(reason, (TimeoutError, ConnectionError, socket.gaierror, ssl.SSLEOFError))
+
+
+def not_reached(error: BaseException) -> bool:
+    """No answer before the request was sent (the name lookup, the connection or the TLS
+    handshake): urlopen wraps exactly those in a URLError, and they don't depend on the URL. A
+    timeout or a dropped connection while waiting for the answer or reading it comes unwrapped,
+    and may be one slow file's."""
+    return type(error) is urllib.error.URLError and no_answer(error)
 
 
 def transient(error: BaseException) -> bool:
@@ -129,13 +142,13 @@ def retry_after(error: BaseException) -> float | None:
     value = (error.headers.get("Retry-After") or "").strip()
     if not value:
         return None
-    if value.isdigit():
+    if value.isascii() and value.isdigit():
         return float(value)
     try:
         when = email.utils.parsedate_to_datetime(value)
     except (TypeError, ValueError):
         return None
-    if when.tzinfo is None:
+    if when.tzinfo is None:  # "-0000": UTC, as RFC 5322 reads it
         when = when.replace(tzinfo=UTC)
     return max(0.0, (when - datetime.now(UTC)).total_seconds())
 
