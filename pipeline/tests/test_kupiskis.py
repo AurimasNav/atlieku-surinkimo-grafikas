@@ -441,6 +441,78 @@ def test_a_village_named_by_two_rows_is_reported(built):
     ]
 
 
+# --- next year's files (the page of 16 December 2026) ----------------------------
+
+# The page put three sections without a number above "1. MIŠRIŲ ...", one per file of 2027.
+DECEMBER = fixture("kupiskis/page-2026-12.html").decode("utf-8")
+NEXT = "http://www.kupkom.lt/wp-content/uploads/2026/12/"
+NEXT_FOOD = f"{NEXT}2027-m.-maisto-atlieku-surinkimo-grafikas.pdf"
+NEXT_SORTED = f"{NEXT}Rusiuojamuju-atkieku-surinkimo-grafikas-2027-m.-I-pusmetis.pdf"
+NEXT_TOWN = f"{NEXT}2027-m.-misriu-komunaliniu-atlieku-surinkimo-grafikas-Kupiskio-mieste.pdf"
+NEXT_COPIES = {
+    NEXT_FOOD: "maisto-2027.pdf",
+    NEXT_SORTED: "rusiuojamos-2027-1.pdf",
+    NEXT_TOWN: "misrios-miestas-2027.pdf",
+}
+
+
+def serve_december(url):
+    if url == kupiskis.PAGE_URL:
+        return DECEMBER.encode("utf-8")
+    return fixture(f"kupiskis/{NEXT_COPIES.get(url) or COPIES[url]}")
+
+
+def test_next_years_sections_without_a_number():
+    files, warnings = kupiskis.find_files(DECEMBER)
+    assert [(f.kind, f.url, f.year, f.months) for f in files] == [
+        ("food", NEXT_FOOD, 2027, None),
+        ("packaging", NEXT_SORTED, 2027, (1, 6)),
+        ("household", NEXT_TOWN, 2027, None),
+        ("household", TOWN, 2026, None),
+        ("packaging", SORTED.url, 2026, (7, 12)),
+        ("food", FOOD.url, 2026, None),
+    ]
+    assert warnings == []
+    # The town's 2026 file is checked in 2026, its 2027 file from 1 January.
+    assert kupiskis.town_file(files, date(2026, 12, 16)).url == TOWN
+    assert kupiskis.town_file(files, date(2027, 1, 5)).url == NEXT_TOWN
+    # A heading without a number that names no waste type is still a page we don't know.
+    heading = "2027 m. maisto atliekų surinkimo grafikas </h4>"
+    assert DECEMBER.count(heading) == 1
+    for other in ("2027 m. Kupiškio mieste", "Svarbi informacija"):
+        with pytest.raises(ValueError, match=f"a heading of no section: '{other}'"):
+            kupiskis.find_files(DECEMBER.replace(heading, f"{other}</h4>"))
+
+
+@pytest.mark.parametrize(
+    ("today", "food", "packaging"),
+    [
+        (date(2026, 12, 16), "2027-12-22", "2027-06-30"),
+        (date(2027, 1, 5), "2027-12-22", "2027-06-30"),
+    ],
+)
+def test_next_years_files_are_read(today, food, packaging):
+    files, warnings = kupiskis.download(today, 31, serve_december)
+    assert [f.file_name for f, _ in files] == [
+        "atlieku-isvezimas",
+        SORTED.file_name,
+        NEXT_SORTED.rsplit("/", 1)[1],
+        FOOD.file_name,
+        NEXT_FOOD.rsplit("/", 1)[1],
+    ]
+    registry = aratc.town_elderships(Registry.load(FIXTURES / REGISTRY))
+    data, more = build_dataset(files, registry, today, 31, kupiskis.SOURCE)
+    # The town's rule agrees with its 2027 file, and 2027's blocks continue 2026's.
+    assert warnings + more == []
+    assert data["matching"]["locations"] == 396
+    assert data["coverage"]["food"]["to"] == food
+    assert data["coverage"]["packaging"]["to"] == packaging
+    town = place(data, "Kupiškis")
+    (glass,) = rows(data, town, "glass")
+    dates = next(a["dates"] for a in data["areas"] if a["kind"] == "glass" and a["name"] == glass)
+    assert dates[-2:] == ["2027-02-12", "2027-05-14"]
+
+
 # --- the folder ------------------------------------------------------------------
 
 
