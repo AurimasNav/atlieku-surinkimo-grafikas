@@ -297,7 +297,7 @@ def parse(
                     f"a day of the rule {route.rule!r}"
                 )
         for row_name, dates in rows:
-            area = Area("household", row_name, provider=provider, dates=dates)
+            area = Area("household", row_name, provider=provider, dates=dates, from_document=True)
             weekdays = {d.weekday() for d in dates}
             if len(weekdays) == 1:
                 area.weekday = WEEKDAY_NAMES[weekdays.pop()]
@@ -317,8 +317,9 @@ _NOT_PLACES = re.compile(
 # "Plukių sodų", "Bernatonių sodų": the gardens of a village, its streets in the register (not
 # "..., Sodų" of a list of streets, nor a village Sodai).
 _GARDENS = re.compile(r"(?<=[^\W\d_])\s+sodų\b", re.I)
-# "(visos išskyrus Miglės, Kedrų ir Medeinos gatvės)", "(Miglės, Kedrų ir Medeinos gatvės)".
-_BRACKET_STREETS = re.compile(r"\(\s*(?:visos\s+)?(išskyrus\s+)?([^()]*?)\s+gatvės\s*\)", re.I)
+# "(visos išskyrus Miglės, Kedrų ir Medeinos gatvės)", "(Miglės, Kedrų ir Medeinos gatvės)"; the
+# 2027 spreadsheet: "(visos išskyrus Miglės, Kedrų ir Medeinos gatves)".
+_BRACKET_STREETS = re.compile(r"\(\s*(?:visos\s+)?(išskyrus\s+)?([^()]*?)\s+gatv[eė]s\s*\)", re.I)
 # "Ramygalos gatvių: Biliūno, Dariaus ir Girėno, ... taip pat Daniūnų ...": a town's streets.
 _TOWN_STREETS = re.compile(r"(\w+)\s+gatvių\s*:\s*(.*?)(?=\s+taip\s+pat\b|$)", re.I)
 _TYPED = re.compile(r"\s(?:g|gatvė|sk|skg|skr|a|al|aklg|tak|takas|pl|kel|aplinkl)\.?$", re.I)
@@ -340,12 +341,7 @@ def places(name: str) -> tuple[str, str | None]:
         rest, name = match[1], name[: match.start()] + name[match.end() :]
     text = _NOT_PLACES.sub("", name)
     text = re.sub(r"\bkm\.", "k.", text)
-
-    def bracket(match: re.Match[str]) -> str:
-        streets = [s.strip() for s in re.split(r",|\s+ir\s+", match[2]) if s.strip()]
-        return f"({match[1] or ''}{', '.join(_street(s) for s in streets)})"
-
-    text = _BRACKET_STREETS.sub(bracket, text)
+    text = bracket_streets(text)
     parts, done = [], 0
     for match in _TOWN_STREETS.finditer(text):
         streets = [s.strip() for s in match[2].split(",") if s.strip()]
@@ -355,6 +351,18 @@ def places(name: str) -> tuple[str, str | None]:
     parts.append(_between(text[done:]))
     text = ", ".join(p.strip(" ,;") for p in parts if p.strip(" ,;"))
     return re.sub(r"\s*,(?:\s*,)+", ",", text).strip(" ,;"), rest
+
+
+def bracket_streets(text: str) -> str:
+    """Streets in brackets named in words, as a list of streets: "(visos išskyrus Miglės, Kedrų
+    ir Medeinos gatvės)" -> "(išskyrus Miglės g., Kedrų g., Medeinos g.)" (all but these), and
+    "(Miglės, Kedrų ir Medeinos gatvės)" -> "(Miglės g., Kedrų g., Medeinos g.)"."""
+
+    def bracket(match: re.Match[str]) -> str:
+        streets = [s.strip() for s in re.split(r",|\s+ir\s+", match[2]) if s.strip()]
+        return f"({match[1] or ''}{', '.join(_street(s) for s in streets)})"
+
+    return _BRACKET_STREETS.sub(bracket, text)
 
 
 def _between(text: str) -> str:

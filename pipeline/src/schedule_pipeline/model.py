@@ -54,6 +54,11 @@ class Area:
     # collected once a month or a quarter. With its last date, when its next pickup is due
     # (status.next_due). None: fewer than two dates.
     interval_days: int | None = None
+    # Read from a Word document whose routes name their places in words (Panevėžio r.'s mixed
+    # waste, pratc_word: "Paliūniškio, Klimbalės ... gyvenviečių"), which its provider's reader
+    # reads otherwise than a spreadsheet's rows (pratc.DocumentRoutes). Not published, and no
+    # part of the row's id.
+    from_document: bool = field(default=False, compare=False, repr=False)
 
     @property
     def id(self) -> str:
