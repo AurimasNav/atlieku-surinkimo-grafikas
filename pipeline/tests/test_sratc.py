@@ -1071,8 +1071,10 @@ def test_a_part_whose_build_fails_keeps_its_published_part(
     monkeypatch.setattr(
         sratc, "RADVILISKIO_SOURCE", replace(sratc.RADVILISKIO_SOURCE, download=new_layout)
     )
-    monkeypatch.setattr(sratc, "fetch_registries", lambda: (REGISTRY, RADVILISKIO_REGISTRY))
-    monkeypatch.setattr(sratc, "fetch_points", lambda *municipalities: [])
+    monkeypatch.setattr(
+        sratc, "load_registries", lambda: ((REGISTRY, RADVILISKIO_REGISTRY), "2026-12-01")
+    )
+    monkeypatch.setattr(sratc, "load_points", lambda *municipalities: ([], "2026-12-01"))
     monkeypatch.setattr(sratc, "MIN_ADDRESS_POINTS", 0)
     monkeypatch.setattr(sratc, "RADVILISKIO_MIN_ADDRESS_POINTS", 0)
     monkeypatch.setattr(build, "load_published", lambda url: lambda: yesterday)

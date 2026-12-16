@@ -1,0 +1,18 @@
+"""Shared test setup."""
+
+import pytest
+
+from schedule_pipeline import addresses, registry
+
+
+@pytest.fixture(autouse=True)
+def no_live_register(monkeypatch):
+    """The builds read the register's snapshots in pipeline/data and never its sites, which
+    refuse GitHub's runners (build.from_snapshot): a test that reaches them fails."""
+
+    def asked(*args, **kwargs):
+        pytest.fail("asked the live Address Register; the builds read the snapshots")
+
+    monkeypatch.setattr(registry, "fetch", asked)
+    monkeypatch.setattr(addresses, "fetch", asked)
+    monkeypatch.setattr(addresses, "fetch_all", asked)

@@ -63,7 +63,6 @@ import pdfplumber
 
 from . import addresses as address_points
 from . import aratc, build, http, maatc, snapshot, tratc
-from . import registry as address_register
 from .dates import WEEKDAY_NAMES
 from .locations import Index, _Stop
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
@@ -712,17 +711,14 @@ def run(
     register's data first (moletai: aratc.town_elderships). Returns 1 when the build fails
     without data to keep."""
     loader = cache(build.load_published(published_url)) if published_url else None
-    name, code = municipality.register
-    registry, registry_note = build.live_or_snapshot(
+    registry, registry_note = build.from_snapshot(
         f"Address Register ({municipality.label})",
-        partial(address_register.fetch, name),
         partial(snapshot.load_registry, municipality.registry_file),
     )
     if adjust:
         registry = adjust(registry)
-    points, points_note = build.live_or_snapshot(
+    points, points_note = build.from_snapshot(
         f"Address points ({municipality.label})",
-        partial(address_points.fetch, code),
         partial(snapshot.load_points, municipality.addresses_file),
     )
     try:

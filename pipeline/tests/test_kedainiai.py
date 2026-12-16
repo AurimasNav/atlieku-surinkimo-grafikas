@@ -527,12 +527,7 @@ def test_next_year_continues_routes_of_the_same_places():
 
 
 def test_the_folder_and_its_monitoring(tmp_path, monkeypatch):
-    def blocked(*args):
-        raise OSError("HTTP Error 403: Forbidden")
-
     monkeypatch.setattr(kedainiai.http, "get", serve)
-    monkeypatch.setattr(kedainiai.address_register, "fetch", blocked)
-    monkeypatch.setattr(kedainiai.address_points, "fetch", blocked)
     out = tmp_path / "kedainiu-r"
     assert kedainiai.main(["--strict", "--out", str(out)]) == 0
     data = json.loads((out / "schedule.json").read_text(encoding="utf-8"))
@@ -565,8 +560,6 @@ def test_a_failed_build_keeps_the_published_part(built, tmp_path, monkeypatch):
         raise OSError("HTTP Error 503: Service Unavailable")
 
     monkeypatch.setattr(kedainiai.http, "get", down)
-    monkeypatch.setattr(kedainiai.address_register, "fetch", down)
-    monkeypatch.setattr(kedainiai.address_points, "fetch", down)
     monkeypatch.setattr(kedainiai, "COPY_DIR", tmp_path / "no copy")
     monkeypatch.setattr(build, "load_published", lambda url: lambda: published)
     assert kedainiai.main(["--out", str(tmp_path)]) == 0
@@ -589,12 +582,7 @@ def test_a_file_that_cant_be_read_keeps_its_elderships_rows(built, tmp_path, mon
             return b"<!DOCTYPE html><html></html>"
         return serve(url)
 
-    def blocked(*args):
-        raise OSError("HTTP Error 403: Forbidden")
-
     monkeypatch.setattr(kedainiai.http, "get", get)
-    monkeypatch.setattr(kedainiai.address_register, "fetch", blocked)
-    monkeypatch.setattr(kedainiai.address_points, "fetch", blocked)
     monkeypatch.setattr(build, "load_published", lambda url: lambda: published)
     assert kedainiai.main(["--keep-days", "366", "--out", str(tmp_path)]) == 0
     result = json.loads((tmp_path / "schedule.json").read_text(encoding="utf-8"))

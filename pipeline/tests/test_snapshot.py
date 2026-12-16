@@ -1,6 +1,7 @@
 import json
+import re
 from datetime import date
-from urllib.error import HTTPError
+from pathlib import Path
 
 import pytest
 
@@ -20,31 +21,59 @@ def test_snapshots_load():
     assert durpiu and 54.7 < durpiu[0].lat < 54.9
 
 
-def test_falls_back_to_snapshot_when_blocked():
-    def blocked():
-        raise HTTPError("https://get.data.gov.lt", 500, "Internal Server Error", {}, None)
-
-    data, note = build.live_or_snapshot(
-        "Address Register", blocked, lambda: ("snapshot", "2026-10-11")
-    )
+def test_the_build_reads_the_snapshot():
+    today = date.today().isoformat()
+    data, note = build.from_snapshot("Address Register", lambda: ("snapshot", today))
     assert data == "snapshot"
-    assert "live source unavailable" in note and "2026-10-11" in note
+    assert note == f"Address Register: the snapshot from {today} (0 days old)"
 
 
 def test_old_snapshot_asks_for_refresh(monkeypatch):
-    def blocked():
-        raise TimeoutError("timed out")
-
     class Later(date):
         @classmethod
         def today(cls):
-            return date(2027, 1, 1)
+            return date(2026, 10, 22)
 
     monkeypatch.setattr(build, "date", Later)
-    _, note = build.live_or_snapshot("Address points", blocked, lambda: ([], "2026-10-11"))
+    _, note = build.from_snapshot("Address points", lambda: ([], "2026-10-12"))
+    assert "(10 days old)" in note and "refresh" not in note
+    _, note = build.from_snapshot("Address points", lambda: ([], "2026-10-11"))
     assert note.endswith(
-        "please refresh it: cd pipeline && uv run python -m schedule_pipeline.snapshot --register"
+        "refresh it by hand: cd pipeline && uv run python -m schedule_pipeline.snapshot --register"
     )
+
+
+def test_no_build_asks_the_live_register():
+    # The register's sites refuse GitHub's runners: the builds read the snapshots only, and
+    # only the snapshot refresh (`--register`, run from Lithuania) downloads the register.
+    # Every test also runs with the live calls failing the test (conftest.py).
+    calls = re.compile(r"\baddress_(?:register|points)\.(?:fetch|fetch_all|_download)\b")
+    source = Path(snapshot.__file__).parent
+    asking = sorted(
+        path.name
+        for path in source.glob("*.py")
+        if path.name != "snapshot.py" and calls.search(path.read_text(encoding="utf-8"))
+    )
+    assert asking == []
+
+
+def test_the_oldest_register_snapshot_is_published(tmp_path):
+    for name, taken in (
+        ("registry-a.json", "2026-12-09"),
+        ("address-points-a.json", "2026-12-09"),
+        ("registry-b.json", "2026-12-01"),
+        ("address-points-b.json", "2026-12-09"),
+        ("food-zarasu-r-2026-01-01.json", "2026-01-01"),  # not a register snapshot
+    ):
+        (tmp_path / name).write_text(json.dumps({"takenAt": taken}), encoding="utf-8")
+    assert snapshot.register_taken_at(tmp_path) == "2026-12-01"
+    # As _write saves them (takenAt read from the start of the file).
+    snapshot._write(tmp_path / "registry-c.json", {"takenAt": "2026-11-30", "settlements": []})
+    assert snapshot.register_taken_at(tmp_path) == "2026-11-30"
+    assert snapshot.register_taken_at(tmp_path / "none") is None
+    # The committed snapshots.
+    taken = snapshot.register_taken_at()
+    assert taken and date.fromisoformat(taken) <= date.today()
 
 
 def saved(folder):

@@ -67,7 +67,6 @@ import pdfplumber
 
 from . import addresses as address_points
 from . import aratc, build, http, snapshot, tratc
-from . import registry as address_register
 from .dates import WEEKDAY_NAMES
 from .locations import (
     _EXCEPT,
@@ -925,18 +924,14 @@ def main(argv: list[str] | None = None) -> int:
     registries: list[tuple[Municipality, Registry]] = []
     points: list[address_points.AddressPoint] = []
     notes: list[str] = []
-    down: set[str] = set()  # live sources that failed
     try:
         for municipality in MUNICIPALITIES:
-            name, code = municipality.register
-            registry, registry_note = build.live_or_snapshot(
+            registry, registry_note = build.from_snapshot(
                 f"Address Register ({municipality.label})",
-                tratc._once(partial(address_register.fetch, name), "register", down),
                 partial(snapshot.load_registry, municipality.registry_file),
             )
-            found, points_note = build.live_or_snapshot(
+            found, points_note = build.from_snapshot(
                 f"Address points ({municipality.label})",
-                tratc._once(partial(address_points.fetch, code), "points", down),
                 partial(snapshot.load_points, municipality.addresses_file),
             )
             notes += [n for n in (registry_note, points_note) if n]

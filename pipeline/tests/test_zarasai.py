@@ -11,7 +11,7 @@ from datetime import date, timedelta
 import pytest
 from test_parsers import FIXTURES, fixture
 
-from schedule_pipeline import build, regions, status, svara, zarasai
+from schedule_pipeline import regions, status, svara, zarasai
 from schedule_pipeline.build import ValidationError, build_dataset, merge_parts
 from schedule_pipeline.registry import Registry
 
@@ -1363,14 +1363,8 @@ def test_published_folder_and_its_metrics(part, tmp_path):
     ]
 
 
-def no_register(url, timeout=0):
-    raise OSError("HTTP Error 403: Forbidden")
-
-
 def test_main_writes_the_folder(scan, tmp_path, monkeypatch):
     monkeypatch.setattr(zarasai.http, "get", serve)
-    monkeypatch.setattr(zarasai.raseiniai.address_register, "fetch", no_register)
-    monkeypatch.setattr(zarasai.raseiniai.address_points, "fetch", no_register)
     assert zarasai.main(["--out", str(tmp_path)]) == 0
     data = json.loads((tmp_path / "schedule.json").read_text(encoding="utf-8"))
     assert [p["id"] for p in data["providers"]] == ["zarasai"]
@@ -1386,7 +1380,6 @@ def test_a_changed_scan_writes_nothing(scan, tmp_path, monkeypatch, capsys):
         return SCAN + b" corrected" if url == SCAN_URL else serve(url)
 
     monkeypatch.setattr(zarasai.http, "get", corrected)
-    monkeypatch.setattr(build, "live_or_snapshot", lambda name, live, snap: (snap()[0], None))
     assert zarasai.main(["--out", str(tmp_path)]) == 1
     assert not (tmp_path / "schedule.json").exists()
     assert (
@@ -1396,7 +1389,6 @@ def test_a_changed_scan_writes_nothing(scan, tmp_path, monkeypatch, capsys):
 
 def test_pages_without_the_files_fail(tmp_path, monkeypatch):
     monkeypatch.setattr(zarasai.http, "get", lambda url, timeout=0: b"<html></html>")
-    monkeypatch.setattr(build, "live_or_snapshot", lambda name, live, snap: (snap()[0], None))
     assert zarasai.main(["--out", str(tmp_path)]) == 1
     assert not (tmp_path / "schedule.json").exists()
 

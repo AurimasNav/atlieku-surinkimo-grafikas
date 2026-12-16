@@ -8,7 +8,7 @@ from datetime import date, timedelta
 import pytest
 from test_parsers import FIXTURES, fixture
 
-from schedule_pipeline import build, kretinga, regions, status
+from schedule_pipeline import kretinga, regions, status
 from schedule_pipeline.build import ValidationError, build_dataset, merge_parts
 from schedule_pipeline.locations import variant_key
 from schedule_pipeline.model import Area, ParseResult
@@ -767,12 +767,7 @@ def test_main_writes_the_folder(tmp_path, monkeypatch):
             return fixture(f"kretinga/{by_url[url]}")
         raise OSError(f"HTTP Error 404: {url}")
 
-    def blocked(*args):
-        raise OSError("HTTP Error 403: Forbidden")
-
     monkeypatch.setattr(kretinga.http, "get", serve)
-    monkeypatch.setattr(kretinga.address_register, "fetch", blocked)
-    monkeypatch.setattr(kretinga.address_points, "fetch", blocked)
     assert kretinga.main(["--out", str(tmp_path)]) == 0
     data = json.loads((tmp_path / "schedule.json").read_text(encoding="utf-8"))
     assert [p["id"] for p in data["providers"]] == ["kretinga"]
@@ -782,6 +777,5 @@ def test_main_writes_the_folder(tmp_path, monkeypatch):
 
 def test_a_page_without_the_files_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(kretinga.http, "get", lambda url, timeout=0: b"<html></html>")
-    monkeypatch.setattr(build, "live_or_snapshot", lambda name, live, snap: (snap()[0], None))
     assert kretinga.main(["--out", str(tmp_path)]) == 1
     assert not (tmp_path / "schedule.json").exists()

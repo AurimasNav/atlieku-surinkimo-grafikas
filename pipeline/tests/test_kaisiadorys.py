@@ -411,15 +411,10 @@ def test_the_food_waste_places(built):
 
 
 def test_the_folder(tmp_path, monkeypatch):
-    def blocked(*args):
-        raise OSError("HTTP Error 403: Forbidden")
-
     monkeypatch.setattr(kaisiadorys.raseiniai, "date", _Today)
     monkeypatch.setattr(kaisiadorys, "_get", get)
     monkeypatch.setattr(kaisiadorys, "_post", post)
     monkeypatch.setattr(kaisiadorys, "_wait", lambda seconds: None)
-    monkeypatch.setattr(kaisiadorys.raseiniai.address_register, "fetch", blocked)
-    monkeypatch.setattr(kaisiadorys.raseiniai.address_points, "fetch", blocked)
     out = tmp_path / "kaisiadoriu-r"
     assert kaisiadorys.main(["--out", str(out)]) == 0
     data = json.loads((out / "schedule.json").read_text(encoding="utf-8"))
@@ -448,15 +443,10 @@ def test_the_folder_from_saved_files(tmp_path, monkeypatch):
     def not_asked(*args):
         raise AssertionError("the site was asked")
 
-    def blocked(*args):
-        raise OSError("HTTP Error 403: Forbidden")
-
     monkeypatch.setattr(kaisiadorys.raseiniai, "date", _Today)
     monkeypatch.setattr(kaisiadorys, "_get", not_asked)
     monkeypatch.setattr(kaisiadorys, "_post", not_asked)
     monkeypatch.setattr(kaisiadorys, "_wait", not_asked)
-    monkeypatch.setattr(kaisiadorys.raseiniai.address_register, "fetch", blocked)
-    monkeypatch.setattr(kaisiadorys.raseiniai.address_points, "fetch", blocked)
     saved = tmp_path / "saved"
     saved.mkdir()
     for name in ("page.html", "data-2026.json", "MVZ-2026-m.-2027-m.-grafikas-2.pdf"):

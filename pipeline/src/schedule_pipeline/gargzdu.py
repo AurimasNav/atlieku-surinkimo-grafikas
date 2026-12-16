@@ -35,7 +35,6 @@ import openpyxl
 
 from . import addresses as address_points
 from . import build, http, snapshot
-from . import registry as address_register
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
 from .registry import Registry, fold
 from .tratc import _visible_rows
@@ -361,15 +360,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    name, code = MUNICIPALITY
-    registry, registry_note = build.live_or_snapshot(
+    registry, registry_note = build.from_snapshot(
         "Address Register",
-        partial(address_register.fetch, name),
         partial(snapshot.load_registry, snapshot.KLAIPEDOS_REGISTRY_FILE),
     )
-    points, points_note = build.live_or_snapshot(
+    points, points_note = build.from_snapshot(
         "Address points",
-        partial(address_points.fetch, code),
         partial(snapshot.load_points, snapshot.KLAIPEDOS_ADDRESSES_FILE),
     )
     try:

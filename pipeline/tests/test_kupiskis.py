@@ -521,12 +521,7 @@ def test_next_years_files_are_read(today, food, packaging):
 
 
 def test_the_folder(tmp_path, monkeypatch):
-    def blocked(*args):
-        raise OSError("HTTP Error 403: Forbidden")
-
     monkeypatch.setattr(kupiskis, "_get", serve)
-    monkeypatch.setattr(kupiskis.raseiniai.address_register, "fetch", blocked)
-    monkeypatch.setattr(kupiskis.raseiniai.address_points, "fetch", blocked)
     out = tmp_path / "kupiskio-r"
     assert kupiskis.main(["--out", str(out)]) == 0
     data = json.loads((out / "schedule.json").read_text(encoding="utf-8"))

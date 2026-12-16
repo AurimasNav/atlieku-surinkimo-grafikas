@@ -6,13 +6,15 @@ data changes slowly, so a snapshot refreshed from a machine in Lithuania is good
 
     cd pipeline && uv run python -m schedule_pipeline.snapshot
 
-The build tries the live sources first and falls back to these files. The same refresh saves
+The builds read these files and never ask the register: its sites have answered every try from
+GitHub's runners with HTTP 500 or 403 since October 2026. The same refresh saves
 copies of the pages and files of the sites that refuse GitHub's runners too (site_copies):
 silute.lt, kedainiai.lt, ukmerge.lt, sirvintos.lt, svencionys.lt and zarasai.lt. `--register`
 refreshes only the register's snapshots and `--copies` only the copies; a CronJob in the
 maintainer's cluster in Lithuania (k8s-at-home, gitops/siuksliaveze-snapshot) runs `--copies`
-daily and `--register` monthly and opens a PR with what changed. Run it by hand only when those
-jobs fail.
+daily and `--register` weekly and opens a PR with what changed. Run it by hand only when those
+jobs fail. status.py publishes the date of the oldest register snapshot
+(`siuksliaveze_register_snapshot_timestamp_seconds`), so a refresh that stops landing alerts.
 """
 
 from __future__ import annotations
@@ -230,8 +232,29 @@ ZARASAI_ADDRESSES_FILE = DATA_DIR / "address-points-zarasu-r.json"
 # A copy of the Zarasų r. page and the files it links (the mixed waste scan too): zarasai.lt
 # refuses GitHub's runners (HTTP 403) too (zarasai.save_copy).
 ZARASAI_COPY_DIR = DATA_DIR / "schedules-zarasu-r"
-# Older than this, the job summary asks for a refresh (the build still succeeds).
-MAX_AGE_DAYS = 60
+# Older than this, the job summary asks for a refresh (the build still succeeds), and
+# ScheduleDataRegisterOld fires (k8s-at-home; docs/monitoring.md): the CronJob refreshes the
+# snapshots weekly, so one missed run and three days more.
+MAX_AGE_DAYS = 10
+# Every Address Register snapshot the builds read (save_register writes them all).
+REGISTER_FILES = ("registry-*.json", "address-points-*.json")
+
+
+def register_taken_at(data_dir: Path = DATA_DIR) -> str | None:
+    """The date of the oldest register snapshot in `data_dir` (YYYY-MM-DD), None if none."""
+    return min(
+        (_taken_at(p) for pattern in REGISTER_FILES for p in data_dir.glob(pattern)), default=None
+    )
+
+
+def _taken_at(path: Path) -> str:
+    """A snapshot's takenAt: _write puts it first, so the start of the file says it (the files
+    are 38 MB together); the whole file only if it doesn't."""
+    with path.open("rb") as file:
+        found = re.match(rb'\{"takenAt":"(\d{4}-\d\d-\d\d)"', file.read(64))
+    if found:
+        return found.group(1).decode()
+    return json.loads(path.read_text(encoding="utf-8"))["takenAt"]
 
 
 def _write(path: Path, payload: dict) -> None:

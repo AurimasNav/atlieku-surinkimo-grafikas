@@ -75,7 +75,6 @@ import openpyxl
 
 from . import addresses as address_points
 from . import build, http, pratc_word, snapshot, tratc, worddoc
-from . import registry as address_register
 from .dates import WEEKDAY_NAMES, parse_month, parse_weekdays
 from .locations import (
     _HOUSE,
@@ -98,7 +97,7 @@ from .locations import (
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
 from .registry import Registry, Settlement, fold
 from .sratc import _Block, _close, _days, _month
-from .tratc import _month_row, _once, _visible_rows, parse_days, parse_sheet
+from .tratc import _month_row, _visible_rows, parse_days, parse_sheet
 
 PAGE_URL = "https://www.pratc.lt/atlieku-isvezimas-atlieku-isvezimas/"
 # Yesterday's data, for the part of a municipality whose build fails today.
@@ -1421,18 +1420,14 @@ def main(argv: list[str] | None = None) -> int:
     registries: list[tuple[Municipality, Registry]] = []
     points: list[address_points.AddressPoint] = []
     notes: list[str] = []
-    down: set[str] = set()  # live sources that failed
     try:
         for municipality in MUNICIPALITIES:
-            name, code = municipality.register
-            registry, registry_note = build.live_or_snapshot(
+            registry, registry_note = build.from_snapshot(
                 f"Address Register ({municipality.label})",
-                _once(partial(address_register.fetch, name), "register", down),
                 partial(snapshot.load_registry, municipality.registry_file),
             )
-            found, points_note = build.live_or_snapshot(
+            found, points_note = build.from_snapshot(
                 f"Address points ({municipality.label})",
-                _once(partial(address_points.fetch, code), "points", down),
                 partial(snapshot.load_points, municipality.addresses_file),
             )
             notes += [n for n in (registry_note, points_note) if n]

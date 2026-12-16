@@ -244,7 +244,7 @@ def _km(a: tuple[float, float], b: tuple[float, float]) -> float:
 def _closest(hits: list[Settlement], anchors: list[Settlement]) -> str | None:
     """The eldership of `hits` (of two or more) whose settlement lies nearest one of `anchors`
     (the middles of their address points), if it is clearly the nearest: less than half as
-    far as any other's. None if it isn't (the address points are refreshed every month, and a
+    far as any other's. None if it isn't (the address points are refreshed every week, and a
     close call could change with them), if an eldership's have no points, or if none of
     `anchors` has."""
     centres = _centres(POINTS_FILE)

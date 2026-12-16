@@ -482,12 +482,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    registry, registry_note = live_or_snapshot(
-        "Address Register", address_register.fetch, snapshot.load_registry
-    )
-    points, points_note = live_or_snapshot(
-        "Address points", address_points.fetch, snapshot.load_points
-    )
+    registry, registry_note = from_snapshot("Address Register", snapshot.load_registry)
+    points, points_note = from_snapshot("Address points", snapshot.load_points)
     loader = None if args.strict else load_published(args.published)
     try:
         results = build_parts(SOURCES, registry, date.today(), args.keep_days, loader)
@@ -523,25 +519,22 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def live_or_snapshot(name, fetch_live, load_snapshot):
-    """Live data if the source answers; otherwise the committed snapshot (the register's sites
-    block cloud servers such as GitHub Actions). Returns (data, note for the job summary)."""
-    try:
-        return fetch_live(), None
-    except OSError as error:  # urllib errors, timeouts and connection failures
-        data, taken_at = load_snapshot()
-        age = snapshot.age_days(taken_at, date.today())
-        note = (
-            f"{name}: live source unavailable ({error}); "
-            f"used the snapshot from {taken_at} ({age} days old)"
+def from_snapshot(name, load_snapshot):
+    """The committed snapshot of the Address Register's data in pipeline/data, and a note with
+    its date and age for the job summary. The register's sites refuse GitHub's runners (every
+    try since October 2026 got HTTP 500 or 403 after its retries), so the build doesn't ask
+    them; a CronJob in Lithuania refreshes the snapshots weekly (snapshot.py)."""
+    data, taken_at = load_snapshot()
+    age = snapshot.age_days(taken_at, date.today())
+    note = f"{name}: the snapshot from {taken_at} ({age} days old)"
+    if age > snapshot.MAX_AGE_DAYS:  # the weekly refresh hasn't landed
+        note += (
+            " - the weekly refresh hasn't landed; check the address-register CronJob, or "
+            "refresh it by hand: cd pipeline && uv run python -m schedule_pipeline.snapshot "
+            "--register"
         )
-        if age > snapshot.MAX_AGE_DAYS:  # the monthly refresh failed twice
-            note += (
-                " - please refresh it: cd pipeline && "
-                "uv run python -m schedule_pipeline.snapshot --register"
-            )
-        print(note, file=sys.stderr)
-        return data, note
+    print(note, file=sys.stderr)
+    return data, note
 
 
 if __name__ == "__main__":
