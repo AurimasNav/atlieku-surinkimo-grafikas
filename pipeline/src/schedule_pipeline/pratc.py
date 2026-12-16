@@ -19,9 +19,9 @@ The spreadsheets come in three layouts:
     M01 5783 | Pasvalio apylinkių sen.: Brazdigala, ...      | 8      | 5       | ...
 
   read by tratc.parse_sheet, as the files of Telšių RATC: Pasvalio r. (every kind), Rokiškio r.
-  (packaging and glass; food), Panevėžio r. (packaging; glass) and Biržų r. (food). A file with
-  several sheets has one per waste type, which the title above its table names ("... STIKLO
-  PAKUOČIŲ ATLIEKŲ SURINKIMO ... GRAFIKAS 2026 M.").
+  (packaging and glass; food), Panevėžio r. (packaging; glass; 2027: packaging and glass) and
+  Biržų r. (food). A file with several sheets has one per waste type, which the title above its
+  table names ("... STIKLO PAKUOČIŲ ATLIEKŲ SURINKIMO ... GRAFIKAS 2026 M.").
 
     Nr. | Maršrutas (vietovė)              | 2026 m.
         |                                  | Sausis                      | Vasaris | ...
@@ -74,7 +74,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 import openpyxl
 
 from . import addresses as address_points
-from . import build, http, pratc_word, snapshot, worddoc
+from . import build, http, pratc_word, snapshot, tratc, worddoc
 from . import registry as address_register
 from .dates import WEEKDAY_NAMES, parse_month, parse_weekdays
 from .locations import (
@@ -144,6 +144,8 @@ _FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
     # A type without its dot: "Mitrišiūnų k,", "Ajerų skg,"; "Jokūbaičių k. I".
     (re.compile(r"\b(k|vs|mstl|m|g|skg|sk|aklg|tak|al)(?=\s*[,;]|\s*$)"), r"\1."),
     (re.compile(r"\b(k|vs|mstl|m)\.\s+(I{1,3})(?=\s*[(,;]|\s*$)"), r"\2 \1."),
+    # A full stop for the space before a type: "Vabalų.k." (Panevėžio r. 2027).
+    (re.compile(r"(?<=[^\W\d_]{3})\.(?=(?:k|vs|mstl)\.)"), " "),
 )
 # A full stop between two places, outside brackets: "Ubiškiai. Astravo sodai: ...", "Varlynė.
 # Pumpėnų sen.:"; not after a type ("Pušaloto mstl. Pumpėnų ...") nor in "(nuo Respubl. G. iki
@@ -507,6 +509,12 @@ class Places(SectionRoutes):
             head, _, rest = part.partition("(")
             spec = rest.rsplit(")", 1)[0].strip() if rest else None
             head = head.strip(" ,;:")
+            if not head and spec and (owner := self.owner(stops, spec)):
+                # "Vaivadų k., Vabalų k., (Agluonos g., ...)": a bracket after a comma lists
+                # streets of a settlement before it, the nearest that has one of them.
+                current, last = [owner], []
+                self.spec(current, spec)
+                continue
             hint = None
             if spec and (match := _HINT.fullmatch(spec)) and (found := self.district(match[1])):
                 hint, spec = found, None
@@ -561,6 +569,12 @@ class Places(SectionRoutes):
             if spec is not None:
                 self.spec(current, spec)
         return stops
+
+    @staticmethod
+    def owner(stops: list[_Stop], spec: str) -> _Stop | None:
+        """Of the settlements of a section so far, the nearest that has a street a bracket
+        names with its type (typed_streets)."""
+        return next((s for s in reversed(stops) if typed_streets(spec, s.settlement)), None)
 
 
 class DocumentRoutes(Places):
@@ -786,6 +800,8 @@ PANEVEZIO_R = Municipality(
     min_places=300,
     # About 30,600 addresses in 2026.
     min_address_points=20_000,
+    # 2027: the packaging file has a sheet of glass too, as Pasvalio r.'s and Rokiškio r.'s.
+    file_kinds={"packaging": ("packaging", "glass")},
     documents=("household",),
 )
 MUNICIPALITIES = (PASVALYS, ROKISKIS, BIRZAI, PANEVEZIO_R)
@@ -1033,6 +1049,25 @@ _CONTAINERS = re.compile(r"\s*\(\s*individualaus naudojimo konteineriai\s*\)", r
 # Not routes: a waste code ("KODAS | 20 01 99 02"), a note ("Taip pat ... galite rasti
 # https://...").
 _NOT_ROUTES = re.compile(r"^\d{2} \d{2} \d{2}|^taip pat\b|https?:", re.I)
+# A number format with a fixed count of decimals: "0.00", "#,##0.00".
+_DECIMALS = re.compile(r"[#,]*0\.(0+)")
+
+
+def _as_shown(sheet, rows: list[list[object]]) -> list[list[object]]:
+    """`rows` (_visible_rows), with a number that has a fraction written as its cell shows it,
+    where the cell's format fixes the decimals: 6.2 under "0.00" is "6.20", the 6th and the
+    20th (Rokiškio r. 2027: days typed "6.20", which the spreadsheet keeps as the number 6.2,
+    as 14.28 is 14.28; tratc.parse_days)."""
+    for line, cells in enumerate(sheet.iter_rows()):
+        for i, cell in enumerate(cells):
+            value = rows[line][i] if i < len(rows[line]) else None
+            if (
+                isinstance(value, float)
+                and value != int(value)
+                and (decimals := _DECIMALS.fullmatch(cell.number_format or ""))
+            ):
+                rows[line][i] = f"{value:.{len(decimals[1])}f}"
+    return rows
 
 
 def _individual(
@@ -1234,7 +1269,7 @@ def parse_file(
         if sheet.sheet_state != "visible":
             continue
         where = f"{source.file_name} [{sheet.title}]"
-        rows = _visible_rows(sheet)
+        rows = _as_shown(sheet, _visible_rows(sheet))
         if not rows:
             continue
         texts = [[clean_text(c) for c in row] for row in rows]
@@ -1309,61 +1344,16 @@ def combine(
     today: date,
     municipality: Municipality = PASVALYS,
 ) -> list[str]:
-    """Joins next year's routes to this year's, in place, per kind.
+    """Joins next year's routes to this year's, in place, per kind, as tratc.combine does.
 
     A place has one row per waste type, with all its dates. Next year's files may word and
     number the routes differently, so a route of next year that covers exactly the same streets
-    and settlements as one route of this year gives it its dates. The rest is left out, with a
-    warning, until its year starts and it becomes the schedule in force; routes of earlier
-    years are dropped. Next year's file is checked now, not on 1 January: too few routes in it
-    raise ValueError."""
-    reader = municipality.provider.reader(Index(registry), municipality.provider, defaultdict(dict))
-    warnings: list[str] = []
-    by_kind: dict[Kind, dict[int, list[tuple[ParseResult, Area]]]] = defaultdict(
-        lambda: defaultdict(list)
-    )
-    for _, result in parsed:
-        for area in result.areas:
-            by_kind[area.kind][min(area.dates).year].append((result, area))
-    for kind, years in by_kind.items():
-        started = [year for year in years if year <= today.year]
-        base = max(started) if started else min(years)
-        current: dict[frozenset, list[Area]] = defaultdict(list)
-        for _, area in years[base]:
-            current[reader.signature(area)].append(area)
-        for year in sorted(years):
-            if year == base:
-                continue
-            minimum = municipality.min_areas.get(kind, 0)
-            if year > base and len(years[year]) < minimum:
-                raise ValueError(
-                    f"only {len(years[year])} {kind} routes in the {year} file "
-                    f"(expected at least {minimum})"
-                )
-            signatures = {id(area): reader.signature(area) for _, area in years[year]}
-            times = Counter(signatures.values())
-            continued: set[int] = set()
-            for result, area in years[year]:
-                signature = signatures[id(area)]
-                same = current.get(signature, [])
-                # One route of each year, and places we recognise: anything else could give
-                # a place the dates of another route.
-                if year > base and signature and len(same) == 1 and times[signature] == 1:
-                    same[0].dates |= area.dates
-                    continued.add(id(same[0]))
-                elif year > base:
-                    warnings.append(
-                        f"{kind}: the {year} route {area.name[:60]!r} doesn't match one "
-                        f"{base} route; its dates are left out until {year}"
-                    )
-                result.areas.remove(area)
-            if year > base:
-                warnings += [
-                    f"{kind}: the {base} route {area.name[:60]!r} has no dates for {year}"
-                    for _, area in years[base]
-                    if id(area) not in continued
-                ]
-    return warnings
+    and settlements as one route of this year gives it its dates; so does one that covers all of
+    its places and more (tratc.gained_places: Biržų r.'s 2027 route of Palaima, Remeikiai, ... is
+    2026's with Martišiūnai added). The rest is left out, with a warning, until its year starts
+    and it becomes the schedule in force; routes of earlier years are dropped. Next year's file
+    is checked now, not on 1 January: too few routes in it raise ValueError."""
+    return tratc.combine(parsed, registry, today, municipality)  # type: ignore[arg-type]
 
 
 def source(

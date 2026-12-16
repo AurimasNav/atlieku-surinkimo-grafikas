@@ -487,8 +487,9 @@ def download(
 
 def parse_days(value: object) -> list[int]:
     """A month cell: 28, "5; 19", "3;31" or "3; 17;31", or 14.28, two days typed with a dot
-    that the spreadsheet took for a number. Raises ValueError for anything else, so a format
-    change fails loudly."""
+    that the spreadsheet took for a number (or "6.20", such a number as its cell shows it, the
+    trailing zero the number lost). Raises ValueError for anything else, so a format change
+    fails loudly."""
     if value is None:
         return []
     if isinstance(value, bool | datetime | date):
@@ -505,9 +506,14 @@ def parse_days(value: object) -> list[int]:
         compact = re.sub(r"\s+", "", str(value))
         if not compact:
             return []
-        if not re.fullmatch(r"\d{1,2}([;,]\d{1,2})*[;,]?", compact):
+        # "6.20": a number shown with two decimals (pratc._as_shown), read as 14.28 is.
+        two = re.fullmatch(r"(\d{1,2})\.(\d{2})", compact)
+        if two and int(two[1]) < int(two[2]):
+            days = [int(two[1]), int(two[2])]
+        elif not re.fullmatch(r"\d{1,2}([;,]\d{1,2})*[;,]?", compact):
             raise ValueError(f"unrecognised day list: {value!r}")
-        days = [int(d) for d in re.split(r"[;,]", compact) if d]
+        else:
+            days = [int(d) for d in re.split(r"[;,]", compact) if d]
     if not all(1 <= d <= 31 for d in days):
         raise ValueError(f"day out of range in {value!r}")
     return days

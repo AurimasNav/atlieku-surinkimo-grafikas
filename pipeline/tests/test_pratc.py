@@ -6,7 +6,7 @@ import dataclasses
 import hashlib
 import io
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date
 from functools import cache
 from urllib.parse import unquote, urlsplit
@@ -278,6 +278,34 @@ def test_a_day_the_rule_does_not_allow_is_reported():
     )
 
 
+def test_days_typed_with_a_dot_as_their_cell_shows_them():
+    """Rokiškio r. 2027: "6.20" for the first and the third Tuesday, which the spreadsheet
+    keeps as the number 6.2 and shows as 6.20 (its format "0.00"), as 14.28 is 14.28."""
+    source, _ = saved(pratc.ROKISKIS, "rokiskio-r-mka.xlsx")
+
+    def route(number_format):
+        workbook = openpyxl.load_workbook(io.BytesIO(fixture("pratc/rokiskio-r-mka.xlsx")))
+        cell = workbook.active["C12"]  # January of "Pirmą ir trečią antradienį": "6,20"
+        cell.value, cell.number_format = 6.2, number_format
+        content = io.BytesIO()
+        workbook.save(content)
+        result = pratc.parse_file(source, content.getvalue(), pratc.ROKISKIS)
+        found = next(a for a in result.areas if a.name.startswith("Sinagogų-Mikėno"))
+        return found, result.warnings
+
+    found, warnings = route("0.00")
+    assert sorted(d for d in found.dates if d.month == 1) == [date(2026, 1, 6), date(2026, 1, 20)]
+    assert not [w for w in warnings if "isn't a day of the rule" in w]
+    # Shown as 6.2, it is no list of days.
+    with pytest.raises(ValueError, match="unrecognised day list: 6.2"):
+        route("General")
+    # A whole number stays a number: 7 under "0.00" is the 7th.
+    sheet = openpyxl.Workbook().active
+    sheet["A1"], sheet["B1"] = 7.0, 6.2
+    sheet["A1"].number_format = sheet["B1"].number_format = "0.00"
+    assert pratc._as_shown(sheet, [[7.0, 6.2]]) == [[7.0, "6.20"]]
+
+
 def test_a_block_of_twelve_months_per_place():
     result = parsed(pratc.BIRZAI, "birzu-r-individualios.xlsx")
     assert len(result.areas) == 46 * 3
@@ -337,10 +365,25 @@ def test_the_year_of_the_link_must_be_the_year_of_the_dates():
 
 
 def test_a_waste_type_the_file_does_not_have_fails():
-    source, content = saved(pratc.PANEVEZIO_R, "panevezio-r-stiklas.xlsx")
-    source = SourceFile("packaging", source.url, source.file_name)
-    with pytest.raises(ValueError, match="glass in a packaging file"):
+    source, content = saved(pratc.PANEVEZIO_R, "panevezio-r-pakuotes.xlsx")
+    source = SourceFile("glass", source.url, source.file_name)
+    with pytest.raises(ValueError, match="packaging in a glass file"):
         pratc.parse_file(source, content, pratc.PANEVEZIO_R)
+
+
+def test_a_packaging_file_with_a_sheet_of_glass():
+    """Panevėžio r. 2027: one packaging file with a sheet per waste type, as Pasvalio r.'s and
+    Rokiškio r.'s, instead of a file of each."""
+    source, content = saved(pratc.PANEVEZIO_R, "panevezio-r-pakuotes.xlsx")
+    workbook = openpyxl.load_workbook(io.BytesIO(content))
+    glass = openpyxl.load_workbook(io.BytesIO(fixture("pratc/panevezio-r-stiklas.xlsx"))).active
+    sheet = workbook.create_sheet(glass.title)
+    for values in glass.iter_rows(values_only=True):
+        sheet.append(values)
+    both = io.BytesIO()
+    workbook.save(both)
+    result = pratc.parse_file(source, both.getvalue(), pratc.PANEVEZIO_R)
+    assert Counter(a.kind for a in result.areas) == {"packaging": 16, "glass": 48}
 
 
 # --- Panevėžio r.'s mixed waste: a Word document ------------------------------------------
@@ -702,13 +745,16 @@ def test_dashed_lists_of_villages_and_streets(parts):
     assert area_of(data, place(data, "Obelių Priemiestis"))["name"].startswith("Antanašės-")
 
 
-def read_row(text):
-    """Each settlement's streets Rokiškio r.'s reader reads in a row."""
+def read_row(text, municipality=pratc.ROKISKIS, unknown=None):
+    """Each settlement's streets a municipality's reader (Rokiškio r.'s) reads in a row;
+    `unknown`: a list for the parts it doesn't recognise."""
     reader = pratc.Places(
-        pratc.Index(registry(pratc.ROKISKIS)), pratc.ROKISKIS.provider, defaultdict(dict)
+        pratc.Index(registry(municipality)), municipality.provider, defaultdict(dict)
     )
     labels = {f"s{t.code}": t.label for s in reader.index.registry.settlements for t in s.streets}
-    clauses, _ = reader.clauses(Area("household", text, provider="rokiskis"))
+    clauses, _ = reader.clauses(Area("household", text, provider=municipality.provider.id))
+    if unknown is not None:
+        unknown += reader.unknown
     return sorted(
         f"{s.name}: "
         + ("all" if c.streets is None else ", ".join(sorted(labels[k] for k in c.streets)))
@@ -739,6 +785,22 @@ def test_a_part_of_a_town_street():
     assert read_row("Jūžintų (už geležinkelio)-Aušros gatvės") == [
         "Rokiškis: Aušros g., Jūžintų g."
     ]
+
+
+def test_a_bracket_after_a_comma_and_a_full_stop_for_a_space():
+    """Panevėžio r. 2027: "Vaivadų k., Vabalų k., (Agluonos g., ...)", 2026's "Vaivadų k.
+    (Agluonos g., ...)" with Vabalai added: the streets are Vaivadai's (Vabalai has none in the
+    register). "Vabalų.k." is Vabalai."""
+    unknown: list[str] = []
+    assert read_row(
+        "Panevėžio sen.: Vaivadų k., Vabalų k., (Agluonos g., Bobkalnio g.)",
+        pratc.PANEVEZIO_R,
+        unknown,
+    ) == ["Vabalai: all", "Vaivadai: Agluonos g., Bobkalnio g."]
+    assert read_row(
+        "Panevėžio sen.: Bobkalnio k.,Vabalų.k., Vaivadų k.", pratc.PANEVEZIO_R, unknown
+    ) == ["Bobkalnis: all", "Vabalai: all", "Vaivadai: all"]
+    assert unknown == []
 
 
 def test_an_eldership_after_a_settlement_tells_which(parts):
@@ -910,6 +972,36 @@ def test_next_year_continues_the_same_routes():
     results = [(source, copy.deepcopy(this)), (source, next_year(this))]
     pratc.combine(results, registry(pratc.PASVALYS), date(2027, 1, 1), pratc.PASVALYS)
     assert results[0][1].areas == [] and len(results[1][1].areas) == 31
+
+
+def test_a_route_of_next_year_with_one_more_place_continues():
+    """Pasvalio r. 2027: Kliuokmaniškis moves from the route of Baluškiai, ... (Daujėnų and
+    Pumpėnų sen.) to the route of Aukštagojis, ...: that one has each of its 2026 places and one
+    more, so its places get the 2027 dates now (tratc.gained_places); the one that lost a place
+    waits for 1 January."""
+    source, _ = saved(pratc.PASVALYS, "pasvalio-r-mka.xlsx")
+    this = parsed(pratc.PASVALYS, "pasvalio-r-mka.xlsx")
+    later = next_year(this)
+    for area in later.areas:
+        if area.name.startswith("Pumpėnų sen.: Aukštagojo k."):
+            area.name = area.name.replace("Kalno k.,", "Kalno k., Kliuokmaniškio k.,")
+        elif area.name.startswith("Daujėnų sen.: Baluškių k."):
+            area.name = area.name.replace("Kliuokmaniškio k., ", "")
+    old, new = (
+        next(a for a in result.areas if a.name.startswith("Pumpėnų sen.: Aukštagojo k."))
+        for result in (this, later)
+    )
+    results = [(source, copy.deepcopy(this)), (source, later)]
+    warnings = pratc.combine(results, registry(pratc.PASVALYS), TODAY, pratc.PASVALYS)
+    rows = results[0][1].areas
+    gained = next(a for a in rows if a.name.startswith("Pumpėnų sen.: Aukštagojo k."))
+    assert gained.dates == old.dates | new.dates
+    lost = next(a for a in rows if a.name.startswith("Daujėnų sen.: Baluškių k."))
+    assert {d.year for d in lost.dates} == {2026}
+    assert [w[:60] for w in warnings] == [
+        "household: the 2027 route 'Daujėnų sen.: Baluškių k., Barkla",
+        "household: the 2026 route 'Daujėnų sen.: Baluškių k., Barkla",
+    ]
 
 
 def test_next_year_is_checked_when_it_appears():
