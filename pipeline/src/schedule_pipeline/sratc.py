@@ -315,11 +315,12 @@ def _not_read(text: str, name: str) -> bool:
 
 def find_files(html: str, municipality: Municipality) -> list[tuple[SourceFile, int | None]]:
     """The schedules of private houses linked from a municipality's page, with their years (in
-    the link's text, "Visų rūšių atliekų surinkimas 2026 m.", or the file's name). Files of
-    bulky and hazardous waste alone are left out (_not_read)."""
+    the link's text, "Visų rūšių atliekų surinkimas 2026 m.", or the file's name). A file of
+    bulky and hazardous waste alone (_not_read) is left out when a schedule of its year is
+    linked too; alone, it may be the schedule under another name, and reading it fails."""
     collector = _Links(municipality.page)
     collector.feed(html)
-    files: list[tuple[SourceFile, int | None]] = []
+    found: list[tuple[SourceFile, int | None, bool]] = []
     for url, text, section in collector.links:
         name = file_name(url)
         folded = fold(name)
@@ -327,12 +328,12 @@ def find_files(html: str, municipality: Municipality) -> list[tuple[SourceFile, 
             continue
         if "individual" not in fold(section) and "individual" not in folded:
             continue
-        if _not_read(text, name):
-            continue
-        if all(f.url != url for f, _ in files):
+        if all(f.url != url for f, _, _ in found):
             year = _year_in(text) or _year_in(name)
-            files.append((SourceFile("household", url, name, municipality.name), year))
-    return files
+            source = SourceFile("household", url, name, municipality.name)
+            found.append((source, year, _not_read(text, name)))
+    years = {year for _, year, bulky in found if not bulky}
+    return [(f, year) for f, year, bulky in found if not bulky or year not in years]
 
 
 def select_files(
@@ -552,16 +553,19 @@ def parse_blocks(
             words = page.extract_words()
             above = 0.0
             for table in page.find_tables():
+                rows = table.extract()
+                if not any((cell or "").strip() for row in rows for cell in row):
+                    # A frame without text (Šiaulių r. 2027, page 5, beside a place's table):
+                    # no table, and the rows beside it aren't the next table's heading.
+                    continue
                 top, bottom = table.bbox[1], table.bbox[3]
                 lines: dict[int, list[str]] = defaultdict(list)
                 for word in words:
                     if above - 1 <= word["top"] and word["bottom"] <= top + 1:
                         lines[round(word["top"])].append(word["text"])
                 heading = heading_of([" ".join(lines[k]) for k in sorted(lines)]) or heading
-                # Below every table before it: a stray frame beside a table (Šiaulių r. 2027,
-                # page 5) ends above that table's last rows, which aren't a heading.
-                above = max(above, bottom)
-                for row in table.extract():
+                above = bottom
+                for row in rows:
                     cells = [c or "" for c in row]
                     kinds = {i: _kind(c) for i, c in enumerate(cells) if i and c.strip()}
                     titled = sum(1 for found, _ in kinds.values() if found)
@@ -742,6 +746,9 @@ _NOT_HOMES = re.compile(r"(?i:\bindividual\w*\s+nam|\bįmon|\bkolektyvin\w*\s+so
 _GARDEN_PART = re.compile(r"^(?:S\s*/?\s*B\b|sodų bendrij\w*)", re.I)
 # Some houses of a street: "Uosių g. lyginiai namo numeriai" (even numbers).
 _SIDE = re.compile(r"\s*\b(?:ne)?lyginiai\b.*$", re.I)
+# A street written before its village, waiting for it (Blocks.places): the part, its name,
+# type and whether only some houses, and where its warning goes in the list.
+_Waiting = tuple[str, str, str, bool, int]
 
 
 @dataclass(eq=False)
@@ -965,7 +972,15 @@ class Blocks(SectionRoutes):
         garden_before = False
         towns = {t.code: t for d in elderships if (t := self.towns.get(d))}
         town = next(iter(towns.values())) if len(towns) == 1 else None
+        # A street that neither the settlement before it nor the town has waits for the part
+        # after it: "Vijoklių g. Vinkšnėnų k." (2027) is Vinkšnėnai's Vijoklių g., written
+        # before its village. Not read there, it is reported where it stands in the list.
+        waiting: _Waiting | None = None
+        unread: _Waiting | None = None
         for part in _section_parts(text):
+            waiting = self.unread_street(heading, unread, waiting)
+            held = unread = waiting
+            waiting = None
             if _NOT_HOMES.search(part):
                 continue
             head, _, rest = part.partition("(")
@@ -1012,12 +1027,30 @@ class Blocks(SectionRoutes):
                         if target not in stops:
                             stops.append(target)
                     continue
+            if not places and kind and kind not in _SETTLEMENT_TYPES and spec is None:
+                waiting = (head, name, kind, houses, len(self.unknown))
+                continue
             if not places:
                 self.unknown.append(f"{heading}: {head[:60]}")
                 if kind in _SETTLEMENT_TYPES or not (kind or houses):
                     # The streets after a settlement we don't know aren't the one's before it.
                     current, last = [], []
                 continue
+            if held and kind in _SETTLEMENT_TYPES and not houses and spec is None:
+                street, street_name, street_kind, street_houses, _ = held
+                owned = [
+                    (s, keys)
+                    for s in places
+                    if (keys := self.streets(s, street, street_name, street_kind, True))
+                ]
+                if owned:
+                    unread = None
+                    current = [_Place(s) for s, _ in owned]
+                    last = [(stop, keys) for stop, (_, keys) in zip(current, owned, strict=True)]
+                    for stop, keys in last:
+                        stop.add(keys, street_houses)
+                    stops += current
+                    continue
             current = [_Place(s, some=houses) for s in places]
             last = [(stop, set()) for stop in current] if houses else []
             stops += current
@@ -1026,7 +1059,19 @@ class Blocks(SectionRoutes):
                 if any(g for g in re.split(r"[,;]", spec) if _GARDEN_PART.match(g.strip())):
                     homes = [s.settlement for s in current]
                     self.gardens(stops, current, homes, spec, None, elderships, heading, True)
+        self.unread_street(heading, self.unread_street(heading, unread, waiting))
         return stops
+
+    def unread_street(
+        self, heading: str, street: _Waiting | None, after: _Waiting | None = None
+    ) -> _Waiting | None:
+        """Reports a street that waited for its village in vain, where it stands in the list;
+        returns the one waiting `after` it, which now stands one further."""
+        if street:
+            self.unknown.insert(street[4], f"{heading}: {street[0][:60]}")
+            if after:
+                after = (*after[:4], after[4] + 1)
+        return after
 
     def gardens(
         self,

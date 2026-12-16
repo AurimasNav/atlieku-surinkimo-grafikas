@@ -192,6 +192,12 @@ def test_bulky_and_hazardous_waste_files_are_left_out():
     assert not sratc._not_read("Visų rūšių atliekų surinkimas 2027 m.", "2027 m su DG.pdf")
     assert not sratc._not_read("Mišrių komunalinių ir didelių gabaritų atliekų", "2027 m.pdf")
     assert not sratc._not_read("", "2027 m individualios valdos Siauliu r.pdf")
+    # Nor the only file of its year: it may be the schedule under another name, and reading it
+    # fails loudly (the part is kept from yesterday) instead of leaving the year out.
+    alone = html.split('<a href="')[0] + '<a href="' + html.split('<a href="')[2]
+    assert [(f.file_name, year) for f, year in sratc.find_files(alone, sratc.SIAULIU_R)] == [
+        ("2027 m DG ir pavojingų Siauliu r.pdf", 2027)
+    ]
 
 
 # --- the files ---------------------------------------------------------------------
@@ -524,6 +530,29 @@ def read_place(reader, district, name):
     area = Area("household", name, district, provider=reader.provider.id, dates=set())
     clauses, _ = reader.clauses(area)
     return sorted({(s.name, s.district) for s, _ in clauses}), reader.unknown
+
+
+def test_a_street_written_before_its_village():
+    reader = sratc.Blocks(Index(REGISTRY), sratc.PROVIDER, defaultdict(dict))
+    district = "Šiaulių kaimiškoji seniūnija"
+    # 2027: "Vijoklių g. Vinkšnėnų k.": Jurgeliškiai has no Vijoklių g., Vinkšnėnai has: only
+    # that street of Vinkšnėnai (another place of the file has the rest of the village).
+    text = "Kadugių k., Jurgeliškių k., Vijoklių g. Vinkšnėnų k."
+    area = Area("household", text, district, provider="siauliai", dates=set())
+    clauses, _ = reader.clauses(area)
+    assert reader.unknown == []
+    covered = {s.name: c.streets for s, c in clauses}
+    assert covered["Kadugiai"] is None and covered["Jurgeliškiai"] is None
+    assert covered["Vinkšnėnai"] is not None and len(covered["Vinkšnėnai"]) == 1
+    # A street the village after it doesn't have either is reported where it stands, and the
+    # village is all of it.
+    text = "Jurgeliškių k., Nebūtų g., Netikrų g. Vinkšnėnų k., Nežinomų k."
+    assert read_place(reader, district, text) == (
+        [("Jurgeliškiai", "Šiaulių kaimiškoji"), ("Vinkšnėnai", "Šiaulių kaimiškoji")],
+        [f"{district}: Nebūtų g.", f"{district}: Netikrų g.", f"{district}: Nežinomų k."],
+    )
+    area = Area("household", text, district, provider="siauliai", dates=set())
+    assert {s.name: c.streets for s, c in reader.clauses(area)[0]}["Vinkšnėnai"] is None
 
 
 def test_how_the_2027_lists_are_written():
