@@ -17,6 +17,11 @@ Its page "ATLIEKŲ IŠVEŽIMAS" is a list of sections, each a heading and its te
     3. Tekstilės atliekų surinkimo grafikas   Kiekvieno mėnesio ketvirtą ketvirtadienį.
     4. Maisto atliekų surinkimo grafikas      2026 m. Maisto atliekų surinkimo grafikas  (PDF)
 
+Next year's files came in December 2026 as sections without a number above these, each a
+heading that names its waste type and a link ("2027 m. maisto atliekų surinkimo grafikas",
+"Rūšiuojamųjų atliekų surinkimo grafikas 2027 m. I pusmetis", "2027 m. mišrių komunalinių
+atliekų surinkimo grafikas ... Kupiškio mieste"): read as sections of that type.
+
 **Mixed waste has no dates**: it is written as rules, "1-as mėnesio trečiadienis" (the first
 Wednesday of the month) to "4-as", for the town's individual houses and for the villages of
 each eldership after their rule. parse_rule reads a rule as svara.Rule (the nth weekday of the
@@ -234,11 +239,19 @@ class _Subsection:
     section: _Section
 
 
+def _heading_kinds(text: str) -> list[Kind | None]:
+    """The waste types a heading's words name (_SECTION_KINDS), in that order."""
+    words = fold(text)
+    return [kind for stem, kind in _SECTION_KINDS if stem in words]
+
+
 def read_page(html: str) -> tuple[list[_Subsection], list[str]]:
     """The page's sections, each with its waste type ("1. MIŠRIŲ KOMUNALINIŲ ...": mixed
     waste) or that of the section it is part of ("1.1. Kupiškio mieste"), and warnings about
-    sections of no waste type we know. A heading without a number, or of a part of no section,
-    raises ValueError."""
+    sections of no waste type we know. A heading without a number is a section of its own when
+    its words name a waste type ("2027 m. maisto atliekų surinkimo grafikas", put above the
+    numbered sections in December 2026 with next year's files); one that names none or several,
+    or a part of no section, raises ValueError."""
     collector = _Page()
     collector.feed(html)
     kinds: dict[str, Kind | None] = {}
@@ -247,10 +260,15 @@ def read_page(html: str) -> tuple[list[_Subsection], list[str]]:
     for section in collector.sections:
         heading = _HEADING.fullmatch(section.heading)
         if not heading:
-            raise ValueError(f"a heading of no section: {section.heading!r}")
+            if not (named := _heading_kinds(section.heading)):
+                raise ValueError(f"a heading of no section: {section.heading!r}")
+            if len(set(named)) > 1:
+                # No section number to tell which: the wrong one would skip its file quietly.
+                raise ValueError(f"a heading of several waste types: {section.heading!r}")
+            found.append(_Subsection(named[0], section))
+            continue
         if heading["sub"] is None:
-            words = fold(heading["text"])
-            known = [kind for stem, kind in _SECTION_KINDS if stem in words]
+            known = _heading_kinds(heading["text"])
             if not known:
                 warnings.append(f"a section of no waste type we read: {section.heading!r}")
             kinds[heading["number"]] = known[0] if known else None
