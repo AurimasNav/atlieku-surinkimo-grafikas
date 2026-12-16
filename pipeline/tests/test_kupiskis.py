@@ -476,12 +476,16 @@ def test_next_years_sections_without_a_number():
     # The town's 2026 file is checked in 2026, its 2027 file from 1 January.
     assert kupiskis.town_file(files, date(2026, 12, 16)).url == TOWN
     assert kupiskis.town_file(files, date(2027, 1, 5)).url == NEXT_TOWN
-    # A heading without a number that names no waste type is still a page we don't know.
+    # A heading without a number that names no waste type is still a page we don't know, and
+    # one that names two can't tell which its file is.
     heading = "2027 m. maisto atliekų surinkimo grafikas </h4>"
     assert DECEMBER.count(heading) == 1
     for other in ("2027 m. Kupiškio mieste", "Svarbi informacija"):
         with pytest.raises(ValueError, match=f"a heading of no section: '{other}'"):
             kupiskis.find_files(DECEMBER.replace(heading, f"{other}</h4>"))
+    both = "Rūšiuojamųjų ir mišrių komunalinių atliekų grafikas 2027 m."
+    with pytest.raises(ValueError, match=f"a heading of several waste types: '{both}'"):
+        kupiskis.find_files(DECEMBER.replace(heading, f"{both}</h4>"))
 
 
 @pytest.mark.parametrize(
