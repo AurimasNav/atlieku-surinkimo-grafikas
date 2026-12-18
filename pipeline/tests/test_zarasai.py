@@ -5,6 +5,7 @@ and the folder."""
 import hashlib
 import json
 import re
+import zlib
 from dataclasses import replace
 from datetime import date, timedelta
 
@@ -28,6 +29,9 @@ PACKAGING_2027_URL = f"{UPLOADS}2026/12/grafikaspakuotes_2027nr.2.pdf"
 # The food waste scans, 2026's (the page of 22 November 2026 links it too) and 2027's.
 FOOD_URL = f"{UPLOADS}2026/03/skmbt_c22426022714140.pdf"
 FOOD_2027_URL = f"{UPLOADS}2026/12/2.-maisto.pdf"
+# Where the page links them since December 2026, saved again (the transcriptions' `url`).
+FOOD_NOW_URL = f"{UPLOADS}2026/12/skmbt_c22426022714140.pdf"
+FOOD_2027_NOW_URL = f"{UPLOADS}2026/12/2.-maisto-2027.pdf"
 # The scans aren't kept here: the tests read the committed transcriptions with the hashes of
 # these bytes in place of the scans' (`scan`).
 SCAN = b"%PDF-1.4 the scan"
@@ -39,7 +43,7 @@ FOOD_2027 = b"%PDF-1.4 the 2027 food waste scan"
 @pytest.fixture
 def scan(tmp_path, monkeypatch):
     """The committed transcriptions, guarding SCAN (2026) and SCAN_2027, and the food waste
-    ones, guarding FOOD and FOOD_2027."""
+    ones, guarding FOOD and FOOD_2027 at the addresses the saved pages link."""
     folder = tmp_path / "rules"
     folder.mkdir()
     for prefix, year, content in (
@@ -51,6 +55,8 @@ def scan(tmp_path, monkeypatch):
         name = f"{prefix}-zarasu-r-{year}-01-01.json"
         data = json.loads((zarasai.RULES_DIR / name).read_text(encoding="utf-8"))
         data["sha256"] = hashlib.sha256(content).hexdigest()
+        if prefix == "food":
+            data["url"] = {2026: FOOD_URL, 2027: FOOD_2027_URL}[year]
         (folder / name).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(zarasai, "RULES_DIR", folder)
     return folder
@@ -397,8 +403,13 @@ def test_the_2027_transcription():
     assert rules.rules[25].name.startswith(
         "Imbrado sen. Kiviškių k., Raginės k., Grybinės k., Bikūnų k., Salaviškio vs."
     )
-    # Both are found by their scans' hashes.
-    assert set(zarasai.transcriptions()) == {committed(2026).sha256, rules.sha256}
+    # Both are found by their scans' hashes, the file's and its images'.
+    assert set(zarasai.transcriptions()) == {
+        committed(2026).sha256,
+        committed(2026).images_sha256,
+        rules.sha256,
+        rules.images_sha256,
+    }
 
 
 def test_two_transcriptions_of_one_scan_fail(tmp_path):
@@ -408,6 +419,35 @@ def test_two_transcriptions_of_one_scan_fail(tmp_path):
         )
     with pytest.raises(ValueError, match="a second transcription of"):
         zarasai.transcriptions(sorted(tmp_path.iterdir()))
+    # The same scan saved again: another file, the same images.
+    again = tmp_path / "rules-zarasu-r-2026-01-01-again.json"
+    data = json.loads(again.read_text(encoding="utf-8"))
+    data["sha256"] = hashlib.sha256(b"saved again").hexdigest()
+    again.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(ValueError, match="a second transcription of"):
+        zarasai.transcriptions(sorted(tmp_path.iterdir()))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda d: d.pop("imagesSha256"),
+        lambda d: d.update(imagesSha256=d["imagesSha256"].upper()),
+        lambda d: d.update(imagesSha256=d["imagesSha256"][:16]),
+        # The file's hash written twice.
+        lambda d: d.update(imagesSha256=d["sha256"]),
+        lambda d: d.pop("sha256"),
+    ],
+)
+def test_a_transcription_without_both_hashes_of_its_scan_fails(tmp_path, change):
+    for prefix, load in (("rules", zarasai.load_rules), ("food", zarasai.load_food)):
+        name = f"{prefix}-zarasu-r-2026-01-01.json"
+        data = json.loads((zarasai.RULES_DIR / name).read_text(encoding="utf-8"))
+        change(data)
+        path = tmp_path / name
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        with pytest.raises(ValueError, match="imagesSha256"):
+            load(path)
 
 
 def edited(tmp_path, change):
@@ -561,13 +601,191 @@ def test_a_changed_scan_fails_with_its_new_hash(scan):
 def test_the_committed_transcriptions_have_the_hashes_of_the_published_scans():
     """The scan of 2 March 2026 (3 pages, 1,379,501 bytes), as the page linked it on 22
     November 2026, and the 2027 one of 2 December 2026 (3 pages, 1,429,615 bytes), linked on 4
-    December 2026."""
+    December 2026; and the hashes of their images (scan_images: three JPEGs of 1653 x 2338
+    pixels each), worked out from those files."""
     assert committed(2026).sha256 == (
         "c62a6642851ca1074b7d0edefe30230b0677bfc5be98da71cb3ed916d1722575"
+    )
+    assert committed(2026).images_sha256 == (
+        "48d31a0884eed980b9a539c3e09d46f7d30adc38bfbfa7e35f929608fc5ef6c7"
     )
     assert committed(2027).sha256 == (
         "4e03c668d4931694d646102c2d43c5a4b95ee49a472e1a14c15b33e8c8aaf4c3"
     )
+    assert committed(2027).images_sha256 == (
+        "f569b9ac2a99710b08e7afb06c3b867078606bd51e5e53d86fbab993205b3626"
+    )
+
+
+# --- the scan saved again ----------------------------------------------------------
+
+# Stand-ins for the JPEGs of scanned pages: scan_images doesn't decode a JPEG, so any bytes do.
+PAGE_1 = b"\xff\xd8\xff\xe0 page 1 " + bytes(range(256)) * 8 + b"\xff\xd9"
+PAGE_2 = b"\xff\xd8\xff\xe0 page 2 " + bytes(range(255, -1, -1)) * 8 + b"\xff\xd9"
+# A page of gray pixels, stored as it is or packed with Flate.
+GRAY = bytes(range(64)) * 64
+
+
+def pdf(pages, version="1.4", rotate=0, producer=None, flate=False):
+    """A PDF of `pages`, each a list of images drawn over the whole page: a JPEG's bytes
+    (DCTDecode, 1653 x 2338 as the scans), or GRAY (64 x 64, packed with Flate if `flate`). The
+    page turned by `rotate`, the PDF's `version` and a `producer` in its metadata, as a PDF
+    saved again can differ."""
+    objects: list[bytes] = []
+
+    def add(body: bytes) -> int:
+        objects.append(body)
+        return len(objects)
+
+    def stream(head: bytes, data: bytes) -> bytes:
+        return b"<< %s /Length %d >>\nstream\n%s\nendstream" % (head, len(data), data)
+
+    add(b"<< /Type /Catalog /Pages 2 0 R >>")
+    add(b"")  # the page tree, filled in below
+    kids = []
+    for images in pages:
+        names, draws = [], []
+        for number, image in enumerate(images):
+            if image == GRAY:
+                data = zlib.compress(image) if flate else image
+                head = b"/Width 64 /Height 64 /ColorSpace /DeviceGray /BitsPerComponent 8"
+                head += b" /Filter /FlateDecode" if flate else b""
+            else:
+                data = image
+                head = b"/Width 1653 /Height 2338 /ColorSpace /DeviceGray /BitsPerComponent 8"
+                head += b" /Filter /DCTDecode"
+            ref = add(stream(b"/Type /XObject /Subtype /Image " + head, data))
+            names.append(b"/Im%d %d 0 R" % (number, ref))
+            draws.append(b"q 595 0 0 841 0 0 cm /Im%d Do Q" % number)
+        contents = add(stream(b"", b"\n".join(draws)))
+        page = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 841] /Rotate %d" % rotate
+        page += b" /Resources << /XObject << %s >> >> /Contents %d 0 R >>" % (
+            b" ".join(names),
+            contents,
+        )
+        kids.append(add(page))
+    objects[1] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (
+        b" ".join(b"%d 0 R" % k for k in kids),
+        len(kids),
+    )
+    info = add(b"<< /Producer (%s) >>" % producer.encode()) if producer else None
+    out = bytearray(b"%%PDF-%s\n" % version.encode())
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    trailer = b"/Size %d /Root 1 0 R" % (len(objects) + 1)
+    if info:
+        trailer += b" /Info %d 0 R" % info
+    out += b"trailer\n<< %s >>\nstartxref\n%d\n%%%%EOF\n" % (trailer, xref)
+    return bytes(out)
+
+
+SCANNED = pdf([[PAGE_1], [PAGE_2]])
+# The same scan saved again (as zarasai.lt did in December 2026): PDF 1.6, the pages turned,
+# other metadata.
+SAVED_AGAIN = pdf([[PAGE_1], [PAGE_2]], version="1.6", rotate=90, producer="another program")
+
+
+def test_a_scan_saved_again_keeps_the_hash_of_its_images():
+    assert SCANNED != SAVED_AGAIN
+    assert zarasai.scan_images(SCANNED) == zarasai.scan_images(SAVED_AGAIN) is not None
+    # Packed otherwise: the same pixels.
+    assert zarasai.scan_images(pdf([[GRAY]])) == zarasai.scan_images(pdf([[GRAY]], flate=True))
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        # A byte of an image changed, or another image.
+        pdf([[PAGE_1], [PAGE_2.replace(b"page 2", b"page 3")]]),
+        pdf([[PAGE_1], [GRAY]]),
+        # A page left out, added, moved, or both images on one page.
+        pdf([[PAGE_1]]),
+        pdf([[PAGE_1], [PAGE_2], [PAGE_2]]),
+        pdf([[PAGE_2], [PAGE_1]]),
+        pdf([[PAGE_1, PAGE_2]]),
+    ],
+)
+def test_a_scan_of_other_images_has_another_hash(other):
+    assert zarasai.scan_images(other) != zarasai.scan_images(SCANNED)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        SCAN,
+        b"not a PDF",
+        pdf([]),
+        # A page without an image: not a scan.
+        pdf([[]]),
+        pdf([[PAGE_1], []]),
+    ],
+)
+def test_no_hash_of_images_without_a_scan(content):
+    assert zarasai.scan_images(content) is None
+
+
+def guarding(folder, name, content, **changes):
+    """The committed transcription `name` in `folder`, guarding the scan `content`."""
+    data = json.loads((zarasai.snapshot.DATA_DIR / name).read_text(encoding="utf-8"))
+    data.update(
+        sha256=hashlib.sha256(content).hexdigest(),
+        imagesSha256=zarasai.scan_images(content),
+        **changes,
+    )
+    (folder / name).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+@pytest.fixture
+def scanned(tmp_path, monkeypatch):
+    """The committed transcriptions of 2026's scans, guarding SCANNED (the mixed waste scan,
+    at SCAN_URL) and a food waste scan of one page (at FOOD_URL)."""
+    folder = tmp_path / "scanned"
+    folder.mkdir()
+    guarding(folder, "rules-zarasu-r-2026-01-01.json", SCANNED, url=SCAN_URL)
+    guarding(folder, "food-zarasu-r-2026-01-01.json", pdf([[PAGE_2]]), url=FOOD_URL)
+    monkeypatch.setattr(zarasai, "RULES_DIR", folder)
+    return folder
+
+
+def test_a_scan_saved_again_is_read_by_its_transcription(scanned):
+    file = zarasai.ScheduleFile(
+        "household", SCAN_URL, "misriu.pdf", start=date(2026, 10, 22), end=date(2027, 12, 27)
+    )
+    result = zarasai.parse_file(file, SAVED_AGAIN)
+    assert result.areas == zarasai.parse_file(file, SCANNED).areas
+    assert len(result.areas) == 26 and result.warnings == []
+    food = zarasai.parse_file(food_file(), pdf([[PAGE_2]], version="1.6", rotate=90))
+    assert len(food.areas) == 4 and food.warnings == []
+
+
+def test_a_scan_of_other_images_fails_with_both_its_hashes(scanned):
+    file = zarasai.ScheduleFile(
+        "household",
+        SCAN_URL,
+        "misriu.pdf",
+        since=date(2026, 1, 1),
+        start=date(2026, 10, 22),
+        end=date(2027, 12, 27),
+    )
+    other = pdf([[PAGE_1], [PAGE_2.replace(b"page 2", b"page 3")]], version="1.6", rotate=90)
+    hashes = f"hash {hashlib.sha256(other).hexdigest()}, images {zarasai.scan_images(other)}"
+    with pytest.raises(ValidationError) as error:
+        zarasai.parse_file(file, other)
+    assert str(error.value) == (
+        f"the published scan misriu.pdf changed or is new ({hashes}); "
+        "transcribe it in pipeline/data/rules-zarasu-r-2026-01-01.json"
+    )
+    food = pdf([[PAGE_1]], version="1.6", rotate=90)
+    with pytest.raises(ValidationError, match="the food waste scan changed or is new"):
+        zarasai.parse_file(food_file(), food)
+    # Next year's, in December: left out with the warning, as before.
+    left_out = zarasai.parse_file(food_file(started=False), food)
+    assert left_out.areas == [] and "transcribe it in" in left_out.warnings[0]
 
 
 def test_each_scan_is_read_by_its_own_transcription(scan):
@@ -614,7 +832,7 @@ def test_the_food_waste_transcriptions():
     schedule each, 18 days a year, the same 48 streets of Zarasai; 2027's no longer names
     Užtiltės k."""
     food = committed_food(2026)
-    assert (food.url, food.year, len(food.schedules)) == (FOOD_URL, 2026, 1)
+    assert (food.url, food.year, len(food.schedules)) == (FOOD_NOW_URL, 2026, 1)
     (schedule,) = food.schedules
     assert schedule.places == (ZARASAI_STREETS, "Dusetų m.", "Dusetų vs.", "Užtiltės k.")
     assert len(ZARASAI_STREETS.split(", ")) == 48
@@ -630,7 +848,7 @@ def test_the_food_waste_transcriptions():
     ]
     assert days[-3:] == [date(2026, 10, 30), date(2026, 11, 9), date(2026, 12, 11)]
     food_2027 = committed_food(2027)
-    assert (food_2027.url, food_2027.year) == (FOOD_2027_URL, 2027)
+    assert (food_2027.url, food_2027.year) == (FOOD_2027_NOW_URL, 2027)
     (schedule_2027,) = food_2027.schedules
     assert schedule_2027.places == (ZARASAI_STREETS, "Dusetų m.", "Dusetų vs.")
     days = sorted(schedule_2027.dates)
@@ -641,11 +859,24 @@ def test_the_food_waste_transcriptions():
         date(2027, 5, 31),
         date(2027, 12, 10),
     )
-    # The hashes of the scans the page links (the 2026 one of 27 February 2026, 373,373 bytes;
-    # 2027's of 2 December 2026, 384,048 bytes), by which they are found.
+    # The hashes of the scans the page linked (the 2026 one of 27 February 2026, 373,373 bytes;
+    # 2027's of 2 December 2026, 384,048 bytes) and of their images (one JPEG of 1653 x 2338
+    # pixels each), by which they are found: in December 2026 the page linked both saved again
+    # (373,282 and 383,956 bytes, PDF 1.6, the page turned), with the same images.
     assert food.sha256 == "25e44b312547783315036b71e55ad206aa80833ea11c16a8400e9477d9943623"
+    assert food.images_sha256 == (
+        "f359c4dbafb2dc59e652ece7ff716beb062528cfb1fc3684b781c4bacd0b9348"
+    )
     assert food_2027.sha256 == "06a114ae7673b411f8119d954d24783818909e232ea936261e91874d5f1e78b7"
-    assert set(zarasai.food_transcriptions()) == {food.sha256, food_2027.sha256}
+    assert food_2027.images_sha256 == (
+        "480cf9120a7e0d1a141bdedbf6ae063476bce03ae2b065fabfdbaaf5ef06e777"
+    )
+    assert set(zarasai.food_transcriptions()) == {
+        food.sha256,
+        food.images_sha256,
+        food_2027.sha256,
+        food_2027.images_sha256,
+    }
 
 
 def edited_food(tmp_path, change):

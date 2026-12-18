@@ -1,11 +1,12 @@
 {
   "url": "https://www.zarasai.lt/data/public/uploads/2026/03/misriu.pdf",
   "sha256": "c62a6642851ca1074b7d0edefe30230b0677bfc5be98da71cb3ed916d1722575",
+  "imagesSha256": "48d31a0884eed980b9a539c3e09d46f7d30adc38bfbfa7e35f929608fc5ef6c7",
   "title": "UAB „Zarasų būstas“ ZARASŲ RAJ. MIŠRIŲ KOMUNALINIŲ ATLIEKŲ IŠVEŽIMO GRAFIKAS 2026 m.",
   "approved": "2026-02-23",
   "transcribed": "2026-11-22",
   "notes": [
-    "A transcription of the scan (3 pages, no text layer) that the municipality's page links as the mixed waste schedule; schedule_pipeline.zarasai reads it while the scan's SHA-256 is this one.",
+    "A transcription of the scan (3 pages, no text layer) that the municipality's page links as the mixed waste schedule; schedule_pipeline.zarasai reads it while the scan is this one: found by the SHA-256 of the file ('sha256') or, saved again, by that of the images its pages draw ('imagesSha256', zarasai.scan_images).",
     "A rule per paragraph of the scan, in its order: its words as printed ('rule'), the weekday and the weeks of the month they give (-1: the last), and the places after each eldership printed in bold.",
     "Places are split at the scan's commas and semicolons and at 'ir' between places; house numbers stay with the street or village before them. Spellings are as printed ('Veselavos k' without its dot, '1-ą i 3-ą'); the full stop after the last place of a paragraph is left out."
   ],
