@@ -3,11 +3,14 @@ containers of the individual houses of the whole municipality: mixed waste, pape
 packaging, and glass.
 
 The municipality's page links a PDF for the town and one for the district per period, made in
-Excel; the schedules come in two periods a year, January to May and June to December:
+Excel; in 2026 the schedules came in two periods, January to May and June to December, and 2027
+has one file per area for the whole year:
 
     2026 m. sausio-gegužės mėn. Ukmergės miesto gyventojų komunalinių ir pakuočių atliekų
     surinkimo grafikas.                                              the town, January-May
     2026 m. birželio-gruodžio mėn. Ukmergės rajono gyventojų ...     the district, June-December
+    2027 m. Ukmergės raj. komunalinių atliekų ir pakuočių surinkimo iš individualių valdų
+    grafikas                                                         the district, the year
 
 The files are found by these texts. The rounds of bulky waste (a page of their own, "DGA
 surinkimas 2026 m. lapkritis-gruodis") aren't read, and the shared containers of the town's
@@ -27,17 +30,24 @@ waste type under the months, and a table of the places of each route:
     Želvos    | Šešuolių sen.: Dvareliškių k.
               | Želvos sen.: Adomiškio k., Bajorų k., ...
 
+The table of days can go on over the next page, under the same columns (2027's twelve months),
+and the table of places can start on the page the days end on. A month's name too long for its
+column runs into the next one's ("RugpjūtisRugsėjis"): such a word is read as the months it
+spells, each where its letters are.
+
 The town's file has a table per route ("Gėlyno maršrutas", with the rows "Mišrių komunalinių
 atliekų", "Plastiko, popieriaus pakuotės" and "Stiklo pakuotės"), then the streets of each route
 ("UKMERGĖS MIESTO SEN.: Aguonų g., ..., Vilniaus g. (nelyginiai nuo 35 iki 113), ...", and
-"PABAISKO SEN. Varinės k.: Daigyno g., ..." for a village next to the town). The tables are read
-from the positions of the words; pdfplumber's table finder splits the town's tables. A cell of
-places too small for its text hides its last line, which the PDF still has, over the next cell
-("Pivonijos sen.: Dastainiškio k., Stanislavuvkos k." of the Šešuolių route in January-May,
-"Žalgirių k." of the Deltuvos route in June-December): a line that overlaps the next cell's first
-line is the cell above's. Strict: months other than the link's, a day the month doesn't have, a
-row of no waste type we read, routes without places or places without a route, and mixed waste
-dates that mostly miss one working day raise.
+"PABAISKO SEN. Varinės k.: Daigyno g., ..." for a village next to the town). A route's table of a
+whole year has two rows of months, January-June and July-December, each with its rows of days.
+The tables are read from the positions of the words; pdfplumber's table finder splits the town's
+tables. A cell of places too small for its text hides its last line, which the PDF still has,
+over the next cell ("Pivonijos sen.: Dastainiškio k., Stanislavuvkos k." of the Šešuolių route in
+January-May, "Žalgirių k." of the Deltuvos route in June-December): a line that overlaps the next
+cell's first line is the cell above's. Strict: months other than the link's (a table's rows of
+months, in order, must be the link's months), a day the month doesn't have, a row of no waste
+type we read, routes without places or places without a route, and mixed waste dates that mostly
+miss one working day raise.
 
 A route is named "Želvos maršrutas: Šešuolių sen.: Dvareliškių k. Želvos sen.: ...", its places
 read by Routes. Every file that still has dates to publish is read, so the next period's files
@@ -77,10 +87,12 @@ PAGE_URL = "https://www.ukmerge.lt/misrios-komunalines-atliekos/"
 COMPANY = "UAB „Ukmergės autobusų parkas“"
 LABEL = "Ukmergės r."  # every row's `district`
 # The files of a period, by the words of their links: the town's and the district's, each
-# running out on its own (SourceFile.group, build.current_rows).
-GROUPS = {"ukmerges miesto": "town", "ukmerges rajono": "district"}
-# The words of each file's title (folded).
-TITLES = {"town": "ukmerges mieste", "district": "ukmerges raj"}
+# running out on its own (SourceFile.group, build.current_rows). The district's links say
+# "Ukmergės rajono" (2026) or "Ukmergės raj." (2027).
+GROUPS = {"ukmerges miesto": "town", "ukmerges raj": "district"}
+# The words that name each area in a file's title (folded): "UKMERGĖS MIESTE", "UKMERGĖS RAJ.",
+# "UKMERGĖS RAJONO". A title names its own area or none (2027's town file names none).
+TITLES = {"town": "ukmerges mies", "district": "ukmerges raj"}
 FILE_KINDS: dict[Kind, tuple[Kind, ...]] = {"household": ("household", "packaging", "glass")}
 
 
@@ -275,6 +287,10 @@ class _Months:
 
     centres: list[tuple[float, int]]  # (x, month)
 
+    @property
+    def months(self) -> list[int]:
+        return [month for _, month in self.centres]
+
     def month(self, x: float, where: str) -> int:
         xs = [c for c, _ in self.centres]
         half = (xs[-1] - xs[0]) / (len(xs) - 1) / 2
@@ -286,22 +302,52 @@ class _Months:
         raise ValueError(f"{where}: days outside the months' columns, at {x:.0f}")
 
 
-def _months(line: _Line, where: str, expected: list[int]) -> _Months | None:
+def _month_names(word: dict) -> list[tuple[float, int]] | None:
+    """The months a word spells, each with the middle of its letters: one ("Birželis"), or
+    several run together where a name is too long for its column ("RugpjūtisRugsėjis", 2027's
+    district file); None for a word of anything else. The letters are the word's `chars`
+    (extract_words(return_chars=True))."""
+    folded = fold(word["text"])
+    chars = word.get("chars") or []
+    if folded in aratc.MONTHS:
+        return [((word["x0"] + word["x1"]) / 2, aratc.MONTHS[folded])]
+    if len(chars) != len(folded):
+        return None
+    found: list[tuple[float, int]] = []
+    start = 0
+    while start < len(folded):
+        name = next((n for n in aratc.MONTHS if folded.startswith(n, start)), None)
+        if name is None:
+            return None
+        letters = chars[start : start + len(name)]
+        found.append(((letters[0]["x0"] + letters[-1]["x1"]) / 2, aratc.MONTHS[name]))
+        start += len(name)
+    return found
+
+
+def _months(line: _Line, where: str) -> _Months | None:
     """The months of a line of their names ("Birželis Liepa ... Gruodis", in the district's
-    file after "Surenkamos atliekos"), which must be the link's; None for another line."""
-    found = [
-        ((w["x0"] + w["x1"]) / 2, aratc.MONTHS[fold(w["text"])])
-        for w in line.words
-        if fold(w["text"]) in aratc.MONTHS
-    ]
+    file after "Surenkamos atliekos"); None for another line. The caller checks they are the
+    link's (_check_months)."""
+    found: list[tuple[float, int]] = []
+    others: set[str] = set()
+    for word in line.words:
+        if (names := _month_names(word)) is None:
+            others.add(fold(word["text"]))
+        else:
+            found += names
     if len(found) < 2:
         return None
-    others = {fold(w["text"]) for w in line.words if fold(w["text"]) not in aratc.MONTHS}
     if others - {"surenkamos", "atliekos"}:
         raise ValueError(f"{where}: {sorted(others)} next to the months")
-    if (months := [m for _, m in found]) != expected:
-        raise ValueError(f"{where}: months {months}, the link says {expected[0]}-{expected[-1]}")
     return _Months(found)
+
+
+def _check_months(rows: list[_Months], expected: list[int], where: str) -> None:
+    """A table's rows of months, in order, must be the link's months: one row for the months of
+    a file, or for a year two of six (2027's town file)."""
+    if (months := [m for row in rows for m in row.months]) != expected:
+        raise ValueError(f"{where}: months {months}, the link says {expected[0]}-{expected[-1]}")
 
 
 def _row_kind(label: str, where: str) -> Kind:
@@ -389,30 +435,39 @@ def _title(lines: list[_Line]) -> str:
     return clean_text(" ".join(line.text for line in lines))
 
 
+def _words(page) -> list[dict]:
+    # With their letters, for month names run together (_month_names).
+    return page.extract_words(return_chars=True)
+
+
 def _town(pdf, year: int, months: list[int], where: str) -> tuple[str, list[_Route]]:
-    """The town's file: a table of days per route under its title, then the places of each
-    route under its title."""
-    lines = [line for page in pdf.pages for line in _lines(page.extract_words())]
+    """The town's file: a table of days per route under its title (a row of months, its rows
+    of days, and for a year a second row of months with its own), then the places of each route
+    under its title."""
+    lines = [line for page in pdf.pages for line in _lines(_words(page))]
     title: list[_Line] = []
-    tables: list[tuple[_Route, _Months | None, list[_Line]]] = []
+    # Each route's rows of months, each with the lines of its rows of days.
+    tables: list[tuple[_Route, list[tuple[_Months, list[_Line]]]]] = []
     places: list[tuple[str, list[_Line]]] = []
     current: list[_Line] | None = None  # the lines of the table or the places being read
+    in_table = False  # under a route's title of days: its rows of months may follow
     for i, line in enumerate(lines):
         if match := _TITLE.fullmatch(line.text):
             following = lines[i + 1] if i + 1 < len(lines) else None
-            if following and _months(following, where, months):
-                tables.append((_Route(match["name"]), None, []))
-                current = tables[-1][2]
+            in_table = bool(following and _months(following, where))
+            if in_table:
+                tables.append((_Route(match["name"]), []))
+                current = None
             else:
                 places.append((match["name"], []))
                 current = places[-1][1]
-        elif found := _months(line, where, months):
-            if not tables or tables[-1][1] is not None or tables[-1][2]:
+        elif found := _months(line, where):
+            if not in_table:
                 raise ValueError(f"{where}: months without a route's title above them")
-            tables[-1] = (tables[-1][0], found, [])
-            current = tables[-1][2]
+            tables[-1][1].append((found, []))
+            current = tables[-1][1][-1][1]
         elif _END.match(fold(line.text)):
-            current = None
+            current, in_table = None, False
         elif current is not None:
             current.append(line)
         elif tables or places:
@@ -420,11 +475,16 @@ def _town(pdf, year: int, months: list[int], where: str) -> tuple[str, list[_Rou
         else:
             title.append(line)
     routes: list[_Route] = []
-    for route, columns, rows in tables:
-        if columns is None:
-            raise ValueError(f"{where}: no months under the {route.name} route's title")
-        for row, dates in _rows(rows, columns, year, where, float("-inf")):
-            _add(route, row.kind, dates, where)
+    for route, parts in tables:
+        _check_months([columns for columns, _ in parts], months, f"{where} {route.name} route")
+        found: dict[Kind, set[date]] = defaultdict(set)
+        for columns, rows in parts:
+            part = _Route(route.name)  # two rows of one waste type under one row of months raise
+            for row, dates in _rows(rows, columns, year, where, float("-inf")):
+                _add(part, row.kind, dates, where)
+            for kind, dates in part.dates.items():
+                found[kind] |= dates
+        route.dates = dict(found)
         routes.append(route)
     for _, text in places:
         for upper, lower in zip(text, text[1:], strict=False):
@@ -435,28 +495,47 @@ def _town(pdf, year: int, months: list[int], where: str) -> tuple[str, list[_Rou
 
 
 def _district(pdf, year: int, months: list[int], where: str) -> tuple[str, list[_Route]]:
-    """The district's file: the table of days of the routes, then the table of their places."""
+    """The district's file: the table of days of the routes, then the table of their places.
+    The table of days can go on over the next pages without its row of months (2027's), and
+    the table of places start on the page it ends on."""
     title: list[_Line] = []
-    routes: list[_Route] = []
     places: list[tuple[str, list[_Line]]] = []
+    columns: _Months | None = None
+    boundary = 0.0  # the left edge of the column of waste types
+    ended = False  # the lines after the table of days have come
+    # A route is the rows from its mixed waste to the next route's, its name left of them.
+    blocks: list[tuple[_Route, list[dict]]] = []
     for page in pdf.pages:
-        lines = _lines(page.extract_words())
-        if places or any(fold(line.text) == _PLACES_HEADER for line in lines):
-            places += _places(page, where, first=not places)
+        if places:
+            places += _places(page, where, first=False)
             continue
-        found = [(i, m) for i, line in enumerate(lines) if (m := _months(line, where, months))]
-        if routes or len(found) != 1:
-            many = "another table of days" if routes else f"{len(found)} rows of months"
-            raise ValueError(f"{where} page {page.page_number}: {many}")
-        (start, columns), *_ = found
-        title += lines[:start]
-        rows = lines[start + 1 :]
+        lines = _lines(_words(page))
+        header = next(
+            (i for i, line in enumerate(lines) if fold(line.text) == _PLACES_HEADER), None
+        )
+        days = lines if header is None else lines[:header]
+        found = [(i, m) for i, line in enumerate(days) if (m := _months(line, where))]
+        if columns is None:
+            if len(found) != 1:
+                raise ValueError(f"{where} page {page.page_number}: {len(found)} rows of months")
+            (start, columns), *_ = found
+            _check_months([columns], months, where)
+            if not (
+                surenkamos := [w for w in days[start].words if fold(w["text"]) == "surenkamos"]
+            ):
+                raise ValueError(f"{where}: no column of waste types")
+            boundary = surenkamos[0]["x0"]
+            title += days[:start]
+            rows = days[start + 1 :]
+        elif found or (ended and (header is None or days)):
+            # A row of months is another table; after the table's end, a page is the table of
+            # places from its first line.
+            raise ValueError(f"{where} page {page.page_number}: another table of days")
+        else:
+            rows = [] if ended else days  # the table of days, on from the page before
         end = next((i for i, line in enumerate(rows) if _END.match(fold(line.text))), len(rows))
-        if not (surenkamos := [w for w in lines[start].words if fold(w["text"]) == "surenkamos"]):
-            raise ValueError(f"{where}: no column of waste types")
-        # A route is the rows from its mixed waste to the next route's, its name left of them.
-        blocks: list[tuple[_Route, list[dict]]] = []
-        for row, dates in _rows(rows[:end], columns, year, where, surenkamos[0]["x0"]):
+        ended = ended or end < len(rows)
+        for row, dates in _rows(rows[:end], columns, year, where, boundary) if end else ():
             if row.kind == "household":
                 blocks.append((_Route(""), []))
             elif not blocks:
@@ -464,11 +543,14 @@ def _district(pdf, year: int, months: list[int], where: str) -> tuple[str, list[
             route, names = blocks[-1]
             names += row.names
             _add(route, row.kind, dates, where)
-        for route, names in blocks:
-            route.name = _name(names)
-            if not route.name:
-                raise ValueError(f"{where}: a route without a name")
-            routes.append(route)
+        if header is not None:
+            places += _places(page, where, first=True, top=lines[header].top)
+    routes: list[_Route] = []
+    for route, names in blocks:
+        route.name = _name(names)
+        if not route.name:
+            raise ValueError(f"{where}: a route without a name")
+        routes.append(route)
     joined: list[tuple[str, str]] = []
     for name, text in places:
         written = " ".join(line.text for line in text)
@@ -483,13 +565,16 @@ def _district(pdf, year: int, months: list[int], where: str) -> tuple[str, list[
     return _title(title), routes
 
 
-def _places(page, where: str, first: bool) -> list[tuple[str, list[_Line]]]:
+def _places(
+    page, where: str, first: bool, top: float | None = None
+) -> list[tuple[str, list[_Line]]]:
     """The rows of a page of the district's table of places: a route's name and the lines of
     its places. The words go to the cells of pdfplumber's table finder by their middles; a line
     a cell above hides over a row's first line is the cell above's. A row without a name
     continues the route above it, or on top of a page the last route of the page before (""
-    for its name)."""
-    tables = page.find_tables()
+    for its name). On the page the table starts on, `top` is its first line's: a table that
+    ends above it is the end of the table of days."""
+    tables = [t for t in page.find_tables() if top is None or t.bbox[3] > top]
     if len(tables) != 1:
         raise ValueError(f"{where} page {page.page_number}: {len(tables)} tables of places")
     grid = [row.cells for row in tables[0].rows]
@@ -545,13 +630,23 @@ def _join(routes: list[_Route], places: list[tuple[str, str]], where: str) -> No
         route.places = clean_text(text)
 
 
+def _check_title(title: str, group: str, year: int, where: str) -> None:
+    """A file's title must name the link's year, and no area but the file's own (TITLES): one
+    that names none, as 2027's town file's, is read by its layout (_town, _district)."""
+    years = {int(y) for y in re.findall(r"(?<!\d)(20\d{2})(?!\d)", title)}
+    named = {area for area, words in TITLES.items() if words in fold(title)}
+    if years != {year} or named - {group}:
+        raise ValueError(f"{where}: the title {title[:100]!r} isn't of the {group} in {year}")
+
+
 def parse_file(source: SourceFile, content: bytes) -> ParseResult:
     """The rows of one file: a row per route and waste type, named after the route and its
     places ("Želvos maršrutas: Šešuolių sen.: Dvareliškių k. Želvos sen.: ..."). Strict (see
     _rows, _places): also a title of another year than the link's or of the other file (the
-    town's, "... UKMERGĖS MIESTE ...", or the district's, "... UKMERGĖS RAJ. ..."), too few
-    routes, a route without mixed waste and mixed waste dates that mostly miss one working day
-    raise ValueError."""
+    town's, "... UKMERGĖS MIESTE ...", or the district's, "... UKMERGĖS RAJ. ..."; a title that
+    names neither, as 2027's town file's, is read by its layout), too few routes, a route
+    without mixed waste and mixed waste dates that mostly miss one working day raise
+    ValueError."""
     where = source.file_name
     year = getattr(source, "year", 0)
     first, last = getattr(source, "months", None) or (1, 12)
@@ -561,9 +656,7 @@ def parse_file(source: SourceFile, content: bytes) -> ParseResult:
     with pdfplumber.open(io.BytesIO(content)) as pdf:
         read = _town if group == "town" else _district
         title, routes = read(pdf, year, list(range(first, last + 1)), where)
-    years = {int(y) for y in re.findall(r"(?<!\d)(20\d{2})(?!\d)", title)}
-    if years != {year} or TITLES[group] not in fold(title):
-        raise ValueError(f"{where}: the title {title[:100]!r} isn't of the {group} in {year}")
+    _check_title(title, group, year, where)
     if len(routes) < MIN_ROUTES[group]:
         raise ValueError(f"{where}: only {len(routes)} routes (expected {MIN_ROUTES[group]})")
     areas: list[Area] = []
@@ -599,6 +692,10 @@ _FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
     # nuo 2 iki 46, nelyginiai nuo 1 iki 47)", "Šlaitų g. (nuo 13 iki galo)": one more choice
     # for that street, as a house number tells aratc.Routes.
     (re.compile(rf"\b({_STREET})\.\s*\(\s*(?:(?:ne)?lygin\w*\s+)?nuo\b[^()]*\)"), r"\1. 0"),
+    # A garden community's name in straight quotes ('SB "Armona"', 2026) or Lithuanian ones
+    # ('SB „Armona“', 2027): one spelling, so its note (not a place of the register) reads the
+    # same every year.
+    (re.compile(r'\bSB\s*"([^"]*)"'), r"SB „\1“"),
     # 'SB "Vienybė" Sarapų k.': a comma left out after a garden community.
     (re.compile(rf"(\bSB\s*[„“\"][^„“”\"]*[“”\"])\s+(?=[{_UPPER}])"), r"\1, "),
 )
