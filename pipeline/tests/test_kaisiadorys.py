@@ -285,6 +285,14 @@ def test_days_that_dont_exist_and_arent_typos_fail():
     with pytest.raises(ValueError, match=r"Adomėlių k\. .*: packaging: none of the days of 2027"):
         packaging_2027(a_whole_row)
 
+    # However few the days (next year's first rows), one is a typo: read, with its warning.
+    def five_rows(data):
+        keep = [VLADIPOLIS, "1143", "1463", "1145", "1147"]
+        data["schedules"] = {s: data["schedules"][s] for s in keep}
+
+    result = packaging_2027(five_rows)
+    assert (impossible(result), len(result.areas)) == ([TYPO], 5)
+
 
 def test_a_day_that_doesnt_exist_doesnt_stop_the_build():
     """The whole build of 27 November with the 2027 answer: Vladipolio k.'s packaging has this
