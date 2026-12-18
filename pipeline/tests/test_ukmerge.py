@@ -2,9 +2,12 @@
 two periods a year and the published folder."""
 
 import json
+import re
 from collections import Counter
-from datetime import date
+from datetime import date, timedelta
+from types import SimpleNamespace
 
+import pdfplumber
 import pytest
 from test_parsers import FIXTURES, fixture
 
@@ -26,6 +29,11 @@ COPIES = {
     "_(002).pdf": "miestas-2026-h1.pdf",
     "2026_m._sausio-gegus_mn._Ukmergs_rajono_gyventoj_komunalini_ir_pakuoi_atliek_surinkimo"
     "_grafikas.pdf": "rajonas-2026-h1.pdf",
+    # Linked on top of those on 18 December 2026 (fixtures/ukmerge/page-2026-12-18.html).
+    "2027_m._Ukmerges_miesto_komunalini_atliek_ir_pakuoi_surinkimo_i_individuali_vald_grafikas"
+    ".pdf": "miestas-2027.pdf",
+    "2027_m._Ukmergs_raj._komunalini_atliek_ir_pakuoi_surinkimo_i_individuali_vald_grafikas"
+    ".pdf": "rajonas-2027.pdf",
 }
 
 
@@ -34,6 +42,9 @@ def page_files():
 
 
 TOWN_H2, DISTRICT_H2, TOWN_H1, DISTRICT_H1 = page_files()[0]
+TOWN_2027, DISTRICT_2027 = ukmerge.find_files(
+    fixture("ukmerge/page-2026-12-18.html").decode("utf-8")
+)[0][:2]
 
 
 def content(file):
@@ -187,6 +198,31 @@ def test_links_of_other_schedules_are_reported():
     ]
 
 
+def test_next_year_s_files_by_their_links():
+    # 18 December 2026: a file per area for the whole of 2027 on top; the district's link says
+    # "Ukmergės raj.", where 2026's said "Ukmergės rajono".
+    files, warnings = ukmerge.find_files(fixture("ukmerge/page-2026-12-18.html").decode("utf-8"))
+    found = [(f.group, f.year, f.months, COPIES[f.file_name]) for f in files]
+    assert found == [
+        ("town", 2027, None, "miestas-2027.pdf"),
+        ("district", 2027, None, "rajonas-2027.pdf"),
+        ("town", 2026, (6, 12), "miestas-2026-h2.pdf"),
+        ("district", 2026, (6, 12), "rajonas-2026-h2.pdf"),
+        ("town", 2026, (1, 5), "miestas-2026-h1.pdf"),
+        ("district", 2026, (1, 5), "rajonas-2026-h1.pdf"),
+    ]
+    assert warnings == []
+    assert (DISTRICT_2027.start, DISTRICT_2027.end) == (date(2027, 1, 1), date(2027, 12, 31))
+    # Today and the next year are read (and copied: save_copy reads the same files).
+    selected, _ = ukmerge.select_files(files, date(2026, 12, 18))
+    assert periods(selected) == [
+        ("town", 2026, (6, 12)),
+        ("town", 2027, None),
+        ("district", 2026, (6, 12)),
+        ("district", 2027, None),
+    ]
+
+
 # --- the tables ------------------------------------------------------------------
 
 
@@ -322,6 +358,216 @@ def test_the_town_january_to_may():
         date(2026, 4, 15),
         date(2026, 4, 29),
     ]
+
+
+def places_of(result, name):
+    """A route's places, one by one (2026's file left some spaces out: "Pavytinės k.,Praniukų
+    k.")."""
+    return re.split(r",\s*", by_route(result, name).name.split(" maršrutas: ", 1)[1])
+
+
+class Pages:
+    """Some pages of a PDF, in another order, for a reader (ukmerge._district)."""
+
+    def __init__(self, pdf, numbers):
+        self.pages = [pdf.pages[n - 1] for n in numbers]
+
+
+def test_the_district_the_whole_of_2027():
+    result = parsed(DISTRICT_2027)
+    for kind in ("household", "packaging", "glass"):
+        assert names(result, kind) == DISTRICT_ROUTES
+    zelva = by_route(result, "Želvos")
+    assert (min(zelva.dates), max(zelva.dates), len(zelva.dates)) == (
+        date(2027, 1, 12),
+        date(2027, 12, 28),
+        26,
+    )
+    # August and September under "RugpjūtisRugsėjis", one word over their two columns: every
+    # other Tuesday goes on (in the wrong column a day would fall on a Friday or a Monday).
+    assert sorted(d for d in zelva.dates if d.month in (8, 9)) == [
+        date(2027, 8, 10),
+        date(2027, 8, 24),
+        date(2027, 9, 7),
+        date(2027, 9, 21),
+    ]
+    assert all(a.weekday for a in result.areas if a.kind == "household")
+    assert sorted(by_route(result, "Želvos", "glass").dates) == [
+        date(2027, 2, 9),
+        date(2027, 5, 4),
+        date(2027, 8, 31),
+        date(2027, 10, 19),
+    ]
+    assert len(by_route(result, "Želvos", "packaging").dates) == 9
+    # The last five routes' rows are on page 2, without the row of months, over the table of
+    # places, which starts there.
+    siesikai = by_route(result, "Siesikų")
+    assert (min(siesikai.dates), max(siesikai.dates), siesikai.weekday) == (
+        date(2027, 1, 11),
+        date(2027, 12, 27),
+        "Pirmadienis",
+    )
+    # The places of every route are 2026's, but for the spellings 'SB „Armona“, SB „Vienybė“,
+    # Sarapų k.' (was 'SB "Armona", SB "Vienybė" Sarapų k.') and "Labeikių k." (was "Labeikių.").
+    june = parsed(DISTRICT_H2)
+    changed = [r for r in DISTRICT_ROUTES if places_of(result, r) != places_of(june, r)]
+    assert changed == ["Deltuvos", "Kazliškių-Labeikių"]
+    assert places_of(result, "Deltuvos")[-5:] == [
+        "SB „Armona“",
+        "SB „Vienybė“",
+        "Sarapų k.",
+        "Statikų k.",
+        "Žalgirių k.",
+    ]
+    # Strict: a row of months on a page after the first is another table; a page after the
+    # table of days that isn't the table of places is not read.
+    months = list(range(1, 13))
+    with pdfplumber.open(FIXTURES / "ukmerge" / "rajonas-2027.pdf") as pdf:
+        with pytest.raises(ValueError, match="here page 1: another table of days"):
+            ukmerge._district(Pages(pdf, [1, 1, 2, 3, 4]), 2027, months, "here")
+    with pdfplumber.open(FIXTURES / "ukmerge" / "rajonas-2026-h2.pdf") as pdf:
+        with pytest.raises(ValueError, match="here page 3: another table of days"):
+            ukmerge._district(Pages(pdf, [1, 3]), 2026, list(range(6, 13)), "here")
+    # The year's file linked for half of it fails.
+    with pytest.raises(ValueError, match=r"months \[1, 2, .*, 12\], the link says 1-6"):
+        ukmerge.parse_file(
+            file("district", 2027, (1, 6), DISTRICT_2027.file_name), content(DISTRICT_2027)
+        )
+
+
+def test_the_town_the_whole_of_2027():
+    # Two rows of months per route, January-June and July-December, each over its own rows;
+    # the title names no area ("2027 M. KOMUNALINIŲ ATLIEKŲ IR PAKUOČIŲ SURINKIMO IŠ
+    # INDIVIDUALIŲ VALDŲ GRAFIKAS").
+    result = parsed(TOWN_2027)
+    for kind in ("household", "packaging", "glass"):
+        assert names(result, kind) == TOWN_ROUTES
+    gelynas = by_route(result, "Gėlyno")
+    assert (min(gelynas.dates), max(gelynas.dates), len(gelynas.dates)) == (
+        date(2027, 1, 11),
+        date(2027, 12, 27),
+        26,
+    )
+    assert gelynas.weekday == "Pirmadienis"
+    assert sorted(by_route(result, "Gėlyno", "glass").dates) == [
+        date(2027, 3, 15),
+        date(2027, 6, 7),
+        date(2027, 9, 6),
+        date(2027, 11, 22),
+    ]
+    assert all(a.weekday for a in result.areas)
+    # The places as 2026's, but Užupio and Krekšlių name the same streets in 2027 (on the same
+    # mixed waste days; packaging and glass a day apart), and Šlapių no longer Senoji g.
+    june = parsed(TOWN_H2)
+    changed = [r for r in TOWN_ROUTES if places_of(result, r) != places_of(june, r)]
+    assert changed == ["Užupio", "Krekšlių", "Šlapių"]
+    assert places_of(result, "Užupio") == places_of(result, "Krekšlių")
+    assert by_route(result, "Užupio").dates == by_route(result, "Krekšlių").dates
+    for kind in ("packaging", "glass"):
+        later = {d + timedelta(days=1) for d in by_route(result, "Užupio", kind).dates}
+        assert later == by_route(result, "Krekšlių", kind).dates
+    # Strict: the rows of months of a route, in order, must be the link's months.
+    with pytest.raises(ValueError, match=r"months \[1, 2, .*, 12\], the link says 1-6"):
+        ukmerge.parse_file(file("town", 2027, (1, 6), TOWN_2027.file_name), content(TOWN_2027))
+    with pytest.raises(ValueError, match=r"months \[6, 7, .*, 12\], the link says 1-12"):
+        ukmerge.parse_file(file("town", 2026, (1, 12), TOWN_H2.file_name), content(TOWN_H2))
+
+
+def test_month_names_run_together():
+    def word(text, x0, width=6.0):
+        chars = [
+            {"text": c, "x0": x0 + i * width, "x1": x0 + (i + 1) * width}
+            for i, c in enumerate(text)
+        ]
+        return {"text": text, "x0": x0, "x1": chars[-1]["x1"], "chars": chars}
+
+    # Each month where its letters are.
+    assert ukmerge._month_names(word("RugpjūtisRugsėjis", 100)) == [(127.0, 8), (178.0, 9)]
+    assert ukmerge._month_names(word("Spalis", 100)) == [(118.0, 10)]
+    # Not months: other letters after them, or no letters to place them by.
+    assert ukmerge._month_names(word("RugpjūtisRugs", 100)) is None
+    assert ukmerge._month_names({"text": "RugpjūtisRugsėjis", "x0": 0, "x1": 10}) is None
+
+
+# The files' titles (their lines joined).
+TOWN_2026_TITLE = (
+    "2026 M. KOMUNALINIŲ ATLIEKŲ IR PAKUOČIŲ SURINKIMO IŠ INDIVIDUALIŲ VALDŲ UKMERGĖS MIESTE "
+    "GRAFIKAS"
+)
+DISTRICT_2026_TITLE = (
+    "2026 METŲ KOMUNALINIŲ ATLIEKŲ IR PAKUOČIŲ SURINKIMO GRAFIKAS IŠ UKMERGĖS RAJ. INDIVIDUALIŲ "
+    "VALDŲ"
+)
+TOWN_2027_TITLE = "2027 M. KOMUNALINIŲ ATLIEKŲ IR PAKUOČIŲ SURINKIMO IŠ INDIVIDUALIŲ VALDŲ GRAFIKAS"
+DISTRICT_2027_TITLE = (
+    "2027 METŲ KOMUNALINIŲ IR PAKUOČIŲ ATLIEKŲ SURINKIMO IŠ UKMERGĖS RAJONO INDIVIDUALIŲ VALDŲ "
+    "GRAFIKAS"
+)
+
+
+@pytest.mark.parametrize(
+    ("title", "group", "year", "read"),
+    [
+        # 2026's titles name their area.
+        (TOWN_2026_TITLE, "town", 2026, True),
+        (TOWN_2026_TITLE, "district", 2026, False),
+        (DISTRICT_2026_TITLE, "district", 2026, True),
+        (DISTRICT_2026_TITLE, "town", 2026, False),
+        # 2027's town title names none: the town's layout tells it (_town).
+        (TOWN_2027_TITLE, "town", 2027, True),
+        (DISTRICT_2027_TITLE, "district", 2027, True),
+        (DISTRICT_2027_TITLE, "town", 2027, False),
+        (DISTRICT_2027_TITLE, "district", 2026, False),
+    ],
+)
+def test_the_title_names_the_year_and_no_other_area(title, group, year, read):
+    if read:
+        ukmerge._check_title(title, group, year, "here")
+    else:
+        with pytest.raises(ValueError, match=f"isn't of the {group} in {year}"):
+            ukmerge._check_title(title, group, year, "here")
+
+
+def page(*lines):
+    """A page of words, a line every 20 points: each line's words as (x, text)."""
+    words = [
+        {
+            "text": text,
+            "x0": x,
+            "x1": x + 5 * len(text),
+            "top": 100 + 20 * i,
+            "bottom": 110 + 20 * i,
+        }
+        for i, line in enumerate(lines)
+        for x, text in line
+    ]
+    return SimpleNamespace(page_number=1, extract_words=lambda **_: words)
+
+
+def columns(*cells):
+    """Words in the columns of six months, 60 points apart."""
+    return [(100 + 60 * i, c) for i, c in enumerate(cells) if c]
+
+
+H1 = columns("Sausis", "Vasaris", "Kovas", "Balandis", "Gegužė", "Birželis")
+H2 = columns("Liepa", "Rugpjūtis", "Rugsėjis", "Spalis", "Lapkritis", "Gruodis")
+MIXED = (0, "Mišrių")
+
+
+def test_a_town_table_s_rows_of_months_follow_its_title():
+    year = list(range(1, 13))
+    title = [(0, "Gėlyno"), (40, "maršrutas")]
+    # Two rows of one waste type under one row of months fail, as before.
+    pdf = SimpleNamespace(
+        pages=[page(title, H1, [MIXED, *columns("11")], [MIXED, *columns("25")], H2)]
+    )
+    with pytest.raises(ValueError, match="two rows of household for the Gėlyno route"):
+        ukmerge._town(pdf, 2027, year, "here")
+    # July-December after the lines that end the tables is no route's.
+    end = [(0, "Pastaba.")]
+    pdf = SimpleNamespace(pages=[page(title, H1, [MIXED, *columns("11")], end, H2)])
+    with pytest.raises(ValueError, match="months without a route's title above them"):
+        ukmerge._town(pdf, 2027, year, "here")
 
 
 def test_a_link_for_other_months_fails():
@@ -512,8 +758,9 @@ def test_warnings(part):
         "Siesikų sen.: Dirvonų k.",
         "Lyduokių sen.: SB „Pušelė“",
         "Lyduokių sen.: SB „Šilas“",
-        'Deltuvos sen.: SB "Armona"',
-        'Deltuvos sen.: SB "Vienybė"',
+        # 'SB "Armona"' in 2026's file, 'SB „Armona“' in 2027's: one spelling (Routes.spellings).
+        "Deltuvos sen.: SB „Armona“",
+        "Deltuvos sen.: SB „Vienybė“",
         "Deltuvos sen.: Tabalos k.",
     ]
     expected = [
@@ -602,6 +849,44 @@ def test_overlapping_files_fail():
         ukmerge.combine(
             [(TOWN_H2, parsed(TOWN_H2)), (whole_year, parsed(TOWN_H2))], REGISTRY, TODAY
         )
+
+
+def test_next_year_continues_the_routes_of_the_same_places():
+    # 18 December 2026: the files of 2027 are linked next to June-December's.
+    files = [(f, parsed(f)) for f in (TOWN_H2, TOWN_2027, DISTRICT_H2, DISTRICT_2027)]
+    warnings = ukmerge.combine(files, REGISTRY, date(2026, 12, 18))
+    town_h2, town_2027, district_h2, district_2027 = (result for _, result in files)
+    # The district's 14 routes name the same places in 2027: their rows get 2027's dates.
+    assert district_2027.areas == []
+    assert all(max(a.dates).year == 2027 for a in district_h2.areas)
+    # So do the town's Gėlyno and Dukstynos; Užupio, Krekšlių and Šlapių name other streets in
+    # 2027: their 2027 dates are left out until 1 January (a note each for both years' rows).
+    assert town_2027.areas == []
+    assert [max(a.dates).year for a in town_h2.areas if a.kind == "household"] == [
+        2027,
+        2026,
+        2026,
+        2026,
+        2027,
+    ]
+    assert len(warnings) == 18
+    assert warnings[0] == (
+        "Ukmergės r. (town) household: the 2027-01-01 place 'Užupio maršrutas: UKMERGĖS MIESTO "
+        "SEN.: A.Vienuolio-Žukausko' doesn't match one 2026-06-01 place; its dates are left out "
+        "until 2027-01-01"
+    )
+    # From 1 January, 2027's files alone.
+    files = [(f, parsed(f)) for f in (TOWN_H2, TOWN_2027, DISTRICT_H2, DISTRICT_2027)]
+    assert ukmerge.combine(files, REGISTRY, date(2027, 1, 1)) == []
+    assert [len(result.areas) for _, result in files] == [0, 15, 0, 42]
+
+
+def test_next_year_s_notes_are_this_year_s(part):
+    # The places no register has give the build as on 5 January the notes of today's ('SB
+    # "Armona"' in 2026's file is 'SB „Armona“' in 2027's): nothing new on 1 January.
+    files = [(f, content(f)) for f in (TOWN_H2, TOWN_2027, DISTRICT_H2, DISTRICT_2027)]
+    _, january = build_dataset(files, REGISTRY, date(2027, 1, 5), 31, ukmerge.SOURCE)
+    assert sorted(january) == sorted(part[1])
 
 
 # --- the published folder --------------------------------------------------------
