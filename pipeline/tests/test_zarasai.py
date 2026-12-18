@@ -626,11 +626,11 @@ PAGE_2 = b"\xff\xd8\xff\xe0 page 2 " + bytes(range(255, -1, -1)) * 8 + b"\xff\xd
 GRAY = bytes(range(64)) * 64
 
 
-def pdf(pages, version="1.4", rotate=0, producer=None, flate=False):
+def pdf(pages, version="1.4", rotate=0, producer=None, flate=False, gray=(64, 64)):
     """A PDF of `pages`, each a list of images drawn over the whole page: a JPEG's bytes
-    (DCTDecode, 1653 x 2338 as the scans), or GRAY (64 x 64, packed with Flate if `flate`). The
-    page turned by `rotate`, the PDF's `version` and a `producer` in its metadata, as a PDF
-    saved again can differ."""
+    (DCTDecode, 1653 x 2338 as the scans), or GRAY (`gray` pixels wide and high, packed with
+    Flate if `flate`). The page turned by `rotate`, the PDF's `version` and a `producer` in its
+    metadata, as a PDF saved again can differ."""
     objects: list[bytes] = []
 
     def add(body: bytes) -> int:
@@ -648,7 +648,7 @@ def pdf(pages, version="1.4", rotate=0, producer=None, flate=False):
         for number, image in enumerate(images):
             if image == GRAY:
                 data = zlib.compress(image) if flate else image
-                head = b"/Width 64 /Height 64 /ColorSpace /DeviceGray /BitsPerComponent 8"
+                head = b"/Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 8" % gray
                 head += b" /Filter /FlateDecode" if flate else b""
             else:
                 data = image
@@ -695,6 +695,8 @@ def test_a_scan_saved_again_keeps_the_hash_of_its_images():
     assert zarasai.scan_images(SCANNED) == zarasai.scan_images(SAVED_AGAIN) is not None
     # Packed otherwise: the same pixels.
     assert zarasai.scan_images(pdf([[GRAY]])) == zarasai.scan_images(pdf([[GRAY]], flate=True))
+    # The same bytes in another size: another picture.
+    assert zarasai.scan_images(pdf([[GRAY]])) != zarasai.scan_images(pdf([[GRAY]], gray=(32, 128)))
 
 
 @pytest.mark.parametrize(
@@ -709,6 +711,7 @@ def test_a_scan_saved_again_keeps_the_hash_of_its_images():
         pdf([[PAGE_2], [PAGE_1]]),
         pdf([[PAGE_1, PAGE_2]]),
     ],
+    ids=["byte", "image", "left out", "added", "moved", "one page"],
 )
 def test_a_scan_of_other_images_has_another_hash(other):
     assert zarasai.scan_images(other) != zarasai.scan_images(SCANNED)
@@ -724,6 +727,7 @@ def test_a_scan_of_other_images_has_another_hash(other):
         pdf([[]]),
         pdf([[PAGE_1], []]),
     ],
+    ids=["no PDF", "no PDF either", "no pages", "no image", "a page without"],
 )
 def test_no_hash_of_images_without_a_scan(content):
     assert zarasai.scan_images(content) is None
