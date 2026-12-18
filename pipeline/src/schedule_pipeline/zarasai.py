@@ -29,7 +29,9 @@ Each scan is transcribed in pipeline/data/rules-zarasu-r-<day>.json (RULES_DIR, 
 transcribed. Every day the build downloads the scans the page links and looks up each one's
 transcription by the file's hash, else by its images': the same scan saved again (another PDF
 version, a page turned, new metadata; zarasai.lt re-saved both food waste scans so in December
-2026) is still read, and a change in any image is not. The rules become dates
+2026) is still read, and a change in any image is not. A page with anything but its images on
+it (text, lines, boxes, comments) gives no images hash (`imagesSha256` null): that scan is
+found by its file's hash alone. The rules become dates
 (Rule, with svara.Rule's nth weekday of the month) from `--keep-days` ago (or the day the scan
 applies from) to the day before the next scan applies, the last one to HORIZON_DAYS ahead: rules
 don't end, so mixed waste never runs out. A scan no transcription has (a new or a changed one)
@@ -107,8 +109,6 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 import pdfplumber
 from pdfminer.pdftypes import resolve1
-from pdfminer.psexceptions import PSException
-from pdfplumber.utils.exceptions import PdfminerException
 
 from . import aratc, build, failure, http, maatc, raseiniai, snapshot, svara, tratc
 from .dates import WEEKDAY_NAMES, month_end
@@ -313,17 +313,20 @@ def scan_images(content: bytes) -> str | None:
     changes nothing). The page's turn (/Rotate), its boxes, the PDF's version, its metadata and
     the way its objects are stored are not part of it: the same scan saved again keeps the
     hash, while a change in any image, or a page added, left out or moved, changes it. None for
-    a file that isn't a PDF, without pages, with a page that draws no image (not a scan) or with
-    an image that can't be read: such a file is found by its own SHA-256 only."""
+    a file that isn't a PDF, without pages, with a page that draws no image (not a scan) or
+    anything besides its images (text, lines, boxes) or has annotations (what was transcribed
+    may then be more than the images, e.g. a date typed over the scan), or with an image that
+    can't be read: such a file is found by its own SHA-256 only."""
     try:
         with pdfplumber.open(io.BytesIO(content)) as pdf:
             if not pdf.pages:
                 return None
             digest = hashlib.sha256()
             for page in pdf.pages:
-                images = page.images
-                if not images:
+                drawn = {kind for kind, objects in page.objects.items() if objects}
+                if drawn != {"image"} or page.annots:
                     return None
+                images = page.images
                 digest.update(f"page {page.page_number}: {len(images)} images\n".encode())
                 for image in images:
                     stream = image["stream"]
@@ -333,7 +336,7 @@ def scan_images(content: bytes) -> str | None:
                     digest.update(f"{width}x{height}, {len(data)} bytes\n".encode())
                     digest.update(data)
             return digest.hexdigest()
-    except (PdfminerException, PSException):
+    except Exception:  # a file it can't read (pdfminer raises many kinds): no scan
         return None
 
 
@@ -351,16 +354,17 @@ def scan_of[T](found: dict[str, T], content: bytes) -> tuple[T | None, str]:
     return found.get(images), f"hash {digest}, images {images}"
 
 
-def _hashes(data: dict, name: str) -> tuple[str, str]:
+def _hashes(data: dict, name: str) -> tuple[str, str | None]:
     """A transcription's hashes of its scan: the file's (`sha256`) and its images'
-    (`imagesSha256`, scan_images). Strict: either missing or of other digits, or the two the
-    same (the file's hash written twice), raise ValueError."""
+    (`imagesSha256`, scan_images; null for a scan it gives none for, whose error names the
+    file's hash alone). Strict: either missing, of other digits, or the two the same (the
+    file's hash written twice) raise ValueError."""
     file, images = data.get("sha256"), data.get("imagesSha256")
     if (
-        not isinstance(file, str)
-        or not isinstance(images, str)
+        "imagesSha256" not in data
+        or not isinstance(file, str)
         or not _HASH.fullmatch(file)
-        or not _HASH.fullmatch(images)
+        or (images is not None and (not isinstance(images, str) or not _HASH.fullmatch(images)))
         or file == images
     ):
         raise ValueError(f"{name}: sha256 {file!r}, imagesSha256 {images!r}")
@@ -370,12 +374,14 @@ def _hashes(data: dict, name: str) -> tuple[str, str]:
 def _add[T: (Transcription, FoodTranscription)](
     found: dict[str, T], transcription: T, path: Path
 ) -> None:
-    """Adds a transcription to `found` by both its hashes. Two of the same scan (either hash)
-    raise ValueError."""
-    if transcription.sha256 in found or transcription.images_sha256 in found:
+    """Adds a transcription to `found` by both its hashes (the file's alone if its images have
+    none). Two of the same scan (either hash) raise ValueError."""
+    keys = [h for h in (transcription.sha256, transcription.images_sha256) if h is not None]
+    if any(key in found for key in keys):
         url = transcription.url
         raise ValueError(f"pipeline/data/{path.name}: a second transcription of {url}")
-    found[transcription.sha256] = found[transcription.images_sha256] = transcription
+    for key in keys:
+        found[key] = transcription
 
 
 @dataclass(frozen=True)
@@ -392,7 +398,8 @@ class MixedRule:
 class Transcription:
     url: str
     sha256: str
-    images_sha256: str
+    # None: a scan scan_images gives no hash for, found by the file's alone.
+    images_sha256: str | None
     rules: tuple[MixedRule, ...]
 
 
@@ -490,7 +497,8 @@ class FoodSchedule:
 class FoodTranscription:
     url: str
     sha256: str
-    images_sha256: str
+    # None: a scan scan_images gives no hash for, found by the file's alone.
+    images_sha256: str | None
     year: int
     schedules: tuple[FoodSchedule, ...]
 

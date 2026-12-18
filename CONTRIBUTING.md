@@ -201,7 +201,9 @@ pipeline/data/rules-zarasu-r-<day>.json", the site keeps yesterday's Zarasų r. 
    scan it follows into the file the error names, and keep the older files while the page links
    their scans (each is read until a month after the next one starts). A corrected scan linked
    from the same day replaces the old one's file. In the JSON, set `url`, `sha256` and
-   `imagesSha256` (the two hashes in the error, lower case), the date it was approved (above
+   `imagesSha256` (the two hashes in the error, lower case; `null` for `imagesSha256` if the
+   error names only one: a scan with text, lines or comments on it, or one whose images can't
+   be read, is found by its file alone), the date it was approved (above
    the title) and `transcribed`, and write one
    entry in `rules` per paragraph, in the scan's order: `rule` is its words as printed ("1-ą ir
    3-ą mėnesio antradienį", "PIRMAS MĖN. PIRMADIENIS"), `weekday` and `weeks` what they mean
@@ -231,7 +233,8 @@ December, only
 leaves its own dates out, with the same warning plus "; its food waste is left out", which fires
 `ScheduleDataNewWarnings`; from 1 January it stops the build too. To transcribe it, take the
 scan as above (check its SHA-256), copy the
-transcription it follows and set `url`, `sha256`, `imagesSha256`, `title`, `approved` and
+transcription it follows and set `url`, `sha256`, `imagesSha256` (`null` if the error names
+no images hash, as above), `title`, `approved` and
 `transcribed`. In
 `schedules`, one entry per numbered schedule ("1 grafikas"): `months` and `days` the two table
 rows as printed (sausis to gruodis), and `addresses` the paragraphs of the address cell: the

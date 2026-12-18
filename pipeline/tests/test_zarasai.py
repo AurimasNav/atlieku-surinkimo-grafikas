@@ -626,11 +626,14 @@ PAGE_2 = b"\xff\xd8\xff\xe0 page 2 " + bytes(range(255, -1, -1)) * 8 + b"\xff\xd
 GRAY = bytes(range(64)) * 64
 
 
-def pdf(pages, version="1.4", rotate=0, producer=None, flate=False, gray=(64, 64)):
+def pdf(
+    pages, version="1.4", rotate=0, producer=None, flate=False, gray=(64, 64), over=b"", annots=b""
+):
     """A PDF of `pages`, each a list of images drawn over the whole page: a JPEG's bytes
     (DCTDecode, 1653 x 2338 as the scans), or GRAY (`gray` pixels wide and high, packed with
     Flate if `flate`). The page turned by `rotate`, the PDF's `version` and a `producer` in its
-    metadata, as a PDF saved again can differ."""
+    metadata, as a PDF saved again can differ; `over`, drawn on each page after its images
+    (text in Helvetica /F1, lines, boxes), and `annots`, each page's annotations."""
     objects: list[bytes] = []
 
     def add(body: bytes) -> int:
@@ -657,12 +660,15 @@ def pdf(pages, version="1.4", rotate=0, producer=None, flate=False, gray=(64, 64
             ref = add(stream(b"/Type /XObject /Subtype /Image " + head, data))
             names.append(b"/Im%d %d 0 R" % (number, ref))
             draws.append(b"q 595 0 0 841 0 0 cm /Im%d Do Q" % number)
-        contents = add(stream(b"", b"\n".join(draws)))
+        contents = add(stream(b"", b"\n".join([*draws, over])))
+        font = b"/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"
         page = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 841] /Rotate %d" % rotate
-        page += b" /Resources << /XObject << %s >> >> /Contents %d 0 R >>" % (
+        page += b" /Resources << /XObject << %s >> %s >> /Contents %d 0 R" % (
             b" ".join(names),
+            font,
             contents,
         )
+        page += b" /Annots [%s] >>" % annots if annots else b" >>"
         kids.append(add(page))
     objects[1] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (
         b" ".join(b"%d 0 R" % k for k in kids),
@@ -726,11 +732,36 @@ def test_a_scan_of_other_images_has_another_hash(other):
         # A page without an image: not a scan.
         pdf([[]]),
         pdf([[PAGE_1], []]),
+        # An image that can't be read: other packing than it says.
+        pdf([[GRAY]], flate=True).replace(b"/FlateDecode", b"/ASCII85Decode"),
     ],
-    ids=["no PDF", "no PDF either", "no pages", "no image", "a page without"],
+    ids=["no PDF", "no PDF either", "no pages", "no image", "a page without", "unreadable"],
 )
 def test_no_hash_of_images_without_a_scan(content):
     assert zarasai.scan_images(content) is None
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        # A corrected date typed over the scan, a white box over a cell, a line, a comment.
+        {"over": b"BT /F1 12 Tf 100 100 Td (8 ir 19) Tj ET"},
+        {"over": b"1 1 1 rg 100 100 60 20 re f"},
+        {"over": b"0 0 0 RG 100 100 m 200 100 l S"},
+        {"annots": b"<< /Type /Annot /Subtype /FreeText /Rect [100 100 200 120] /Contents (19) >>"},
+    ],
+    ids=["text", "box", "line", "comment"],
+)
+def test_a_scan_with_more_than_its_images_has_no_hash_of_images(more, scanned):
+    """What was transcribed may then be more than the images: such a file is found by its own
+    hash only, so the build asks for its transcription."""
+    covered = pdf([[PAGE_1], [PAGE_2]], **more)
+    assert zarasai.scan_images(covered) is None
+    file = zarasai.ScheduleFile(
+        "household", SCAN_URL, "misriu.pdf", start=date(2026, 10, 22), end=date(2027, 12, 27)
+    )
+    with pytest.raises(ValidationError, match=r"changed or is new \(hash [0-9a-f]{64}\);"):
+        zarasai.parse_file(file, covered)
 
 
 def guarding(folder, name, content, **changes):
@@ -765,6 +796,24 @@ def test_a_scan_saved_again_is_read_by_its_transcription(scanned):
     assert len(result.areas) == 26 and result.warnings == []
     food = zarasai.parse_file(food_file(), pdf([[PAGE_2]], version="1.6", rotate=90))
     assert len(food.areas) == 4 and food.warnings == []
+
+
+def test_a_scan_without_a_hash_of_images_is_found_by_its_own(tmp_path, monkeypatch):
+    """A scan scan_images gives none for (here a date typed over it) is transcribed with
+    "imagesSha256": null, and found by the file's hash alone."""
+    typed = pdf([[PAGE_2]], over=b"BT /F1 12 Tf 100 100 Td (8 ir 19) Tj ET")
+    folder = tmp_path / "typed"
+    folder.mkdir()
+    guarding(folder, "food-zarasu-r-2026-01-01.json", typed, url=FOOD_URL)
+    monkeypatch.setattr(zarasai, "RULES_DIR", folder)
+    food = zarasai.load_food(folder / "food-zarasu-r-2026-01-01.json")
+    assert food.images_sha256 is None
+    assert set(zarasai.food_transcriptions()) == {hashlib.sha256(typed).hexdigest()}
+    assert len(zarasai.parse_file(food_file(), typed).areas) == 4
+    # Saved again, it is another file: a new scan, named by its file's hash alone.
+    again = pdf([[PAGE_2]], version="1.6", over=b"BT /F1 12 Tf 100 100 Td (8 ir 19) Tj ET")
+    with pytest.raises(ValidationError, match=r"changed or is new \(hash [0-9a-f]{64}\);"):
+        zarasai.parse_file(food_file(), again)
 
 
 def test_a_scan_of_other_images_fails_with_both_its_hashes(scanned):
