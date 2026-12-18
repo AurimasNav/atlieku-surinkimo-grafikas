@@ -35,8 +35,14 @@ collected a day earlier: its own row) raise.
 A route is named by its places as the page writes them, read by Routes. The towns' individual
 houses ("Elektrėnų individualių namų kvartalo", "Vievio miesto individualūs namai") are the
 town; a street of a town in another route ("Marių g. Elektrėnų m.") is that route's. Next year's
-page is read as soon as it is listed; its routes continue this year's whose places they cover
-(tratc.combine). A year that has ended keeps its routes' last dates until the next is read.
+page is read as soon as it lists the schedules of households that sort; its routes continue
+this year's whose places they cover (tratc.combine). Until then it is left out with a warning
+that says what it lacks (the 2027 page came with bulky waste alone, December 2026). A year's page
+and its page of the households that sort are lists of pages: content of their own (text, a
+section, an image, a frame, an embedded file, a link) isn't read, and leaves the year out too,
+with a warning that quotes it, so a known warning about an empty page can't hide content that
+comes later. A year that has ended
+keeps its routes' last dates until the next is read.
 
 Writes <out>/schedule.json and <out>/addresses.json in the format of the Vilniaus r. files.
 Run: python -m schedule_pipeline.elektrenai --out ../site/elektrenu-sav
@@ -104,12 +110,17 @@ class _Topic:
     text: list[str] = field(default_factory=list)  # paragraphs next to the table
 
 
+# What a page's content can show or link besides text, by the attribute that names it.
+_MEDIA = {"img": "src", "iframe": "src", "embed": "src", "object": "data", "a": "href"}
+
+
 class _Page(HTMLParser):
     """What the reader needs of a page of eku.lt, all in its <main class="main_content">: the
     title (<h1 class="main_title">), the breadcrumbs, the links of the list of pages under it
     (<div class="childlist_cont">), the sections of a schedule page (<div class="topic-title">
     with the title in an <h4>, then <div class="topic-description"> with the table and notes),
-    and any other text of the content (<div class="content_template">)."""
+    and any other text of the content (<div class="content_template">), and its images, frames,
+    embedded files and links outside the list of pages (`media`)."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -118,6 +129,7 @@ class _Page(HTMLParser):
         self.children: list[tuple[str, str]] = []  # (href, text)
         self.topics: list[_Topic] = []
         self.loose: list[str] = []  # text of the content outside the lists and sections
+        self.media: list[str] = []  # "<img /x.png>", "<a /x.pdf>": not text, or not only
         self._main = False
         self._divs: list[set[str]] = []  # the classes of the open <div>s
         self._capture: list[str] | None = None  # the text being read for a title or link
@@ -155,6 +167,9 @@ class _Page(HTMLParser):
             self._main = True
         if not self._main:
             return
+        address = attributes.get(_MEDIA.get(tag, ""))
+        if address and self._inside("content_template") and not self._inside("childlist_cont"):
+            self.media.append(f"<{tag} {address}>")
         if tag == "div":
             if "topic-title-wrapper" in classes:
                 self._end_paragraph()
@@ -263,7 +278,13 @@ _SCHEDULES: tuple[tuple[re.Pattern[str], Kind], ...] = (
 
 
 class NotListed(build.ValidationError):
-    """A year's page without the schedules of households that sort, or without one of them."""
+    """A year's page without the schedules of households that sort, or without one of them, or
+    with text or a section of its own (_nothing_else); `warnings`: those about its other links
+    ("a page of no kind we read"), which a later year's page left out reports too."""
+
+    def __init__(self, message: str, warnings: list[str] | None = None) -> None:
+        super().__init__(message)
+        self.warnings = list(warnings or [])
 
 
 def find_years(page: _Page, url: str = START_URL) -> tuple[list[tuple[int, str]], list[str]]:
@@ -303,6 +324,13 @@ def _check(page: _Page, text: str, year: int, url: str) -> None:
         raise ValueError(f"{url}: {page.title!r} isn't under the page of {year} ({page.crumbs})")
 
 
+def _none_yet(year: int) -> str:
+    """A year's page, or its page of the households that sort, that lists none of their
+    schedules (and nothing else: _nothing_else, and its other links have warnings of their own):
+    there is nothing of that year to read yet."""
+    return f"{year} m.: its page lists no schedules of the households that sort their waste yet"
+
+
 def find_sorting(page: _Page, year: int, url: str) -> tuple[str, list[str]]:
     """The page of the schedules of households that sort, linked by a year's page."""
     found: list[tuple[str, str]] = []
@@ -313,9 +341,26 @@ def find_sorting(page: _Page, year: int, url: str) -> tuple[str, list[str]]:
             found.append((urljoin(url, href), text))
         elif not _NOT_READ.match(folded):
             warnings.append(f"{year} m.: a page of no kind we read: {text!r}")
+    if not found:
+        raise NotListed(_none_yet(year), warnings)
     if len(found) != 1:
-        raise NotListed(f"{year} m.: {len(found)} pages of the households that sort their waste")
+        raise NotListed(
+            f"{year} m.: {len(found)} pages of the households that sort their waste", warnings
+        )
     return found[0][0], warnings
+
+
+def _nothing_else(page: _Page, year: int) -> None:
+    """A year's page and its page of the households that sort list pages and have nothing of
+    their own (2025 and 2026 didn't): text, a section, an image, a frame, an embedded file or a
+    link there (a notice, a table, a scan, a PDF) may be a schedule or a change of one, which
+    isn't read (NotListed, quoting the first)."""
+    said = [topic.title or "a section without a title" for topic in page.topics]
+    said += page.loose + page.media
+    if said:
+        raise NotListed(
+            f"{year} m.: content of its own on the page {page.title!r}: {said[0][:80]!r}"
+        )
 
 
 def find_schedules(page: _Page, year: int, url: str) -> tuple[list[SchedulePage], list[str]]:
@@ -329,10 +374,13 @@ def find_schedules(page: _Page, year: int, url: str) -> tuple[list[SchedulePage]
             continue
         address = urljoin(url, href)
         found.append(SchedulePage(kinds[0], address, f"{year} m. {text}", year=year, title=text))
+    if not found:
+        raise NotListed(_none_yet(year), warnings)
     if sorted(f.kind for f in found) != ["household", "packaging"]:
         raise NotListed(
             f"{year} m.: schedules of {sorted(f.kind for f in found)}, expected mixed waste "
-            "and packaging"
+            "and packaging",
+            warnings,
         )
     return found, warnings
 
@@ -342,11 +390,18 @@ def _year_pages(
 ) -> tuple[list[SchedulePage], list[str]]:
     page = _Page.read(get(url))
     _check(page, f"{year} m.", year, url)
-    sorting_url, warnings = find_sorting(page, year, url)
-    sorting = _Page.read(get(sorting_url))
-    text = next(t for h, t in page.children if urljoin(url, h) == sorting_url)
-    _check(sorting, text, year, sorting_url)
-    schedules, more = find_schedules(sorting, year, sorting_url)
+    warnings: list[str] = []
+    try:
+        _nothing_else(page, year)
+        sorting_url, warnings = find_sorting(page, year, url)
+        sorting = _Page.read(get(sorting_url))
+        text = next(t for h, t in page.children if urljoin(url, h) == sorting_url)
+        _check(sorting, text, year, sorting_url)
+        _nothing_else(sorting, year)
+        schedules, more = find_schedules(sorting, year, sorting_url)
+    except NotListed as error:
+        error.warnings = warnings + error.warnings
+        raise
     return schedules, warnings + more
 
 
@@ -402,7 +457,7 @@ def _download(
         except NotListed as error:
             if year <= today.year or year == chosen[0][0]:
                 raise
-            warnings.append(f"{error}; the page of {year} isn't read yet")
+            warnings += [*error.warnings, f"{error}; the page of {year} isn't read yet"]
             continue
         warnings += more
         sources += [(page, checked(page.url)) for page in pages]
