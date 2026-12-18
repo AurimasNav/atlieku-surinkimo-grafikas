@@ -92,6 +92,7 @@ Requires [uv](https://docs.astral.sh/uv/).
 cd pipeline
 uv sync
 uv run pytest                                            # tests run against saved real files
+uv run pytest -n auto --dist loadfile                    # the same, a worker per core (as CI)
 uv run python -m schedule_pipeline --out ../site/schedule.json   # build from the live website
 uv run ruff check . && uv run ruff format .
 ```
