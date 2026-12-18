@@ -1,0 +1,49 @@
+name: Schedule data fallback
+
+# The daily Schedule data run is started at 04:17 UTC by the `daily-data` CronJob in the
+# maintainer's cluster (repository_dispatch, see schedule-data.yml). This keeps GitHub's own
+# daily schedule for a day the cluster can't start it (the cluster or its token down): whenever
+# GitHub starts this (hours late, as a rule), it starts Schedule data on main, unless a run of
+# main created since 04:00 UTC of the day this was due succeeded or is still queued or running,
+# whatever started it (the cluster, a merge, by hand). On a normal day it does nothing. A run
+# that failed doesn't count, so it is tried once more.
+on:
+  schedule:
+    # After the CronJob's last chance to start (its 3-hour starting deadline ends at 07:17 UTC),
+    # so the two can't start a run side by side should GitHub be on time.
+    - cron: "17 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: schedule-data-fallback
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # list Schedule data's runs and start it
+    steps:
+      - name: Start Schedule data unless it ran that day
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # 04:00 UTC of the day this was due. It is due at 08:17, so a start before 08:00 is the
+          # day before's, late (GitHub has started its schedule up to 23.5 hours late): counted
+          # from today's 04:00 it would start a run next to the cluster's 04:17 one.
+          now=$(date -u +%s)
+          since=$(date -u -d "$(date -u +%F) 04:00" +%s)
+          [ "$now" -ge $((since + 4 * 3600)) ] || since=$((since - 86400))
+          since=$(date -u -d "@$since" +%Y-%m-%dT%H:%M:%SZ)
+          runs=$(gh api "repos/$GH_REPO/actions/workflows/schedule-data.yml/runs?branch=main&created=>=$since&per_page=100" \
+            --jq '[.workflow_runs[] | select(.event != "pull_request" and (.conclusion == null or .conclusion == "success"))] | length')
+          if [ "$runs" -gt 0 ]; then
+            echo "Schedule data ran on main since $since ($runs run(s) succeeded, queued or running): nothing to do."
+          else
+            echo "::warning::No Schedule data run on main since $since succeeded or is running: starting one (the cluster's daily-data CronJob didn't, or its run failed)."
+            gh workflow run schedule-data.yml --ref main
+          fi
