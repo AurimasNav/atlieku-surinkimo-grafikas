@@ -92,6 +92,7 @@ Requires [uv](https://docs.astral.sh/uv/).
 cd pipeline
 uv sync
 uv run pytest                                            # tests run against saved real files
+uv run pytest -n auto --dist loadfile                    # the same, a worker per core (as CI)
 uv run python -m schedule_pipeline --out ../site/schedule.json   # build from the live website
 uv run ruff check . && uv run ruff format .
 ```
@@ -132,6 +133,15 @@ old (a missed weekly run and three days); `metrics.txt` publishes the date of th
 (at 06:30 UTC) until a refresh is published ([docs/monitoring.md](docs/monitoring.md)). It asks for none for a
 site copy: an unchanged copy keeps its date, so its age is how long the site's files have stayed
 the same.
+
+**When the daily run starts.** GitHub started the workflow's own daily schedule hours late (a
+median of 8 hours after 04:17 UTC from October to December 2026; in December 9 to 20 hours on
+most days, once 23.5), so another CronJob in the same cluster, `daily-data`, starts *Schedule
+data* at 04:17 UTC with a `repository_dispatch` (event type `daily-data`), and fails
+(`KubeJobFailed`) if GitHub refuses it or lists no run. GitHub's schedule stays as a fallback
+(`schedule-data-fallback.yml`): whenever GitHub gets to it, it starts the run unless a run of
+main since 04:00 UTC of the day it was due succeeded or is still queued or running. A run by
+hand: `gh workflow run schedule-data.yml --ref main`.
 
 **Location matching** (`locations.py`) links each Address Register settlement and street to
 its row in every schedule. The job summary on the Actions tab shows how many places resolve
@@ -182,10 +192,13 @@ and the list differ.
 **When Zarasų r. publishes a new mixed waste scan.** Its mixed waste schedules are scanned
 images of rules ("2-ą ir paskutinį mėnesio pirmadienį – Zarasų sen. Šaltupės g. …"), so each is
 transcribed by hand into its own `pipeline/data/rules-zarasu-r-<day>.json` (`<day>` the one its
-link says it applies from), with the scan's address and SHA-256 (2026's and 2027's are there). When the page links a scan no transcription
+link says it applies from), with the scan's address and two hashes, the file's SHA-256 and that
+of the images its pages draw (2026's and 2027's are there). The build finds a transcription by
+either, so the same scan saved again (another PDF version, its pages turned) is still read. When
+the page links a scan no transcription
 has the hash of (next year's, or a corrected one; the daily refresh of the site copies takes it
 into `pipeline/data/schedules-zarasu-r/`, as zarasai.lt refuses GitHub's runners), the daily
-build fails with "the published scan … changed or is new (hash …); transcribe it in
+build fails with "the published scan … changed or is new (hash …, images …); transcribe it in
 pipeline/data/rules-zarasu-r-<day>.json", the site keeps yesterday's Zarasų r. data and
 `ScheduleDataStale` fires the next day (docs/monitoring.md). To transcribe it:
 
@@ -197,8 +210,11 @@ pipeline/data/rules-zarasu-r-<day>.json", the site keeps yesterday's Zarasų r. 
 2. Its pages are images: open it in a PDF viewer, zoomed in. Copy the transcription of the
    scan it follows into the file the error names, and keep the older files while the page links
    their scans (each is read until a month after the next one starts). A corrected scan linked
-   from the same day replaces the old one's file. In the JSON, set `url`, `sha256`
-   (lower case), the date it was approved (above the title) and `transcribed`, and write one
+   from the same day replaces the old one's file. In the JSON, set `url`, `sha256` and
+   `imagesSha256` (the two hashes in the error, lower case; `null` for `imagesSha256` if the
+   error names only one: a scan with text, lines or comments on it, or one whose images can't
+   be read, is found by its file alone), the date it was approved (above
+   the title) and `transcribed`, and write one
    entry in `rules` per paragraph, in the scan's order: `rule` is its words as printed ("1-ą ir
    3-ą mėnesio antradienį", "PIRMAS MĖN. PIRMADIENIS"), `weekday` and `weeks` what they mean
    (-1 for "paskutinį", the last), and `places` the places after each eldership printed in bold,
@@ -221,12 +237,15 @@ pipeline/data/rules-zarasu-r-<day>.json", the site keeps yesterday's Zarasų r. 
 row) is a scan too: one page, printed sideways, with the days of each month ("8 ir 18") and the
 addresses. Each is transcribed into `pipeline/data/food-zarasu-r-<day>.json` the same way. A
 scan in force no transcription has the hash of stops the build, as the mixed waste scan does
-(yesterday's files stay published): "<file>: the food waste scan changed or is new (hash …);
-transcribe it in pipeline/data/food-zarasu-r-<day>.json". Next year's, posted in December, only
+(yesterday's files stay published): "<file>: the food waste scan changed or is new (hash …,
+images …); transcribe it in pipeline/data/food-zarasu-r-<day>.json". Next year's, posted in
+December, only
 leaves its own dates out, with the same warning plus "; its food waste is left out", which fires
 `ScheduleDataNewWarnings`; from 1 January it stops the build too. To transcribe it, take the
 scan as above (check its SHA-256), copy the
-transcription it follows and set `url`, `sha256`, `title`, `approved` and `transcribed`. In
+transcription it follows and set `url`, `sha256`, `imagesSha256` (`null` if the error names
+no images hash, as above), `title`, `approved` and
+`transcribed`. In
 `schedules`, one entry per numbered schedule ("1 grafikas"): `months` and `days` the two table
 rows as printed (sausis to gruodis), and `addresses` the paragraphs of the address cell: the
 streets after "Zarasų miestas:" as one paragraph, the settlements after them as another,

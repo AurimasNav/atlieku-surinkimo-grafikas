@@ -369,24 +369,27 @@ file, or a new sheet of rules, reaches the site within a day of being posted.
 `zarasai` is Zarasų r., from the municipality's page: mixed waste is a scanned image of rules
 ("2-ą ir paskutinį mėnesio pirmadienį", the second and the last Monday of the month, and the
 places of each route), which can't be read as text. Each scan is transcribed once into its
-own `pipeline/data/rules-zarasu-r-<day>.json`, with its address and SHA-256. The page links a
+own `pipeline/data/rules-zarasu-r-<day>.json`, with its address and two hashes: the file's
+SHA-256 and that of the images its pages draw. The page links a
 file per year ("Nuo 2026-01-01; Nuo 2027-01-01"); each applies until the day before the next one
 of its kind, and is read until a month after that. Every day the build downloads the scans the
-page links and looks up each one's transcription by its hash: the rules become dates from a
+page links and looks up each one's transcription by the file's hash, else by its images' (the
+same scan saved again, in another PDF version or with its page turned, is still read): the
+rules become dates from a
 month ago (or the day the scan applies from) to the day before the next scan, the last one to
 about 13 months ahead, so the mixed waste schedule never runs out and `ScheduleDataRunsOut`
 doesn't watch it. Next year's routes that cover all the places of one of this year's continue
 it; the others wait for their year with a build warning. If a scan has no transcription (a new
 or a changed one), or the page links none, the build fails ("the published scan … changed or is
-new (hash …); transcribe it in pipeline/data/rules-zarasu-r-<day>.json") and yesterday's
+new (hash …, images …); transcribe it in pipeline/data/rules-zarasu-r-<day>.json") and yesterday's
 `zarasu-r/` is kept, so `ScheduleDataStale` fires for `zarasai` the next day: transcribe the new
 scan (CONTRIBUTING.md) and merge the PR.
 Packaging and glass come from a text PDF, a year at a time, read as usual. Food waste, in
 Zarasai and Dusetos, is a scan a year too, transcribed in `pipeline/data/food-zarasu-r-<day>.json`
-and found by its hash the same way, a row per place it names: next year's scan continues this
+and found by its hashes the same way, a row per place it names: next year's scan continues this
 year's rows of the places it names again, so they get next year's dates in December. A food
 waste scan in force without a transcription (or a page without one) stops the build as the
-mixed waste scan does ("… the food waste scan changed or is new (hash …); transcribe it in
+mixed waste scan does ("… the food waste scan changed or is new (hash …, images …); transcribe it in
 pipeline/data/food-zarasu-r-<day>.json"), so yesterday's food waste dates stay published and
 `ScheduleDataStale` fires. Next year's, posted in December, only leaves its own dates out, with
 that warning plus "; its food waste is left out", which fires `ScheduleDataNewWarnings` until
@@ -562,9 +565,9 @@ ever added this way:
   30 days by their source's latest build (`builtAt − missing`; for a source no longer in
   `pipeline/expected-sources.json`, 30 days of the calendar since its last build), then opens the
   PR and merges it once `check` and `build` pass. It reads the latest published file, normally
-  the previous day's (GitHub starts the 04:17 UTC run hours late). It drops nothing if the file
-  is missing or more than 3 days old, and fails, so KubeJobFailed says the daily job has stopped
-  writing it.
+  that morning's (the daily run starts at 04:17 UTC and is done in about half an hour). It drops
+  nothing if the file is missing or more than 3 days old, and fails, so KubeJobFailed says the
+  daily job has stopped writing it.
 
 A warning that comes back after its entry was dropped is new again, as any warning nobody has
 checked: green waste out of season, a file of a quarter or half a year, or a file that can't be
@@ -626,7 +629,7 @@ groups:
       - alert: ScheduleDataNotPublished
         # The job runs daily at 04:17 UTC and writes checked_timestamp at the end of every run
         # that publishes, whatever its sources' builds did: 30 hours means the job itself missed
-        # a run (the schedule didn't start, the run hit its time limit, the deploy failed). One
+        # a run (nothing started it, the run hit its time limit, the deploy failed). One
         # alert for all sources. [2h30m] bridges nine failed fetches in a row, so in a fetch
         # outage it keeps firing until ScheduleDataNotScraped has fired (at the 9th); a shorter
         # window would resolve it before that one fires. The newest sample still wins, so a

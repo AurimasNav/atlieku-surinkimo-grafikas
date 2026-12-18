@@ -17,6 +17,7 @@ schedule-pipeline = "schedule_pipeline.build:main"
 [dependency-groups]
 dev = [
     "pytest>=8",
+    "pytest-xdist>=3.9.0",
     "ruff>=0.6",
 ]
 
