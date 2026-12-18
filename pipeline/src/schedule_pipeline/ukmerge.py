@@ -527,7 +527,9 @@ def _district(pdf, year: int, months: list[int], where: str) -> tuple[str, list[
             boundary = surenkamos[0]["x0"]
             title += days[:start]
             rows = days[start + 1 :]
-        elif found or (ended and header is None):
+        elif found or (ended and (header is None or days)):
+            # A row of months is another table; after the table's end, a page is the table of
+            # places from its first line.
             raise ValueError(f"{where} page {page.page_number}: another table of days")
         else:
             rows = [] if ended else days  # the table of days, on from the page before

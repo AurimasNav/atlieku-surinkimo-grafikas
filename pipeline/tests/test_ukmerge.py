@@ -428,6 +428,12 @@ def test_the_district_the_whole_of_2027():
     with pdfplumber.open(FIXTURES / "ukmerge" / "rajonas-2026-h2.pdf") as pdf:
         with pytest.raises(ValueError, match="here page 3: another table of days"):
             ukmerge._district(Pages(pdf, [1, 3]), 2026, list(range(6, 13)), "here")
+        # Nor are the lines above the table of places on a page after the end (2027's page 2,
+        # rows of days over the table of places, after 2026's page 1, which ends the days).
+        with pdfplumber.open(FIXTURES / "ukmerge" / "rajonas-2027.pdf") as later:
+            pages = SimpleNamespace(pages=[pdf.pages[0], later.pages[1]])
+            with pytest.raises(ValueError, match="here page 2: another table of days"):
+                ukmerge._district(pages, 2026, list(range(6, 13)), "here")
     # The year's file linked for half of it fails.
     with pytest.raises(ValueError, match=r"months \[1, 2, .*, 12\], the link says 1-6"):
         ukmerge.parse_file(
