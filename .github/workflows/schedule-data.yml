@@ -11,9 +11,9 @@ name: Schedule data
 # The daily run starts at 04:17 UTC from the `daily-data` CronJob in the maintainer's cluster in
 # Lithuania (k8s-at-home, gitops/siuksliaveze-snapshot), with a repository_dispatch: GitHub
 # started this workflow's own daily schedule hours late (a median of 8 hours from October to
-# December 2026, up to 20 in December). schedule-data-fallback.yml keeps GitHub's schedule as a
-# fallback for a day the cluster can't start it. A merge that changes the pipeline or the site
-# starts a run too.
+# December 2026; in December 9 to 20 hours on most days, once 23.5). schedule-data-fallback.yml
+# keeps GitHub's schedule as a fallback for a day the cluster can't start it. A merge that
+# changes the pipeline or the site starts a run too.
 on:
   # repository_dispatch runs on the default branch only, so it deploys like a push to main.
   repository_dispatch:
