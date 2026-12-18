@@ -229,7 +229,7 @@ def test_days_that_arent_whole_numbers_of_a_month_are_left_out():
     navasodai = data["data"]["schedules"]["1125"]["1"]
     navasodai["1"] = [8.0, "22"]
     navasodai["2"] = [5, 30]
-    navasodai["3"] = [5.5, True, "19a"]
+    navasodai["3"] = [5.5, True, "19a", None, [19]]
     navasodai["13"] = [1]
     result = kaisiadorys.parse_file(
         kaisiadorys.Year(2026, kaisiadorys.PAGE_URL), json.dumps(data).encode()
@@ -240,6 +240,8 @@ def test_days_that_arent_whole_numbers_of_a_month_are_left_out():
         f"{where}: day 5.5 of March 2026 doesn't exist; left out",
         f"{where}: day true of March 2026 doesn't exist; left out",
         f'{where}: day "19a" of March 2026 doesn\'t exist; left out',
+        f"{where}: day null of March 2026 doesn't exist; left out",
+        f"{where}: day [19] of March 2026 doesn't exist; left out",
         f'{where}: day 1 of month "13" of 2026 doesn\'t exist; left out',
     ]
     (household,) = [a for a in result.areas if a.name == "Navasodų k."]
@@ -292,6 +294,30 @@ def test_days_that_dont_exist_and_arent_typos_fail():
 
     result = packaging_2027(five_rows)
     assert (impossible(result), len(result.areas)) == ([TYPO], 5)
+
+    # The share is of the file's own kind: 13 of the 2026 answer's 1,262 glass days fail, though
+    # the year has some 15,000 days of every kind.
+    data = json.loads(DATA)["data"]
+    names = {str(loc["id"]): loc["name"] for loc in data["locations"]}
+    rows = [
+        by["3"]
+        for location, by in data["schedules"].items()
+        if len(by.get("3", {})) > 1 and not kaisiadorys._NOT_HOMES.search(names[location])
+    ]
+    for months in rows[:13]:
+        months[next(iter(months))] = [32]
+    glass = kaisiadorys.Year(2026, kaisiadorys.PAGE_URL, "glass", first=False)
+    with pytest.raises(ValueError, match=r"glass: 13 of 1262 days don't exist"):
+        kaisiadorys.parse_file(glass, json.dumps({"success": True, "data": data}).encode())
+
+    # A month's days that aren't a list: another format ("119" isn't the days 1, 1 and 9).
+    def text(data):
+        data["schedules"][VLADIPOLIS]["4"]["1"] = "119"
+
+    with pytest.raises(
+        ValueError, match=r'Vladipolio k\. .*: the days of 2027-1 aren\'t a list: "119"'
+    ):
+        packaging_2027(text)
 
 
 def test_a_day_that_doesnt_exist_doesnt_stop_the_build():

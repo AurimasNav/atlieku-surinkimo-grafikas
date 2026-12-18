@@ -74,12 +74,15 @@ without the initial the register gives it ("Kudirkos g." for V. Kudirkos g.) nex
 write it out, when each kind's dates of the one are among the other's (same_street).
 
 A day of the data that doesn't exist in its month (day 119 of January, 30 February, a day that
-isn't a whole number) is the provider's typo: that date is left out of its row, with a warning
-that names the place, the kind, the month and the day as given. It is never guessed (119 isn't
-read as 19): the row's other dates and every other row are read as every day. Impossible days
-that aren't such isolated typos are another format, and fail the build: more than one in
-IMPOSSIBLE_SHARE of a kind's days of a year, or a row none of whose days exist (leaving it out
-would take the place's schedule of that kind away without the data saying so).
+isn't a whole number, null) is the provider's typo: that date is left out of its row, with a
+warning that names the place, the kind, the month and the day as given. It is never guessed (119
+isn't read as 19): the row's other dates and every other row are read as every day. Impossible
+days that aren't such isolated typos are another format, and fail the build: more than one in
+IMPOSSIBLE_SHARE of a kind's days of a year, or a row none of whose days exist. The last
+includes a row of one date (every green waste row is one): leaving it out would take the place's
+schedule of that kind away without the data saying so, or let a row of its whole eldership
+("Visos … seniūnijos gyvenamosios vietovės") give it other dates. A month's days that aren't a
+list fail the build too (a text "119" would otherwise be read as the days 1, 1 and 9).
 
 Strict: a page without the nonce, an answer that isn't the year's data, impossible days that
 aren't isolated and too few rows or places fail the build; the daily job then keeps yesterday's
@@ -192,11 +195,12 @@ _TYPE_AT_END = re.compile(r"\b(?:k|vs|mstl|m)\.$")
 # Places of a cell, comma-separated, not inside brackets.
 _PLACE_SEPARATOR = re.compile(r"\s*,\s*(?![^()]*\))")
 # Impossible days of a year's answer are typos, left out with a warning, while they are at most
-# one in this many of a kind's days of the year (at least one is a typo however few the days):
-# the 18 December 2026 answers have 1 of 2,892 (2027, packaging: day 119 of January) and 0 of
-# 14,852 (2026; its fewest, green waste, 193 days). More is another format, which fails the
+# one in this many of a kind's days of the year (at least one is a typo however few the days,
+# unless it is its row's only day): the 18 December 2026 answers have 1 of 2,892 (2027,
+# packaging: day 119 of January) and 0 of 14,852 (2026). More is another format, which fails the
 # build: months counted from 0 make every January and every 31st impossible (over 8 %), days of
-# the year or dates as text nearly all of them.
+# the year or dates as text nearly all of them. A green waste row has one day, so an impossible
+# one fails the build (the row would have none).
 IMPOSSIBLE_SHARE = 100
 _MONTHS = (
     "January",
@@ -469,6 +473,11 @@ def parse_file(source: SourceFile, content: bytes) -> ParseResult:
             dates = set()
             bad = []
             for month, days in months.items():
+                if not isinstance(days, list):
+                    raise ValueError(
+                        f"{where}: {source.kind}: the days of {source.year}-{month} aren't a list:"
+                        f" {json.dumps(days, ensure_ascii=False)}"
+                    )
                 for day in days:
                     days_read += 1
                     if found := _date(source.year, month, day):
