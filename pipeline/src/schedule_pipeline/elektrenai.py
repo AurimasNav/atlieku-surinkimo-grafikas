@@ -35,8 +35,13 @@ collected a day earlier: its own row) raise.
 A route is named by its places as the page writes them, read by Routes. The towns' individual
 houses ("Elektrėnų individualių namų kvartalo", "Vievio miesto individualūs namai") are the
 town; a street of a town in another route ("Marių g. Elektrėnų m.") is that route's. Next year's
-page is read as soon as it is listed; its routes continue this year's whose places they cover
-(tratc.combine). A year that has ended keeps its routes' last dates until the next is read.
+page is read as soon as it lists the schedules of households that sort; its routes continue
+this year's whose places they cover (tratc.combine). Until then it is left out with a warning
+that says what it lacks (the 2027 page came with bulky waste alone, December 2026). A year's page
+and its page of the households that sort are lists of pages: text or a section of their own
+(a notice, a table) isn't read, and leaves the year out too, with a warning that quotes it, so
+a known warning about an empty page can't hide content that comes later. A year that has ended
+keeps its routes' last dates until the next is read.
 
 Writes <out>/schedule.json and <out>/addresses.json in the format of the Vilniaus r. files.
 Run: python -m schedule_pipeline.elektrenai --out ../site/elektrenu-sav
@@ -263,7 +268,13 @@ _SCHEDULES: tuple[tuple[re.Pattern[str], Kind], ...] = (
 
 
 class NotListed(build.ValidationError):
-    """A year's page without the schedules of households that sort, or without one of them."""
+    """A year's page without the schedules of households that sort, or without one of them, or
+    with text or a section of its own (_nothing_else); `warnings`: those about its other links
+    ("a page of no kind we read"), which a later year's page left out reports too."""
+
+    def __init__(self, message: str, warnings: list[str] | None = None) -> None:
+        super().__init__(message)
+        self.warnings = list(warnings or [])
 
 
 def find_years(page: _Page, url: str = START_URL) -> tuple[list[tuple[int, str]], list[str]]:
@@ -313,9 +324,25 @@ def find_sorting(page: _Page, year: int, url: str) -> tuple[str, list[str]]:
             found.append((urljoin(url, href), text))
         elif not _NOT_READ.match(folded):
             warnings.append(f"{year} m.: a page of no kind we read: {text!r}")
+    if not found:
+        raise NotListed(
+            f"{year} m.: its page lists no schedules of the households that sort their waste yet",
+            warnings,
+        )
     if len(found) != 1:
-        raise NotListed(f"{year} m.: {len(found)} pages of the households that sort their waste")
+        raise NotListed(
+            f"{year} m.: {len(found)} pages of the households that sort their waste", warnings
+        )
     return found[0][0], warnings
+
+
+def _nothing_else(page: _Page, year: int) -> None:
+    """A year's page and its page of the households that sort list pages and say nothing of
+    their own (2025 and 2026 didn't): text or a section there (a notice, a table) may be a
+    schedule or a change of one, which isn't read (NotListed, quoting the first)."""
+    said = [topic.title or "a section without a title" for topic in page.topics] + page.loose
+    if said:
+        raise NotListed(f"{year} m.: text of its own on the page {page.title!r}: {said[0][:80]!r}")
 
 
 def find_schedules(page: _Page, year: int, url: str) -> tuple[list[SchedulePage], list[str]]:
@@ -332,7 +359,8 @@ def find_schedules(page: _Page, year: int, url: str) -> tuple[list[SchedulePage]
     if sorted(f.kind for f in found) != ["household", "packaging"]:
         raise NotListed(
             f"{year} m.: schedules of {sorted(f.kind for f in found)}, expected mixed waste "
-            "and packaging"
+            "and packaging",
+            warnings,
         )
     return found, warnings
 
@@ -342,11 +370,18 @@ def _year_pages(
 ) -> tuple[list[SchedulePage], list[str]]:
     page = _Page.read(get(url))
     _check(page, f"{year} m.", year, url)
-    sorting_url, warnings = find_sorting(page, year, url)
-    sorting = _Page.read(get(sorting_url))
-    text = next(t for h, t in page.children if urljoin(url, h) == sorting_url)
-    _check(sorting, text, year, sorting_url)
-    schedules, more = find_schedules(sorting, year, sorting_url)
+    warnings: list[str] = []
+    try:
+        _nothing_else(page, year)
+        sorting_url, warnings = find_sorting(page, year, url)
+        sorting = _Page.read(get(sorting_url))
+        text = next(t for h, t in page.children if urljoin(url, h) == sorting_url)
+        _check(sorting, text, year, sorting_url)
+        _nothing_else(sorting, year)
+        schedules, more = find_schedules(sorting, year, sorting_url)
+    except NotListed as error:
+        error.warnings = warnings + error.warnings
+        raise
     return schedules, warnings + more
 
 
@@ -402,7 +437,7 @@ def _download(
         except NotListed as error:
             if year <= today.year or year == chosen[0][0]:
                 raise
-            warnings.append(f"{error}; the page of {year} isn't read yet")
+            warnings += [*error.warnings, f"{error}; the page of {year} isn't read yet"]
             continue
         warnings += more
         sources += [(page, checked(page.url)) for page in pages]
