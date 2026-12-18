@@ -192,6 +192,33 @@ SECTION = (
     '</div><div class="topic-description"><table><tr><td>2027 m.</td><td>Dienos</td></tr>'
     "<tr><td>Sausis</td><td>05</td></tr></table></div></div>"
 )
+UNTITLED = (
+    '<div class="topic-title-wrapper"><div class="topic-title"><h4 class="text"></h4></div>'
+    '<div class="topic-description"><p>Sausio 5 d.</p></div></div>'
+)
+# A schedule as a picture, a file or a frame: what eku.lt's other pages publish so (a PDF
+# linked by its icon alone, as its heating schedules are).
+UPLOADS = "/data/public/uploads/2026/12"
+MEDIA = {
+    f'<p><img src="{UPLOADS}/grafikas-2027.png" alt=""></p>': f"<img {UPLOADS}/grafikas-2027.png>",
+    f'<p><a href="{UPLOADS}/grafikas-2027.pdf"><img src="/images/pdf.png"></a></p>': (
+        f"<a {UPLOADS}/grafikas-2027.pdf>"
+    ),
+    '<iframe src="https://docs.google.com/x/preview"></iframe>': (
+        "<iframe https://docs.google.com/x/preview>"
+    ),
+    f'<embed src="{UPLOADS}/grafikas-2027.pdf" type="application/pdf">': (
+        f"<embed {UPLOADS}/grafikas-2027.pdf>"
+    ),
+    f'<object data="{UPLOADS}/grafikas-2027.pdf"></object>': (
+        f"<object {UPLOADS}/grafikas-2027.pdf>"
+    ),
+}
+
+
+def own(title, what):
+    page = f"2027 m.: content of its own on the page '{title}'"
+    return f"{page}: {what!r}; the page of 2027 isn't read yet"
 
 
 def test_what_comes_on_the_empty_page_isnt_hidden_by_its_known_warning():
@@ -206,59 +233,66 @@ def test_what_comes_on_the_empty_page_isnt_hidden_by_its_known_warning():
         assert [f.year for f, _ in files] == [2026, 2026]
         return warnings
 
+    def new(get):
+        found = warnings_of(get)
+        assert status.new_warnings(found, known) == [w for w in found if w != EMPTY_2027]
+        return found
+
     # The households that don't sort: not read, the known warning stays.
     not_read = linking(page_2027, 681, "Nerūšiuoju buitinių atliekų")
     assert warnings_of(with_2027(not_read)) == [EMPTY_2027]
     # A notice on the page itself.
     notice = said(page_2027, "<p>Grafikai bus paskelbti vėliau.</p>")
-    found = warnings_of(with_2027(notice))
-    assert found == [
-        "2027 m.: text of its own on the page '2027 m.': 'Grafikai bus paskelbti vėliau.'; the "
-        "page of 2027 isn't read yet"
-    ]
-    assert status.new_warnings(found, known) == found
-    with pytest.raises(elektrenai.NotListed, match="text of its own on the page '2027 m.'"):
+    assert new(with_2027(notice)) == [own("2027 m.", "Grafikai bus paskelbti vėliau.")]
+    with pytest.raises(elektrenai.NotListed, match="content of its own on the page '2027 m.'"):
         elektrenai.download(date(2027, 1, 5), 31, with_2027(notice))
-    # A schedule on the page itself, not under the households that sort.
-    found = warnings_of(with_2027(said(page_2027, SECTION)))
-    assert found == [
-        "2027 m.: text of its own on the page '2027 m.': 'Gilučių k.'; the page of 2027 isn't "
-        "read yet"
+    # A schedule on the page itself, not under the households that sort; a section without a
+    # title.
+    assert new(with_2027(said(page_2027, SECTION))) == [own("2027 m.", "Gilučių k.")]
+    assert new(with_2027(said(page_2027, UNTITLED))) == [
+        own("2027 m.", "a section without a title")
     ]
-    assert status.new_warnings(found, known) == found
+    # A picture, a file or a frame on the page itself.
+    for html, what in MEDIA.items():
+        assert new(with_2027(said(page_2027, html))) == [own("2027 m.", what)]
     # A schedule linked by the page itself: a page of no kind we read, besides.
     linked = linking(page_2027, 682, "Buitinių atliekų išvežimo grafikas")
-    found = warnings_of(with_2027(linked))
-    assert found == [f"2027 m.: a page of no kind we read: '{HOUSEHOLD}'", EMPTY_2027]
-    assert status.new_warnings(found, known) == found[:1]
-    # The page of the households that sort, with no schedules linked yet, or with a notice of
-    # its own besides them.
+    no_kind = f"2027 m.: a page of no kind we read: '{HOUSEHOLD}'"
+    assert new(with_2027(linked)) == [no_kind, EMPTY_2027]
+    # Two pages of the households that sort, and another link.
     sorting_listed = linking(page_2027, 680, "Rūšiuoju buitinės atliekas")
+    twice = linking(linking(sorting_listed, 684, "Rūšiuoju buitinės atliekas"), 682, HOUSEHOLD)
+    assert new(with_2027(twice)) == [
+        no_kind,
+        "2027 m.: 2 pages of the households that sort their waste; the page of 2027 isn't read yet",
+    ]
+    # The page of the households that sort with no schedules linked yet: nothing to read yet,
+    # the known warning; with one of the two, or another link, or content of its own: new.
     sorting = fixture("elektrenai/2026-rusiuoju.html").replace(b"2026 m.", b"2027 m.")
     start = sorting.index(b'<ul class="menu-list">', sorting.index(b'"childlist_cont"')) + 22
     empty = sorting[:start] + sorting[sorting.index(b"</ul>", start) :]
-    found = warnings_of(with_2027(sorting_listed, empty))
-    assert found == [
-        "2027 m.: schedules of [], expected mixed waste and packaging; the page of 2027 isn't "
-        "read yet"
+    assert warnings_of(with_2027(sorting_listed, empty)) == [EMPTY_2027]
+    one = sorting[: sorting.index(b"<li", start)] + sorting[sorting.index(b"</li>", start) + 5 :]
+    assert new(with_2027(sorting_listed, one)) == [
+        "2027 m.: schedules of ['packaging'], expected mixed waste and packaging; the page of "
+        "2027 isn't read yet"
     ]
-    assert status.new_warnings(found, known) == found
-    # Other links besides on either page: said too.
-    found = warnings_of(with_2027(linking(sorting_listed, 682, HOUSEHOLD), empty))
-    assert found[0] == f"2027 m.: a page of no kind we read: '{HOUSEHOLD}'"
-    assert found[1:] == [warnings_of(with_2027(sorting_listed, empty))[0]]
-    found = warnings_of(with_2027(sorting_listed, linking(empty, 683, "Grafikas 2027")))
-    assert found[0] == "2027 m.: a page of no kind we read: 'Grafikas 2027'"
+    assert new(with_2027(sorting_listed, linking(one, 683, "Grafikas 2027")))[0] == (
+        "2027 m.: a page of no kind we read: 'Grafikas 2027'"
+    )
+    assert new(with_2027(linking(sorting_listed, 682, HOUSEHOLD), empty)) == [no_kind, EMPTY_2027]
+    assert new(with_2027(sorting_listed, linking(empty, 683, "Grafikas 2027"))) == [
+        "2027 m.: a page of no kind we read: 'Grafikas 2027'",
+        EMPTY_2027,
+    ]
+    title = "Rūšiuoju buitinės atliekas"
     noted = said(sorting, "<p>Grafikai galioja nuo sausio 1 d.</p>")
-    found = warnings_of(with_2027(sorting_listed, noted))
-    assert found == [
-        "2027 m.: text of its own on the page 'Rūšiuoju buitinės atliekas': 'Grafikai galioja "
-        "nuo sausio 1 d.'; the page of 2027 isn't read yet"
-    ]
-    assert status.new_warnings(found, known) == found
+    assert new(with_2027(sorting_listed, noted)) == [own(title, "Grafikai galioja nuo sausio 1 d.")]
+    picture, what = next(iter(MEDIA.items()))
+    assert new(with_2027(sorting_listed, said(empty, picture))) == [own(title, what)]
 
 
-def test_this_years_pages_with_text_of_their_own_fail():
+def test_this_years_pages_with_content_of_their_own_fail():
     def changing(number, text):
         def get(url, timeout=0):
             return said(serve(url), text) if url.endswith(number) else serve(url)
@@ -267,10 +301,13 @@ def test_this_years_pages_with_text_of_their_own_fail():
 
     # The page of 2026 and its page of the households that sort.
     for number in ("/652", "/654"):
-        with pytest.raises(elektrenai.NotListed, match="text of its own on the page '.*': 'Graf"):
-            elektrenai.download(TODAY, 31, changing(number, "<p>Grafikas keisis.</p>"))
-        with pytest.raises(elektrenai.NotListed, match="text of its own on the page '.*': 'Gilu"):
-            elektrenai.download(TODAY, 31, changing(number, SECTION))
+        for html, what in [
+            ("<p>Grafikas keisis.</p>", "Grafikas keisis."),
+            (SECTION, "Gilučių k."),
+            *MEDIA.items(),
+        ]:
+            with pytest.raises(elektrenai.NotListed, match=re.escape(f": {what!r}")):
+                elektrenai.download(TODAY, 31, changing(number, html))
 
 
 def test_a_page_titled_otherwise_or_of_another_year_fails():
