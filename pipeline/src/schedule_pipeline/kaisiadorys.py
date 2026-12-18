@@ -73,8 +73,17 @@ both (Kaišiadorys has some streets twice). So are rows that write a street of K
 without the initial the register gives it ("Kudirkos g." for V. Kudirkos g.) next to rows that
 write it out, when each kind's dates of the one are among the other's (same_street).
 
-Strict: a page without the nonce, an answer that isn't the year's data, a date that doesn't
-exist and too few rows or places fail the build; the daily job then keeps yesterday's folder.
+A day of the data that doesn't exist in its month (day 119 of January, 30 February, a day that
+isn't a whole number) is the provider's typo: that date is left out of its row, with a warning
+that names the place, the kind, the month and the day as given. It is never guessed (119 isn't
+read as 19): the row's other dates and every other row are read as every day. Impossible days
+that aren't such isolated typos are another format, and fail the build: more than one in
+IMPOSSIBLE_SHARE of a kind's days of a year, or a row none of whose days exist (leaving it out
+would take the place's schedule of that kind away without the data saying so).
+
+Strict: a page without the nonce, an answer that isn't the year's data, impossible days that
+aren't isolated and too few rows or places fail the build; the daily job then keeps yesterday's
+folder.
 
 Writes <out>/schedule.json and <out>/addresses.json in the format of the Vilniaus r. files.
 Run: python -m schedule_pipeline.kaisiadorys --out ../site/kaisiadoriu-r
@@ -182,6 +191,27 @@ _ELDERSHIP_WORDS = {"m": ("miesto", ""), "apyl": ("apylinkes",)}
 _TYPE_AT_END = re.compile(r"\b(?:k|vs|mstl|m)\.$")
 # Places of a cell, comma-separated, not inside brackets.
 _PLACE_SEPARATOR = re.compile(r"\s*,\s*(?![^()]*\))")
+# Impossible days of a year's answer are typos, left out with a warning, while they are at most
+# one in this many of a kind's days of the year (at least one is a typo however few the days):
+# the 18 December 2026 answers have 1 of 2,892 (2027, packaging: day 119 of January) and 0 of
+# 14,852 (2026; its fewest, green waste, 193 days). More is another format, which fails the
+# build: months counted from 0 make every January and every 31st impossible (over 8 %), days of
+# the year or dates as text nearly all of them.
+IMPOSSIBLE_SHARE = 100
+_MONTHS = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
 
 
 class Year(SourceFile):
@@ -362,8 +392,47 @@ def _weekday(dates: set[date]) -> str | None:
     return WEEKDAY_NAMES[days.pop()] if len(days) == 1 else None
 
 
+def _number(value: object) -> int | None:
+    """A month or a day as the answer gives it: a whole number (19, "19", 19.0); None for
+    anything else (19.5, true, "19a"), which is no day of any month."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+    if not isinstance(value, int | str):
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
+def _date(year: int, month: object, day: object) -> date | None:
+    """The date of a day of a month of the answer; None if there is no such date."""
+    number, of = _number(day), _number(month)
+    if number is None or of is None:
+        return None
+    try:
+        return date(year, of, number)
+    except ValueError:
+        return None
+
+
+def _impossible(year: int, month: object, day: object) -> str:
+    """An impossible day as the answer gives it: "day 119 of January 2027"."""
+    of = _number(month)
+    period = (
+        f"{_MONTHS[of - 1]} {year}"
+        if of is not None and 1 <= of <= 12
+        else f"month {json.dumps(month, ensure_ascii=False)} of {year}"
+    )
+    return f"day {json.dumps(day, ensure_ascii=False)} of {period}"
+
+
 def parse_file(source: SourceFile, content: bytes) -> ParseResult:
-    """The rows of one kind of one year: a row per location, with its dates."""
+    """The rows of one kind of one year: a row per location, with its dates. An impossible day
+    is left out of its row with a warning while such days are isolated typos; otherwise the
+    file fails (the module's docstring)."""
     assert isinstance(source, Year)
     data = _data(content, source.year)
     schedules = data["schedules"] or {}
@@ -379,6 +448,8 @@ def parse_file(source: SourceFile, content: bytes) -> ParseResult:
         warnings += [f"waste type „{name}“ isn't read" for name in unknown_types]
     areas: list[Area] = []
     not_homes: list[str] = []
+    impossible: list[str] = []
+    days_read = 0
     for location_id, by_type in schedules.items():
         location = locations.get(location_id)
         if location is None:
@@ -387,22 +458,29 @@ def parse_file(source: SourceFile, content: bytes) -> ParseResult:
             )
         name = clean_text(location["name"])
         district = clean_text(location.get("seniunija_name")) or None
+        where = name + (f" ({district} sen.)" if district else "")
         if _NOT_HOMES.search(name):
-            not_homes.append(name + (f" ({district} sen.)" if district else ""))
+            not_homes.append(where)
             continue
         for type_id, months in by_type.items():
             kind = kind_of(types.get(type_id, type_id))
             if kind != source.kind:
                 continue
             dates = set()
+            bad = []
             for month, days in months.items():
                 for day in days:
-                    try:
-                        dates.add(date(source.year, int(month), int(day)))
-                    except ValueError as error:
-                        raise ValueError(
-                            f"{name}: day {day} of {source.year}-{month} ({error})"
-                        ) from error
+                    days_read += 1
+                    if found := _date(source.year, month, day):
+                        dates.add(found)
+                    else:
+                        bad.append(_impossible(source.year, month, day))
+            if bad and not dates:
+                raise ValueError(
+                    f"{where}: {source.kind}: none of the days of {source.year} exists: "
+                    + ", ".join(bad)
+                )
+            impossible += [f"{where}: {source.kind}: {b} doesn't exist; left out" for b in bad]
             if dates:
                 areas.append(
                     Area(
@@ -414,6 +492,13 @@ def parse_file(source: SourceFile, content: bytes) -> ParseResult:
                         provider=PROVIDER_ID,
                     )
                 )
+    if len(impossible) > max(1, days_read // IMPOSSIBLE_SHARE):
+        raise ValueError(
+            f"the data of {source.year}: {source.kind}: {len(impossible)} of {days_read} days"
+            f" don't exist (more than 1 in {IMPOSSIBLE_SHARE}: not typos); the first: "
+            + impossible[0]
+        )
+    warnings += impossible
     if not_homes and source.first:
         warnings.append("rows that aren't homes left out: " + "; ".join(sorted(set(not_homes))))
     return ParseResult(areas, warnings)
