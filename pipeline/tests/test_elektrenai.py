@@ -129,12 +129,185 @@ def test_a_later_years_page_without_its_schedules_yet_is_left_out():
 
     files, warnings = elektrenai.download(TODAY, 31, get)
     assert [f.year for f, _ in files] == [2026, 2026]
-    assert warnings == [
-        "2027 m.: 0 pages of the households that sort their waste; the page of 2027 isn't read yet"
-    ]
+    assert warnings == [EMPTY_2027]
     # This year's page without them fails.
     with pytest.raises(elektrenai.NotListed):
         elektrenai.download(date(2027, 1, 5), 31, get)
+
+
+# The list of years and the page of 2027 as eku.lt had them on 18 December 2026: 2027 listed
+# bulky waste alone ("Didelių gabaritų atliekų surinkimo grafikai", not read).
+DECEMBER_2026 = {"569": "grafikai-2026-12-18.html", "671": "2027.html"}
+EMPTY_2027 = (
+    "2027 m.: its page lists no schedules of the households that sort their waste yet; the page "
+    "of 2027 isn't read yet"
+)
+
+
+def serve_december(url, timeout=0):
+    number = url.rsplit("/", 1)[-1]
+    return fixture(f"elektrenai/{DECEMBER_2026[number]}") if number in DECEMBER_2026 else serve(url)
+
+
+def test_next_years_page_with_bulky_waste_alone():
+    files, warnings = elektrenai.download(date(2026, 12, 18), 31, serve_december)
+    assert [(f.year, f.kind) for f, _ in files] == [(2026, "household"), (2026, "packaging")]
+    assert warnings == [EMPTY_2027]
+    # From 1 January the build fails until the page lists them.
+    with pytest.raises(elektrenai.NotListed, match="lists no schedules of the households that"):
+        elektrenai.download(date(2027, 1, 5), 31, serve_december)
+
+
+def with_2027(page_2027, sorting=None):
+    """The pages of 18 December 2026 with another page of 2027 (and a page of the households
+    that sort of 2027, at /680)."""
+
+    def get(url, timeout=0):
+        if url.endswith("/671"):
+            return page_2027
+        if url.endswith("/680") and sorting is not None:
+            return sorting
+        return serve_december(url)
+
+    return get
+
+
+def said(html, text):
+    """A page with `text` in its content, before its list of pages."""
+    at = b'<div class="childlist_cont">'
+    assert html.count(at) == 1
+    return html.replace(at, text.encode() + at)
+
+
+def linking(html, number, text):
+    """A page whose list of pages links one more, first."""
+    start = html.index(b'<ul class="menu-list">', html.index(b'"childlist_cont"')) + 22
+    link = f'<li><a href="/x/2027-m./{number}"><span class="text">{text}</span></a></li>'
+    return html[:start] + link.encode() + html[start:]
+
+
+# A section of a schedule, as the schedule pages have them.
+SECTION = (
+    '<div class="topic-title-wrapper"><div class="topic-title"><h4 class="text">Gilučių k.</h4>'
+    '</div><div class="topic-description"><table><tr><td>2027 m.</td><td>Dienos</td></tr>'
+    "<tr><td>Sausis</td><td>05</td></tr></table></div></div>"
+)
+UNTITLED = (
+    '<div class="topic-title-wrapper"><div class="topic-title"><h4 class="text"></h4></div>'
+    '<div class="topic-description"><p>Sausio 5 d.</p></div></div>'
+)
+# A schedule as a picture, a file or a frame: what eku.lt's other pages publish so (a PDF
+# linked by its icon alone, as its heating schedules are).
+UPLOADS = "/data/public/uploads/2026/12"
+MEDIA = {
+    f'<p><img src="{UPLOADS}/grafikas-2027.png" alt=""></p>': f"<img {UPLOADS}/grafikas-2027.png>",
+    f'<p><a href="{UPLOADS}/grafikas-2027.pdf"><img src="/images/pdf.png"></a></p>': (
+        f"<a {UPLOADS}/grafikas-2027.pdf>"
+    ),
+    '<iframe src="https://docs.google.com/x/preview"></iframe>': (
+        "<iframe https://docs.google.com/x/preview>"
+    ),
+    f'<embed src="{UPLOADS}/grafikas-2027.pdf" type="application/pdf">': (
+        f"<embed {UPLOADS}/grafikas-2027.pdf>"
+    ),
+    f'<object data="{UPLOADS}/grafikas-2027.pdf"></object>': (
+        f"<object {UPLOADS}/grafikas-2027.pdf>"
+    ),
+}
+
+
+def own(title, what):
+    page = f"2027 m.: content of its own on the page '{title}'"
+    return f"{page}: {what!r}; the page of 2027 isn't read yet"
+
+
+def test_what_comes_on_the_empty_page_isnt_hidden_by_its_known_warning():
+    """The warning about the empty page of 2027, acknowledged in known-warnings.json, holds only
+    while the page lists nothing we read: whatever else it gets is read, or warned about in
+    other words (new: ScheduleDataNewWarnings), or fails the build from 1 January."""
+    known = {EMPTY_2027}
+    page_2027 = fixture("elektrenai/2027.html")
+
+    def warnings_of(get):
+        files, warnings = elektrenai.download(date(2026, 12, 18), 31, get)
+        assert [f.year for f, _ in files] == [2026, 2026]
+        return warnings
+
+    def new(get):
+        found = warnings_of(get)
+        assert status.new_warnings(found, known) == [w for w in found if w != EMPTY_2027]
+        return found
+
+    # The households that don't sort: not read, the known warning stays.
+    not_read = linking(page_2027, 681, "Nerūšiuoju buitinių atliekų")
+    assert warnings_of(with_2027(not_read)) == [EMPTY_2027]
+    # A notice on the page itself.
+    notice = said(page_2027, "<p>Grafikai bus paskelbti vėliau.</p>")
+    assert new(with_2027(notice)) == [own("2027 m.", "Grafikai bus paskelbti vėliau.")]
+    with pytest.raises(elektrenai.NotListed, match="content of its own on the page '2027 m.'"):
+        elektrenai.download(date(2027, 1, 5), 31, with_2027(notice))
+    # A schedule on the page itself, not under the households that sort; a section without a
+    # title.
+    assert new(with_2027(said(page_2027, SECTION))) == [own("2027 m.", "Gilučių k.")]
+    assert new(with_2027(said(page_2027, UNTITLED))) == [
+        own("2027 m.", "a section without a title")
+    ]
+    # A picture, a file or a frame on the page itself.
+    for html, what in MEDIA.items():
+        assert new(with_2027(said(page_2027, html))) == [own("2027 m.", what)]
+    # A schedule linked by the page itself: a page of no kind we read, besides.
+    linked = linking(page_2027, 682, "Buitinių atliekų išvežimo grafikas")
+    no_kind = f"2027 m.: a page of no kind we read: '{HOUSEHOLD}'"
+    assert new(with_2027(linked)) == [no_kind, EMPTY_2027]
+    # Two pages of the households that sort, and another link.
+    sorting_listed = linking(page_2027, 680, "Rūšiuoju buitinės atliekas")
+    twice = linking(linking(sorting_listed, 684, "Rūšiuoju buitinės atliekas"), 682, HOUSEHOLD)
+    assert new(with_2027(twice)) == [
+        no_kind,
+        "2027 m.: 2 pages of the households that sort their waste; the page of 2027 isn't read yet",
+    ]
+    # The page of the households that sort with no schedules linked yet: nothing to read yet,
+    # the known warning; with one of the two, or another link, or content of its own: new.
+    sorting = fixture("elektrenai/2026-rusiuoju.html").replace(b"2026 m.", b"2027 m.")
+    start = sorting.index(b'<ul class="menu-list">', sorting.index(b'"childlist_cont"')) + 22
+    empty = sorting[:start] + sorting[sorting.index(b"</ul>", start) :]
+    assert warnings_of(with_2027(sorting_listed, empty)) == [EMPTY_2027]
+    one = sorting[: sorting.index(b"<li", start)] + sorting[sorting.index(b"</li>", start) + 5 :]
+    assert new(with_2027(sorting_listed, one)) == [
+        "2027 m.: schedules of ['packaging'], expected mixed waste and packaging; the page of "
+        "2027 isn't read yet"
+    ]
+    assert new(with_2027(sorting_listed, linking(one, 683, "Grafikas 2027")))[0] == (
+        "2027 m.: a page of no kind we read: 'Grafikas 2027'"
+    )
+    assert new(with_2027(linking(sorting_listed, 682, HOUSEHOLD), empty)) == [no_kind, EMPTY_2027]
+    assert new(with_2027(sorting_listed, linking(empty, 683, "Grafikas 2027"))) == [
+        "2027 m.: a page of no kind we read: 'Grafikas 2027'",
+        EMPTY_2027,
+    ]
+    title = "Rūšiuoju buitinės atliekas"
+    noted = said(sorting, "<p>Grafikai galioja nuo sausio 1 d.</p>")
+    assert new(with_2027(sorting_listed, noted)) == [own(title, "Grafikai galioja nuo sausio 1 d.")]
+    picture, what = next(iter(MEDIA.items()))
+    assert new(with_2027(sorting_listed, said(empty, picture))) == [own(title, what)]
+
+
+def test_this_years_pages_with_content_of_their_own_fail():
+    def changing(number, text):
+        def get(url, timeout=0):
+            return said(serve(url), text) if url.endswith(number) else serve(url)
+
+        return get
+
+    # The page of 2026 and its page of the households that sort.
+    for number in ("/652", "/654"):
+        for html, what in [
+            ("<p>Grafikas keisis.</p>", "Grafikas keisis."),
+            (SECTION, "Gilučių k."),
+            *MEDIA.items(),
+        ]:
+            with pytest.raises(elektrenai.NotListed, match=re.escape(f": {what!r}")):
+                elektrenai.download(TODAY, 31, changing(number, html))
 
 
 def test_a_page_titled_otherwise_or_of_another_year_fails():
