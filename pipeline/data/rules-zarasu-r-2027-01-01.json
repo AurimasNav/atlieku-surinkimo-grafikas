@@ -1,11 +1,12 @@
 {
   "url": "https://www.zarasai.lt/data/public/uploads/2026/12/1.-misrios.pdf",
   "sha256": "4e03c668d4931694d646102c2d43c5a4b95ee49a472e1a14c15b33e8c8aaf4c3",
+  "imagesSha256": "f569b9ac2a99710b08e7afb06c3b867078606bd51e5e53d86fbab993205b3626",
   "title": "ZARASŲ RAJ. MIŠRIŲ KOMUNALINIŲ ATLIEKŲ IŠVEŽIMO GRAFIKAS 2027 m.",
   "approved": "2026-11-25",
   "transcribed": "2026-12-04",
   "notes": [
-    "A transcription of the scan (3 pages, no text layer) that the municipality's page links as the mixed waste schedule from 2027-01-01; schedule_pipeline.zarasai reads it while the scan's SHA-256 is this one.",
+    "A transcription of the scan (3 pages, no text layer) that the municipality's page links as the mixed waste schedule from 2027-01-01; schedule_pipeline.zarasai reads it while the scan is this one: found by the SHA-256 of the file ('sha256') or, saved again, by that of the images its pages draw ('imagesSha256', zarasai.scan_images).",
     "A rule per paragraph of the scan, in its order: its words as printed ('rule'), the weekday and the weeks of the month they give (-1: the last), and the places after each eldership printed in bold.",
     "Places are split at the scan's commas and semicolons and at 'ir' between places; house numbers stay with the street or village before them. Spellings are as printed ('Veselavos k' without its dot, 'Grybinės k. 15,16.' with one after its houses); the full stop after the last place of a paragraph is left out. 'Dumblynės k.' ends a line at the table's border, where the comma before 'Pakerių k.' would be.",
     "Checked against the scan: each paragraph read again from a crop of the page at 200 dpi and compared word by word with this file; the differences from the 2026 scan were looked up in both scans."

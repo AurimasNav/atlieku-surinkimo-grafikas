@@ -24,12 +24,18 @@ the month it is emptied on, then its places after each eldership, printed in bol
     PIRMAS MĖN. PIRMADIENIS     Imbrado sen. Avilių mstl., ... Dusetų sen. Antazavės mstl., ...
 
 Each scan is transcribed in pipeline/data/rules-zarasu-r-<day>.json (RULES_DIR, RULES_GLOB;
-<day> the one its link names) with its address and SHA-256. Every day the build downloads the
-scans the page links and looks up each one's transcription by its hash. The rules become dates
+<day> the one its link names) with its address and two hashes: the SHA-256 of the file
+(`sha256`) and that of the images its pages draw (`imagesSha256`, scan_images), what was
+transcribed. Every day the build downloads the scans the page links and looks up each one's
+transcription by the file's hash, else by its images': the same scan saved again (another PDF
+version, a page turned, new metadata; zarasai.lt re-saved both food waste scans so in December
+2026) is still read, and a change in any image is not. A page with anything but its images on
+it (text, lines, boxes, comments) gives no images hash (`imagesSha256` null): that scan is
+found by its file's hash alone. The rules become dates
 (Rule, with svara.Rule's nth weekday of the month) from `--keep-days` ago (or the day the scan
 applies from) to the day before the next scan applies, the last one to HORIZON_DAYS ahead: rules
 don't end, so mixed waste never runs out. A scan no transcription has (a new or a changed one)
-fails the build ("the published scan … changed or is new (hash …); transcribe it in
+fails the build ("the published scan … changed or is new (hash …, images …); transcribe it in
 pipeline/data/rules-zarasu-r-<day>.json") and the workflow keeps yesterday's folder, so
 ScheduleDataStale tells the owner to transcribe it (CONTRIBUTING.md). The scans say nothing
 about holidays: a pickup on a public holiday stays where its rule puts it.
@@ -38,11 +44,11 @@ about holidays: a pickup on a public holiday stays where its rule puts it.
 18": the 8th and the 18th) and the addresses, the streets of Zarasai with individual houses
 ("Zarasų miestas: Aukštaičių g., ...") and then a paragraph of settlements ("Dusetų m., Dusetų
 vs., ..."). Each scan is transcribed in pipeline/data/food-zarasu-r-<day>.json (FOOD_GLOB),
-found by its SHA-256 as the mixed waste scans are. Each paragraph of streets and each settlement
+found by its hashes as the mixed waste scans are. Each paragraph of streets and each settlement
 is a row of its own: next year's scan continues this year's rows of the places it still names
 (tratc.combine), so they get next year's dates before 1 January, and a place it no longer names
 keeps this year's dates only. A food waste scan no transcription has gives a warning ("... the
-food waste scan changed or is new (hash ...); transcribe it in
+food waste scan changed or is new (hash ..., images ...); transcribe it in
 pipeline/data/food-zarasu-r-<day>.json"), new to monitoring, so ScheduleDataNewWarnings tells
 the owner to transcribe it; its rows are left out and the other kinds are still built. So does
 a page without a food waste file to read. The page says the food waste fee is part of the waste
@@ -102,6 +108,7 @@ from typing import NamedTuple
 from urllib.parse import unquote, urljoin, urlsplit
 
 import pdfplumber
+from pdfminer.pdftypes import resolve1
 
 from . import aratc, build, failure, http, maatc, raseiniai, snapshot, svara, tratc
 from .dates import WEEKDAY_NAMES, month_end
@@ -116,7 +123,7 @@ LABEL = "Zarasų r."
 # Dusetų sen.
 ELDERSHIPS = frozenset({"Dusetų", "Imbrado", "Salako", "Turmanto", "Zarasų"})
 # The transcriptions of the mixed waste scans, a file per scan named by the day its link says
-# it applies from (rules-zarasu-r-2026-01-01.json), found by the scan's SHA-256.
+# it applies from (rules-zarasu-r-2026-01-01.json), found by the scan's hashes (scan_of).
 RULES_DIR = snapshot.DATA_DIR
 RULES_GLOB = "rules-zarasu-r-*.json"
 RULES_PATH = "pipeline/data/rules-zarasu-r-<day>.json"
@@ -293,6 +300,90 @@ def sections(name: str) -> list[tuple[str, list[str]]]:
     return [(eldership, _SPLIT.split(body.strip())) for eldership, body in pairs]
 
 
+# --- the scans -------------------------------------------------------------------
+
+# A hash as the transcriptions write it: SHA-256 in 64 lower-case hex digits.
+_HASH = re.compile(r"[0-9a-f]{64}")
+
+
+def scan_images(content: bytes) -> str | None:
+    """The SHA-256 of what a scan's transcription is read from: the images its pages draw,
+    page by page in order, each by its size in pixels and its data as pdfminer decodes it (a
+    JPEG's bytes as stored; a lossless packing such as Flate undone, so packing it again
+    changes nothing). The page's turn (/Rotate), its boxes, the PDF's version, its metadata and
+    the way its objects are stored are not part of it: the same scan saved again keeps the
+    hash, while a change in any image, or a page added, left out or moved, changes it. None for
+    a file that isn't a PDF, without pages, with a page that draws no image (not a scan) or
+    anything besides its images (text, lines, boxes) or has annotations (what was transcribed
+    may then be more than the images, e.g. a date typed over the scan), or with an image that
+    can't be read: such a file is found by its own SHA-256 only."""
+    try:
+        with pdfplumber.open(io.BytesIO(content)) as pdf:
+            if not pdf.pages:
+                return None
+            digest = hashlib.sha256()
+            for page in pdf.pages:
+                drawn = {kind for kind, objects in page.objects.items() if objects}
+                if drawn != {"image"} or page.annots:
+                    return None
+                images = page.images
+                digest.update(f"page {page.page_number}: {len(images)} images\n".encode())
+                for image in images:
+                    stream = image["stream"]
+                    data = stream.get_data()
+                    width = resolve1(stream.get_any(("W", "Width")))
+                    height = resolve1(stream.get_any(("H", "Height")))
+                    digest.update(f"{width}x{height}, {len(data)} bytes\n".encode())
+                    digest.update(data)
+            return digest.hexdigest()
+    except Exception:  # a file it can't read (pdfminer raises many kinds): no scan
+        return None
+
+
+def scan_of[T](found: dict[str, T], content: bytes) -> tuple[T | None, str]:
+    """The transcription of a scan in `found` (transcriptions() or food_transcriptions(), by
+    both hashes of each scan): by the file's SHA-256, else by that of its images (scan_images,
+    the same scan saved again), or None; and the scan's hashes, as the error that asks for a
+    transcription names them ("hash <file's>, images <its images'>")."""
+    digest = hashlib.sha256(content).hexdigest()
+    if digest in found:
+        return found[digest], f"hash {digest}"
+    images = scan_images(content)
+    if images is None:
+        return None, f"hash {digest}"
+    return found.get(images), f"hash {digest}, images {images}"
+
+
+def _hashes(data: dict, name: str) -> tuple[str, str | None]:
+    """A transcription's hashes of its scan: the file's (`sha256`) and its images'
+    (`imagesSha256`, scan_images; null for a scan it gives none for, whose error names the
+    file's hash alone). Strict: either missing, of other digits, or the two the same (the
+    file's hash written twice) raise ValueError."""
+    file, images = data.get("sha256"), data.get("imagesSha256")
+    if (
+        "imagesSha256" not in data
+        or not isinstance(file, str)
+        or not _HASH.fullmatch(file)
+        or (images is not None and (not isinstance(images, str) or not _HASH.fullmatch(images)))
+        or file == images
+    ):
+        raise ValueError(f"{name}: sha256 {file!r}, imagesSha256 {images!r}")
+    return file, images
+
+
+def _add[T: (Transcription, FoodTranscription)](
+    found: dict[str, T], transcription: T, path: Path
+) -> None:
+    """Adds a transcription to `found` by both its hashes (the file's alone if its images have
+    none). Two of the same scan (either hash) raise ValueError."""
+    keys = [h for h in (transcription.sha256, transcription.images_sha256) if h is not None]
+    if any(key in found for key in keys):
+        url = transcription.url
+        raise ValueError(f"pipeline/data/{path.name}: a second transcription of {url}")
+    for key in keys:
+        found[key] = transcription
+
+
 @dataclass(frozen=True)
 class MixedRule:
     """A rule of the transcription: its words, what they mean, and its row's name, its places
@@ -307,10 +398,12 @@ class MixedRule:
 class Transcription:
     url: str
     sha256: str
+    # None: a scan scan_images gives no hash for, found by the file's alone.
+    images_sha256: str | None
     rules: tuple[MixedRule, ...]
 
 
-_TOP_KEYS = {"url", "sha256", "title", "approved", "transcribed", "notes", "rules"}
+_TOP_KEYS = {"url", "sha256", "imagesSha256", "title", "approved", "transcribed", "notes", "rules"}
 _RULE_KEYS = {"rule", "weekday", "weeks", "places"}
 
 
@@ -320,14 +413,15 @@ def rules_files() -> list[Path]:
 
 
 def load_rules(path: Path) -> Transcription:
-    """The transcription of one mixed waste scan. Strict: other keys, a rule in other words or
-    whose words aren't its weekday and weeks, an eldership the municipality doesn't have, places
-    of no known kind, a place that would be read as two, and two rules of the same places raise
-    ValueError."""
+    """The transcription of one mixed waste scan. Strict: other keys, hashes of other digits
+    (_hashes), a rule in other words or whose words aren't its weekday and weeks, an eldership
+    the municipality doesn't have, places of no known kind, a place that would be read as two,
+    and two rules of the same places raise ValueError."""
     data = json.loads(path.read_text(encoding="utf-8"))
     name = f"pipeline/data/{path.name}"
-    if set(data) - _TOP_KEYS or not re.fullmatch(r"[0-9a-f]{64}", data["sha256"]):
-        raise ValueError(f"{name}: keys {sorted(data)}, sha256 {data.get('sha256')!r}")
+    if set(data) - _TOP_KEYS:
+        raise ValueError(f"{name}: keys {sorted(data)}")
+    file, images = _hashes(data, name)
     rules: list[MixedRule] = []
     for entry in data["rules"]:
         where = f"{name}: {entry.get('rule')!r}"
@@ -354,18 +448,16 @@ def load_rules(path: Path) -> Transcription:
         rules.append(MixedRule(entry["rule"], rule, " ".join(texts)))
     if len({r.name for r in rules}) != len(rules):
         raise ValueError(f"{name}: two rules of the same places")
-    return Transcription(data["url"], data["sha256"], tuple(rules))
+    return Transcription(data["url"], file, images, tuple(rules))
 
 
 def transcriptions(paths: list[Path] | None = None) -> dict[str, Transcription]:
-    """The transcriptions of the scans (rules_files()), by the scan's SHA-256. Each is checked
-    (load_rules); two of the same scan raise ValueError."""
+    """The transcriptions of the scans (rules_files()), by both hashes of each scan (the file's
+    and its images', scan_of). Each is checked (load_rules); two of the same scan raise
+    ValueError."""
     found: dict[str, Transcription] = {}
     for path in rules_files() if paths is None else paths:
-        rules = load_rules(path)
-        if rules.sha256 in found:
-            raise ValueError(f"pipeline/data/{path.name}: a second transcription of {rules.url}")
-        found[rules.sha256] = rules
+        _add(found, load_rules(path), path)
     return found
 
 
@@ -378,7 +470,16 @@ _FOOD_DAYS = re.compile(r"\d{1,2}(?: ir \d{1,2})*")
 # A paragraph of the address cell: the streets of a town ("Zarasų miestas: Aukštaičių g., ...")
 # or settlements ("Dusetų m., Dusetų vs., Užtiltės k.").
 _TOWN_STREETS = re.compile(rf"{_WORD}\s+miestas:\s+(?P<streets>.+)")
-_FOOD_KEYS = {"url", "sha256", "title", "approved", "transcribed", "notes", "schedules"}
+_FOOD_KEYS = {
+    "url",
+    "sha256",
+    "imagesSha256",
+    "title",
+    "approved",
+    "transcribed",
+    "notes",
+    "schedules",
+}
 _FOOD_SCHEDULE_KEYS = {"schedule", "kind", "months", "days", "addresses"}
 
 
@@ -396,6 +497,8 @@ class FoodSchedule:
 class FoodTranscription:
     url: str
     sha256: str
+    # None: a scan scan_images gives no hash for, found by the file's alone.
+    images_sha256: str | None
     year: int
     schedules: tuple[FoodSchedule, ...]
 
@@ -436,13 +539,15 @@ def _food_dates(months: list[str], days: list[str], year: int, where: str) -> se
 
 
 def load_food(path: Path) -> FoodTranscription:
-    """The transcription of one food waste scan. Strict: other keys, a title of another kind,
-    schedules out of order, months or days of other words (_food_dates), addresses of no known
-    form (_food_places) and a place in two schedules raise ValueError."""
+    """The transcription of one food waste scan. Strict: other keys, hashes of other digits
+    (_hashes), a title of another kind, schedules out of order, months or days of other words
+    (_food_dates), addresses of no known form (_food_places) and a place in two schedules raise
+    ValueError."""
     data = json.loads(path.read_text(encoding="utf-8"))
     name = f"pipeline/data/{path.name}"
-    if set(data) - _FOOD_KEYS or not re.fullmatch(r"[0-9a-f]{64}", data["sha256"]):
-        raise ValueError(f"{name}: keys {sorted(data)}, sha256 {data.get('sha256')!r}")
+    if set(data) - _FOOD_KEYS:
+        raise ValueError(f"{name}: keys {sorted(data)}")
+    file, images = _hashes(data, name)
     title = _FOOD_TITLE.fullmatch(fold(data["title"]))
     if not title or not data["schedules"]:
         raise ValueError(f"{name}: not a food waste schedule: {data['title']!r}")
@@ -461,18 +566,16 @@ def load_food(path: Path) -> FoodTranscription:
             raise ValueError(f"{where}: no places, or a place named twice")
         seen |= set(places)
         schedules.append(FoodSchedule(frozenset(dates), tuple(places)))
-    return FoodTranscription(data["url"], data["sha256"], year, tuple(schedules))
+    return FoodTranscription(data["url"], file, images, year, tuple(schedules))
 
 
 def food_transcriptions(paths: list[Path] | None = None) -> dict[str, FoodTranscription]:
-    """The transcriptions of the food waste scans (FOOD_GLOB in RULES_DIR), by the scan's
-    SHA-256. Each is checked (load_food); two of the same scan raise ValueError."""
+    """The transcriptions of the food waste scans (FOOD_GLOB in RULES_DIR), by both hashes of
+    each scan, as transcriptions(). Each is checked (load_food); two of the same scan raise
+    ValueError."""
     found: dict[str, FoodTranscription] = {}
     for path in sorted(RULES_DIR.glob(FOOD_GLOB)) if paths is None else paths:
-        food = load_food(path)
-        if food.sha256 in found:
-            raise ValueError(f"pipeline/data/{path.name}: a second transcription of {food.url}")
-        found[food.sha256] = food
+        _add(found, load_food(path), path)
     return found
 
 
@@ -848,7 +951,8 @@ def _get(url: str) -> bytes:
 
 # A copy of the page and the files the daily job reads from it, the scan included, taken from a
 # machine in Lithuania (save_copy, run daily by snapshot.py --copies): zarasai.lt answers
-# GitHub's runners 403, as sirvintos.lt does. The hash check then compares the copy's scan.
+# GitHub's runners 403, as sirvintos.lt does. The hash check (scan_of) then reads the copy's
+# scan.
 COPY_DIR = snapshot.ZARASAI_COPY_DIR
 # The page's reCAPTCHA site key, not kept in the copy either (snapshot.save_site_copy leaves out
 # Google API keys).
@@ -898,16 +1002,15 @@ def save_copy(folder: Path | None = None, today: date | None = None) -> bool:
 
 
 def parse_mixed(source: SourceFile, content: bytes) -> ParseResult:
-    """The rows of the scan's transcription (transcriptions(), by the scan's hash), a row per
-    rule with its dates from `source.start` to `source.end` (a rule without a date in them gives
-    none). A scan no transcription has raises ValidationError."""
-    digest = hashlib.sha256(content).hexdigest()
-    rules = transcriptions().get(digest)
+    """The rows of the scan's transcription (transcriptions(), by the scan's hashes: scan_of),
+    a row per rule with its dates from `source.start` to `source.end` (a rule without a date in
+    them gives none). A scan no transcription has raises ValidationError."""
+    rules, hashes = scan_of(transcriptions(), content)
     if rules is None:
         since = getattr(source, "since", None)
         path = RULES_PATH.replace("<day>", since.isoformat()) if since else RULES_PATH
         raise build.ValidationError(
-            f"the published scan {source.file_name} changed or is new (hash {digest}); "
+            f"the published scan {source.file_name} changed or is new ({hashes}); "
             f"transcribe it in {path}"
         )
     start, end = getattr(source, "start", None), getattr(source, "end", None)
@@ -1049,20 +1152,19 @@ def parse_packaging(source: SourceFile, content: bytes) -> ParseResult:
 
 def parse_food(source: SourceFile, content: bytes) -> ParseResult:
     """The rows of a food waste scan's transcription (food_transcriptions(), by the scan's
-    hash): a row per place of each schedule (FoodSchedule), with its dates from the day the
-    scan applies from (`since`) to `until`. A scan no transcription has, or one transcribed as
-    a schedule of another year than its link names, fails the build if its period has started
-    (`started`), as a mixed waste scan does: the workflow keeps yesterday's folder rather than
-    publish food waste without it. Next year's (posted in December) gives a warning and no rows
-    instead: this year's rows and the other kinds are still built."""
-    digest = hashlib.sha256(content).hexdigest()
-    food = food_transcriptions().get(digest)
+    hashes: scan_of): a row per place of each schedule (FoodSchedule), with its dates from the
+    day the scan applies from (`since`) to `until`. A scan no transcription has, or one
+    transcribed as a schedule of another year than its link names, fails the build if its
+    period has started (`started`), as a mixed waste scan does: the workflow keeps yesterday's
+    folder rather than publish food waste without it. Next year's (posted in December) gives a
+    warning and no rows instead: this year's rows and the other kinds are still built."""
+    food, hashes = scan_of(food_transcriptions(), content)
     since, until = getattr(source, "since", None), getattr(source, "until", None)
     problem = None
     if food is None:
         path = FOOD_PATH.replace("<day>", since.isoformat()) if since else FOOD_PATH
         problem = (
-            f"{source.file_name}: the food waste scan changed or is new (hash {digest}); "
+            f"{source.file_name}: the food waste scan changed or is new ({hashes}); "
             f"transcribe it in {path}"
         )
     elif since and since.year != food.year:
