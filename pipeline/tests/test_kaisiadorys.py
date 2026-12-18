@@ -121,10 +121,6 @@ def test_answers_that_are_not_the_years_data_fail():
             kaisiadorys.parse_file(year, answer)
     with pytest.raises(ValueError, match="the answer is of 2027"):
         kaisiadorys.parse_file(year, empty(2027))
-    data = json.loads(DATA)
-    data["data"]["schedules"]["1125"]["1"]["2"] = [30]
-    with pytest.raises(ValueError, match="Navasodų k.: day 30 of 2026-2"):
-        kaisiadorys.parse_file(year, json.dumps(data).encode())
 
 
 def parse_year(content, year=2026):
@@ -168,6 +164,178 @@ def test_the_rows():
         kaisiadorys.Year(2026, kaisiadorys.PAGE_URL), json.dumps(data).encode()
     )
     assert result.warnings[0] == "waste type „Didžiosios atliekos“ isn't read"
+
+
+# --- days that don't exist -----------------------------------------------------------
+
+# The 2027 answer of 18 December 2026: packaging only, 241 rows of homes with 12 days each (and
+# 2 cemeteries); Vladipolio k. (Kruonio sen., id 1141) has day 119 in January.
+DATA_2027 = fixture("kaisiadorys/data-2027.json")
+VLADIPOLIS = "1141"
+TYPO = "Vladipolio k. (Kruonio sen.): packaging: day 119 of January 2027 doesn't exist; left out"
+
+
+def packaging_2027(change=None):
+    """The rows of the 2027 answer, `change`d first (its data, in place)."""
+    data = json.loads(DATA_2027)
+    if change:
+        change(data["data"])
+    content = json.dumps(data).encode()
+    return kaisiadorys.parse_file(
+        kaisiadorys.Year(2027, kaisiadorys.PAGE_URL, "packaging"), content
+    )
+
+
+def impossible(result):
+    return [w for w in result.warnings if "doesn't exist" in w]
+
+
+def test_a_day_that_doesnt_exist_is_left_out_with_a_warning():
+    """Never guessed (119 isn't 19): the date is left out, the row's other dates and every
+    other row are read."""
+    result = packaging_2027()
+    assert result.warnings == [
+        TYPO,
+        "rows that aren't homes left out: Nemaitonių kapinės (Nemaitonių sen.); Palomenės "
+        "kapinės (Palomenės sen.)",
+    ]
+    assert len(result.areas) == 241
+    (vladipolis,) = [a for a in result.areas if a.name == "Vladipolio k."]
+    assert sorted(vladipolis.dates) == [
+        date(2027, month, day)
+        for month, day in [
+            (2, 16),
+            (3, 16),
+            (4, 20),
+            (5, 18),
+            (6, 15),
+            (7, 20),
+            (8, 17),
+            (9, 21),
+            (10, 19),
+            (11, 16),
+            (12, 21),
+        ]
+    ]
+    assert (vladipolis.kind, vladipolis.district) == ("packaging", "Kruonio")
+    assert all(len(a.dates) == 12 for a in result.areas if a is not vladipolis)
+    assert sum(len(a.dates) for a in result.areas) == 2891
+
+
+def test_days_that_arent_whole_numbers_of_a_month_are_left_out():
+    """30 February, a month that isn't one, a fraction, true or text: left out with a warning
+    each, as given. A whole number written as text or with .0 is that day, as before."""
+    data = json.loads(DATA)
+    navasodai = data["data"]["schedules"]["1125"]["1"]
+    navasodai["1"] = [8.0, "22"]
+    navasodai["2"] = [5, 30]
+    navasodai["3"] = [5.5, True, "19a", None, [19]]
+    navasodai["13"] = [1]
+    result = kaisiadorys.parse_file(
+        kaisiadorys.Year(2026, kaisiadorys.PAGE_URL), json.dumps(data).encode()
+    )
+    where = "Navasodų k. (Kaišiadorių apylinkės sen.): household"
+    assert impossible(result) == [
+        f"{where}: day 30 of February 2026 doesn't exist; left out",
+        f"{where}: day 5.5 of March 2026 doesn't exist; left out",
+        f"{where}: day true of March 2026 doesn't exist; left out",
+        f'{where}: day "19a" of March 2026 doesn\'t exist; left out',
+        f"{where}: day null of March 2026 doesn't exist; left out",
+        f"{where}: day [19] of March 2026 doesn't exist; left out",
+        f'{where}: day 1 of month "13" of 2026 doesn\'t exist; left out',
+    ]
+    (household,) = [a for a in result.areas if a.name == "Navasodų k."]
+    assert sorted(d for d in household.dates if d.month < 4) == [
+        date(2026, 1, 8),
+        date(2026, 1, 22),
+        date(2026, 2, 5),
+    ]
+    assert len(household.dates) == 23
+
+
+def test_days_that_dont_exist_and_arent_typos_fail():
+    """Up to 1 in 100 of a kind's days of the year are typos (28 of the 2,892): one more is
+    another format, and the build fails, as does a row none of whose days exist."""
+
+    def typos(count):
+        def change(data):
+            names = {str(loc["id"]): loc["name"] for loc in data["locations"]}
+            homes = [s for s in data["schedules"] if "kapin" not in names[s]]
+            for location in [s for s in homes if s != VLADIPOLIS][:count]:
+                data["schedules"][location]["4"]["1"] = [32]
+
+        return change
+
+    result = packaging_2027(typos(27))
+    assert len(impossible(result)) == 28 and TYPO in result.warnings
+    assert len(result.areas) == 241
+    with pytest.raises(ValueError, match=r"packaging: 29 of 2892 days don't exist \(more than 1"):
+        packaging_2027(typos(28))
+
+    # Months counted from 0: every January and every 31st of a 30-day month don't exist.
+    def from_0(data):
+        for by in data["schedules"].values():
+            by["4"] = {str(int(m) - 1): days for m, days in by["4"].items()}
+
+    with pytest.raises(ValueError, match="days don't exist"):
+        packaging_2027(from_0)
+
+    # A row none of whose days exist: leaving it out would take its place's packaging away.
+    def a_whole_row(data):
+        data["schedules"]["1143"]["4"] = {month: [32] for month in data["schedules"]["1143"]["4"]}
+
+    with pytest.raises(ValueError, match=r"Adomėlių k\. .*: packaging: none of the days of 2027"):
+        packaging_2027(a_whole_row)
+
+    # However few the days (next year's first rows), one is a typo: read, with its warning.
+    def five_rows(data):
+        keep = [VLADIPOLIS, "1143", "1463", "1145", "1147"]
+        data["schedules"] = {s: data["schedules"][s] for s in keep}
+
+    result = packaging_2027(five_rows)
+    assert (impossible(result), len(result.areas)) == ([TYPO], 5)
+
+    # The share is of the file's own kind: 13 of the 2026 answer's 1,262 glass days fail, though
+    # the year has some 15,000 days of every kind.
+    data = json.loads(DATA)["data"]
+    names = {str(loc["id"]): loc["name"] for loc in data["locations"]}
+    rows = [
+        by["3"]
+        for location, by in data["schedules"].items()
+        if len(by.get("3", {})) > 1 and not kaisiadorys._NOT_HOMES.search(names[location])
+    ]
+    for months in rows[:13]:
+        months[next(iter(months))] = [32]
+    glass = kaisiadorys.Year(2026, kaisiadorys.PAGE_URL, "glass", first=False)
+    with pytest.raises(ValueError, match=r"glass: 13 of 1262 days don't exist"):
+        kaisiadorys.parse_file(glass, json.dumps({"success": True, "data": data}).encode())
+
+    # A month's days that aren't a list: another format ("119" isn't the days 1, 1 and 9).
+    def text(data):
+        data["schedules"][VLADIPOLIS]["4"]["1"] = "119"
+
+    with pytest.raises(
+        ValueError, match=r'Vladipolio k\. .*: the days of 2027-1 aren\'t a list: "119"'
+    ):
+        packaging_2027(text)
+
+
+def test_a_day_that_doesnt_exist_doesnt_stop_the_build():
+    """The whole build of 27 November with the 2027 answer: Vladipolio k.'s packaging has this
+    year's dates and next year's but January's, with the warning; the next is in February."""
+
+    def answers(url, form):
+        return {"2026": DATA, "2027": DATA_2027}.get(form["year"]) or empty(int(form["year"]))
+
+    registry = Registry.load(FIXTURES / REGISTRY)
+    for today in (TODAY, date(2027, 1, 5)):
+        files, _ = kaisiadorys.download(today, 31, get, answers, lambda seconds: None)
+        data, warnings = build_dataset(files, registry, today, 31, kaisiadorys.SOURCE)
+        assert warnings.count(TYPO) == 1
+        by_id = {a["id"]: a for a in data["areas"]}
+        vladipolis = place(data, "Vladipolis")
+        dates = by_id[vladipolis["schedule"]["packaging"]["area"]]["dates"]
+        assert [d for d in dates if d >= "2027"][:2] == ["2027-02-16", "2027-03-16"]
 
 
 # --- the food waste PDF ------------------------------------------------------------
