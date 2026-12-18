@@ -7,9 +7,16 @@ name: Schedule data
 # Two jobs side by side: `build` runs the lint and the unit tests (on pull requests too, where it
 # is all that runs; a required check, so the name stays), and `data` builds the providers' data
 # and the site. deploy waits for both, so a failing test still deploys nothing.
+#
+# The daily run starts at 04:17 UTC from the `daily-data` CronJob in the maintainer's cluster in
+# Lithuania (k8s-at-home, gitops/siuksliaveze-snapshot), with a repository_dispatch: GitHub
+# started this workflow's own daily schedule 7 to 23 hours late every day in November and
+# December 2026. schedule-data-fallback.yml keeps GitHub's schedule as a fallback for a day the
+# cluster can't start it. A merge that changes the pipeline or the site starts a run too.
 on:
-  schedule:
-    - cron: "17 4 * * *" # daily, 04:17 UTC
+  # repository_dispatch runs on the default branch only, so it deploys like a push to main.
+  repository_dispatch:
+    types: [daily-data]
   workflow_dispatch:
   push:
     branches: [main]

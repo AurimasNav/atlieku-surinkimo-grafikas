@@ -133,6 +133,14 @@ old (a missed weekly run and three days); `metrics.txt` publishes the date of th
 site copy: an unchanged copy keeps its date, so its age is how long the site's files have stayed
 the same.
 
+**When the daily run starts.** GitHub started the workflow's own daily schedule 7 to 23 hours
+late every day in November and December 2026, so another CronJob in the same cluster,
+`daily-data`, starts *Schedule data* at 04:17 UTC with a `repository_dispatch` (event type
+`daily-data`), and fails (`KubeJobFailed`) if GitHub refuses it or lists no run. GitHub's
+schedule stays as a fallback (`schedule-data-fallback.yml`): whenever GitHub gets to it, it
+starts the run unless a run of main since 04:00 UTC that day succeeded or is still queued or
+running. A run by hand: `gh workflow run schedule-data.yml --ref main`.
+
 **Location matching** (`locations.py`) links each Address Register settlement and street to
 its row in every schedule. The job summary on the Actions tab shows how many places resolve
 to a single row, need a street, need the user to choose, or aren't in a schedule, and lists

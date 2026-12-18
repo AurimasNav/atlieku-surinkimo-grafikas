@@ -562,9 +562,9 @@ ever added this way:
   30 days by their source's latest build (`builtAt − missing`; for a source no longer in
   `pipeline/expected-sources.json`, 30 days of the calendar since its last build), then opens the
   PR and merges it once `check` and `build` pass. It reads the latest published file, normally
-  the previous day's (GitHub starts the 04:17 UTC run hours late). It drops nothing if the file
-  is missing or more than 3 days old, and fails, so KubeJobFailed says the daily job has stopped
-  writing it.
+  that morning's (the daily run starts at 04:17 UTC and is done in about half an hour). It drops
+  nothing if the file is missing or more than 3 days old, and fails, so KubeJobFailed says the
+  daily job has stopped writing it.
 
 A warning that comes back after its entry was dropped is new again, as any warning nobody has
 checked: green waste out of season, a file of a quarter or half a year, or a file that can't be
@@ -626,7 +626,7 @@ groups:
       - alert: ScheduleDataNotPublished
         # The job runs daily at 04:17 UTC and writes checked_timestamp at the end of every run
         # that publishes, whatever its sources' builds did: 30 hours means the job itself missed
-        # a run (the schedule didn't start, the run hit its time limit, the deploy failed). One
+        # a run (nothing started it, the run hit its time limit, the deploy failed). One
         # alert for all sources. [2h30m] bridges nine failed fetches in a row, so in a fetch
         # outage it keeps firing until ScheduleDataNotScraped has fired (at the 9th); a shorter
         # window would resolve it before that one fires. The newest sample still wins, so a
