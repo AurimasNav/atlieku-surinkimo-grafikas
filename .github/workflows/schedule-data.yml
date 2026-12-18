@@ -38,7 +38,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # One after another the tests took 11-20 minutes, by the runner, and a slow runner hit the old
+    # 20-minute limit at 98 % (the push run then deployed nothing). They now run in parallel; the
+    # limit leaves room for a slow runner and a growing suite, and still stops a run that hangs.
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: pipeline
@@ -47,9 +50,13 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2 # publishes exact version tags only
       - run: uv sync --locked
       - run: uv run ruff check . && uv run ruff format --check .
-      - run: uv run pytest
+      # A worker per core (pytest-xdist). --dist loadfile keeps each test file in one worker, in
+      # its order: a file's module-scoped fixtures parse its stored PDFs and spreadsheets once
+      # (spread over the workers, each would parse them again), and its tests share those
+      # fixtures and the module caches just as they do one after another.
+      - run: uv run pytest -n auto --dist loadfile
 
-  # The builds take about 20 minutes one after another (26 sources), the tests about 8.
+  # The builds take about 20 minutes one after another (26 sources), the tests 6-8 in parallel.
   data:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
