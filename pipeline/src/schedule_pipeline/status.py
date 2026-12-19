@@ -354,7 +354,7 @@ def _escape(text: str) -> str:
     return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
-def check_expected(status: dict, site: Path) -> int:
+def check_expected(status: dict, site: Path, *, builds_passed: bool = False) -> int:
     """The live check's comparison of the built sources with the list (`status` after
     compare_expected): GitHub annotations and a job summary, and 1 if they differ. A listed source
     whose build failed (its folder isn't in the site) is only a notice: that build's own job fails
@@ -381,6 +381,11 @@ def check_expected(status: dict, site: Path) -> int:
                 f"{source} is in pipeline/expected-sources.json, but live ({build.name}) didn't"
                 " publish it. Fix its build or, if the provider is removed on purpose, remove it"
                 " from the list in the PR that removes the provider."
+            )
+        elif builds_passed:
+            text = (
+                f"All builds passed but the artifact for {build.name} is missing or expired."
+                " Rerun all jobs to recreate the artifacts."
             )
         else:
             notices.append(
@@ -429,7 +434,9 @@ def known_from(
 
 
 def write_known(path: Path, known: dict[str, list[str]]) -> None:
-    path.write_text(json.dumps(known, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(known, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
 
 
 def split_new(
@@ -634,6 +641,25 @@ def metrics(status: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def publish(
+    site: Path, status: dict, texts: dict[str, list[str] | None], known: dict[str, set[str]]
+) -> dict:
+    """Write the status files and return the warning report for comparison on PRs."""
+    count_new(status, texts, known)
+    # The register's snapshots are the repository's, not the site's: the builds read them.
+    status["registerTakenAt"] = snapshot.register_taken_at()
+    report = warnings_report(status, texts, known)
+    (site / "status.json").write_text(
+        json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    (site / "metrics.txt").write_text(metrics(status), encoding="utf-8")
+    (site / "warnings.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    (site / "warnings.html").write_text(warnings_page(report), encoding="utf-8")
+    return report
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--site", type=Path, required=True, help="directory that is published")
@@ -678,18 +704,7 @@ def main(argv: list[str] | None = None) -> int:
             + (f" ({', '.join(kept)} kept as they were: no texts on this site)" if kept else "")
         )
         known = {source: set(found) for source, found in listed.items()}
-    count_new(status, texts, known)
-    # The register's snapshots are the repository's, not the site's: the builds read them.
-    status["registerTakenAt"] = snapshot.register_taken_at()
-    report = warnings_report(status, texts, known)
-    (args.site / "status.json").write_text(
-        json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    (args.site / "metrics.txt").write_text(metrics(status), encoding="utf-8")
-    (args.site / "warnings.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    (args.site / "warnings.html").write_text(warnings_page(report), encoding="utf-8")
+    publish(args.site, status, texts, known)
     print(metrics(status))
     return 0
 

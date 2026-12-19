@@ -1,6 +1,6 @@
 """The builds of the live check on pull requests, a job each (schedule-data-live.yml).
 
-Pull requests that change the pipeline build the data from today's files on the providers' sites,
+Pull requests build the affected data from today's files on the providers' sites,
 the way the daily job does (.github/workflows/schedule-data-live.yml). The builds run in parallel,
 a job per entry of BUILDS that uploads its folder of the site; then one job puts the folders
 together, compares schedule.json with the published data and indexes the regions. A new provider
@@ -25,14 +25,18 @@ prints the jobs as the matrix of the workflow, JSON on one line:
 Each build also names the sources (`source` in metrics.txt, schedule_pipeline.status) it
 publishes. Together they are pipeline/expected-sources.json, the sources the site should have
 (tests/test_live_builds.py checks both against the providers each module defines), and the
-live check names a build when one of its sources is missing (status --check-expected).
+live check names a selected build when one of its sources is missing (live_report.py).
 """
 
 from __future__ import annotations
 
 import argparse
+import ast
 import json
+import subprocess
+import sys
 from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
 
 # --strict: a build that fails (or, as the comments say, a part of it) fails the check, instead
 # of keeping its part of the published data as the daily job does.
@@ -48,6 +52,7 @@ class Build:
     # The sources it publishes, as status.json and metrics.txt name them.
     sources: tuple[str, ...]
     args: tuple[str, ...] = ()
+    transcriptions: tuple[str, ...] = ()
 
     @property
     def out(self) -> str:
@@ -137,6 +142,7 @@ BUILDS: tuple[Build, ...] = (
         ),
         module="schedule_pipeline.pratc",
         folder="panevezio-ratc",
+        transcriptions=("schedule-panevezio-r-mixed.json",),
         sources=("pasvalys", "rokiskis", "birzai", "panevezio-r"),
         # A municipality whose build fails fails the check, and so does Panevėžio r.'s mixed
         # waste document if it can't be read (a route with notes that
@@ -293,6 +299,7 @@ BUILDS: tuple[Build, ...] = (
         ),
         module="schedule_pipeline.zarasai",
         folder="zarasu-r",
+        transcriptions=("rules-zarasu-r-*.json", "food-zarasu-r-*.json"),
         sources=("zarasai",),
     ),
     Build(
@@ -306,9 +313,123 @@ BUILDS: tuple[Build, ...] = (
 )
 
 
-def matrix() -> dict:
-    """The matrix of the workflow's build job: an entry per build."""
-    return {"include": [build.entry() for build in BUILDS]}
+PACKAGE = Path(__file__).resolve().parent
+ROOT = PACKAGE.parents[2]
+KNOWN = "pipeline/known-warnings.json"
+WORKFLOW = ".github/workflows/schedule-data-live.yml"
+
+
+def imports(path: Path) -> set[str]:
+    """Local imports, including lazy ones. The snapshot refresh CLI imports the providers
+    to save their copies. Builds only read snapshots and never run that command."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    if path.stem == "snapshot":
+        tree.body = [
+            node
+            for node in tree.body
+            if not (isinstance(node, ast.FunctionDef) and node.name == "site_copies")
+        ]
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if (node.level and not node.module) or node.module == "schedule_pipeline":
+                names.update(alias.name for alias in node.names)
+            elif node.level:
+                names.add(node.module.split(".")[0])
+            elif node.module and node.module.startswith("schedule_pipeline."):
+                names.add(node.module.split(".")[1])
+        elif isinstance(node, ast.Import):
+            names.update(
+                alias.name.split(".")[1]
+                for alias in node.names
+                if alias.name.startswith("schedule_pipeline.")
+            )
+    return names
+
+
+def affected(paths: list[str], warnings: set[str]) -> tuple[Build, ...]:
+    """Narrow only recognised changes. A shared input or an unknown path means all builds."""
+    modules = {b.module.split(".")[-1] for b in BUILDS if "." in b.module}
+    changed, selected = set(), set()
+    if warnings - {source for b in BUILDS for source in b.sources}:
+        return BUILDS
+    for name in paths:
+        path = PurePosixPath(name)
+        if name == KNOWN or name.startswith("pipeline/tests/"):
+            continue
+        if (
+            path.parent == PurePosixPath("pipeline/src/schedule_pipeline")
+            and path.suffix == ".py"
+            and path.stem in modules
+            and (ROOT / name).is_file()
+        ):
+            changed.add(path.stem)
+        elif name.startswith("pipeline/data/"):
+            folders = {
+                b.folder
+                for b in BUILDS
+                if (b.folder and name.startswith(f"pipeline/data/schedules-{b.folder}/"))
+                or (
+                    path.parent == PurePosixPath("pipeline/data")
+                    and any(path.match(glob) for glob in b.transcriptions)
+                )
+            }
+            if not folders:
+                return BUILDS
+            selected.update(folders)
+        else:
+            return BUILDS
+
+    if changed:
+        graph = {path.stem: imports(path) for path in PACKAGE.glob("*.py")}
+        while more := {name for name, deps in graph.items() if changed & deps} - changed:
+            changed.update(more)
+        if "__init__" in changed:
+            return BUILDS
+    return tuple(
+        b
+        for b in BUILDS
+        if b.folder in selected
+        or warnings.intersection(b.sources)
+        or b.module.split(".")[-1] in changed
+        or (not b.folder and "__main__" in changed)
+    )
+
+
+def pull_request_builds() -> tuple[Build, ...]:
+    """Diff the tested merge against the base, including both sides of renames."""
+
+    def git(*args: str) -> bytes:
+        return subprocess.check_output(["git", *args], cwd=ROOT)
+
+    try:
+        # A shallow checkout without the two parents cannot establish the PR's scope.
+        git("rev-parse", "--verify", "HEAD^2")
+        diff = git(
+            "diff",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            "HEAD^1",
+            "HEAD",
+            "--",
+            "pipeline",
+            WORKFLOW,
+        )
+        paths = diff.decode().split("\0")[:-1]
+        warnings = set()
+        if KNOWN in paths:
+            before = json.loads(git("show", f"HEAD^1:{KNOWN}"))
+            after = json.loads((ROOT / KNOWN).read_bytes())
+            warnings = {s for s in before.keys() | after.keys() if before.get(s) != after.get(s)}
+        return affected(paths, warnings)
+    except (OSError, subprocess.CalledProcessError, ValueError, SyntaxError) as error:
+        print(f"Cannot determine affected builds, running all: {error}", file=sys.stderr)
+        return BUILDS
+
+
+def matrix(builds: tuple[Build, ...] = BUILDS) -> dict:
+    return {"include": [build.entry() for build in builds]}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -316,9 +437,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--matrix", action="store_true", required=True, help="print the matrix as JSON"
     )
-    parser.parse_args(argv)
-    # One line, ASCII: written to $GITHUB_OUTPUT as matrix=<json>.
-    print(json.dumps(matrix()))
+    parser.add_argument("--pull-request", action="store_true", help="select from the PR merge diff")
+    args = parser.parse_args(argv)
+    builds = pull_request_builds() if args.pull_request else BUILDS
+    print(f"Selected {len(builds)} of {len(BUILDS)} live builds", file=sys.stderr)
+    print(json.dumps(matrix(builds)))
     return 0
 
 

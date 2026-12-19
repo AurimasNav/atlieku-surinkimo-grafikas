@@ -1,5 +1,6 @@
 import json
 from datetime import date
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pytest
 
@@ -824,8 +825,13 @@ def test_the_warnings_page(tmp_path):
     assert "<h3>Known</h3>" in sakiai[: sakiai.index("</section>")]
     assert "Published before the builds published their warnings" in page
     assert '<strong class="new">1 new</strong>' in page
-    # Times in Vilnius time.
-    assert "2026-11-22 06:20 (Vilnius)" in page
+    # Windows without an IANA time zone database uses the documented UTC fallback.
+    try:
+        ZoneInfo("Europe/Vilnius")
+    except ZoneInfoNotFoundError:
+        assert "2026-11-22 04:20 UTC" in page
+    else:
+        assert "2026-11-22 06:20 (Vilnius)" in page
 
 
 # --- the builds publish the texts next to the count ---------------------------------------
