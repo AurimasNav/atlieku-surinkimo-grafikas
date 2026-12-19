@@ -149,6 +149,24 @@ to a single row, need a street, need the user to choose, or aren't in a schedule
 rows that matched nothing. Tests in `tests/test_locations.py` pin hand-checked cases; add one
 when you fix a mismatch.
 
+### Live checks on pull requests
+
+The required tests use stored inputs. The separate **Schedule data live build** workflow
+downloads current schedules for affected builds only. A change to a provider module also
+runs builds that import it, directly or indirectly. A site copy or transcription selects its build,
+and each updated warning list selects the build for that source. Test and fixture changes
+alone need no live builds. Shared infrastructure, lockfiles, unknown paths and manual runs
+get the full matrix. Daily publication always builds every provider.
+
+The list job compares the merge commit with its first parent. On a local PR merge commit,
+run `uv run python -m schedule_pipeline.live_builds --matrix --pull-request` in `pipeline/`
+to inspect the selection. Omit `--pull-request` for the full list.
+
+The combined artifact contains the successful selected builds, even if a different build
+failed. Only use it to inspect those sources. The warning update command preserves lists
+for sources absent from the artifact. See the [CI maintenance plan](docs/ci-maintenance.md)
+for rollout checks and follow-up work.
+
 **Build warnings and `pipeline/known-warnings.json`.** Every build lists what it couldn't read
 cleanly (a place that isn't a settlement, a text kept without exact dates, a site copy used).
 The ones someone has checked are listed per source in `pipeline/known-warnings.json`, with
@@ -264,7 +282,7 @@ the document without notes are read from the file; those with notes, or marks in
 centre changes such a route, or posts a document again, the daily build keeps yesterday's mixed
 waste rows of Panevėžio r. and warns ("... can't be read (... notes that
 schedule-panevezio-r-mixed.json doesn't have: route 13 (...); re-transcribe it ...)"), and the
-live-build check of every pipeline PR fails. To transcribe:
+live check fails on PRs that build Panevėžio r. To transcribe:
 
 ```sh
 cd pipeline

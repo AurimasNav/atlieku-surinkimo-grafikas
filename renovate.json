@@ -10,10 +10,16 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "A new Expo SDK (major version) is an upgrade done by hand. Patch releases within the SDK come as normal pull requests.",
+      "description": "Keep patches available while Expo minor upgrades wait for approval.",
       "matchFileNames": ["app/package.json"],
       "matchPackageNames": ["expo", "expo-*", "@expo/*", "jest-expo", "eslint-config-expo"],
-      "matchUpdateTypes": ["major"],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "Expo SDK minor and major upgrades can require coordinated React Native updates. Offer them on the dashboard for an expo install --fix upgrade. Patches still come as pull requests.",
+      "matchFileNames": ["app/package.json"],
+      "matchPackageNames": ["expo", "expo-*", "@expo/*", "jest-expo", "eslint-config-expo"],
+      "matchUpdateTypes": ["major", "minor"],
       "dependencyDashboardApproval": true
     },
     {

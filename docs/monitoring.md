@@ -473,10 +473,10 @@ the published sources it doesn't list (`notListed`).
 A PR that adds a provider adds its source to the list (and to its build's `sources` in
 `pipeline/src/schedule_pipeline/live_builds.py`), and a PR that removes a provider removes it,
 so the source and its list line appear or go in the same publish and nothing fires. The live
-check of a PR that touches `pipeline/` fails while the sources it built and the list differ,
-both ways: a built source not listed (add it), a listed source not built (fix its build, or
-remove it in the PR that removes the provider). A listed source whose build failed is only a
-notice there, since its `live (…)` job already fails the check. A unit test in `build` also
+check compares the [selected builds](../CONTRIBUTING.md#live-checks-on-pull-requests)
+with their entries in the list. Add any unlisted source. If an expected source is missing,
+fix the build or remove the entry in the PR that removes the provider. The combined job
+reports missing folders and checks the remaining builds. A unit test in `build` also
 checks that the list is the sources the builds in `live_builds.py` publish, the providers their
 modules define and the table of sources above. The daily job doesn't compare: it publishes what
 it has, and the alert names what is missing.
@@ -522,15 +522,16 @@ baseline written on a day such a site answered would otherwise turn its next ref
 alert. A source whose build keeps failing is `ScheduleDataStale`'s.
 
 A new warning stays new until it is fixed or acknowledged, however many days pass. The live
-check of a PR that touches `pipeline/` shows the same: its job summary compares each source's
-warnings with the published ones and lists the new ones, and the check fails while there are
+check compares each selected source's warnings with the published ones. It lists the
+new ones in the job summary and fails while there are
 any that the published `warnings.json` doesn't list as new too. Those it does are already live
 (the alert is firing, whatever the PR does): the summary lists them apart, as "already live",
 and they don't fail the check, so one new warning on the site doesn't turn every pipeline PR
 (Renovate's too) red. To acknowledge them, after checking that they are harmless:
 
 1. Get the site the warnings come from: the `schedule-data-<PR>` artifact of the PR's live
-   check, or the `github-pages` artifact of the daily run. The latter is a zip with
+   check for a selected source that built successfully, or the `github-pages` artifact of
+   the daily run. The latter is a zip with
    `artifact.tar` inside, kept for one day:
    `gh run download <run> -n github-pages -D dl && mkdir site && tar -xf dl/artifact.tar -C site`.
 2. In `pipeline/`, run `uv run python -m schedule_pipeline.status --site <site> --write-known`.

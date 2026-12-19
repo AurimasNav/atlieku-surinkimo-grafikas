@@ -216,7 +216,7 @@ def test_keeps_kauno_r_with_an_address_file_per_eldership(github, monkeypatch, t
     }
     code, out, site = keep(monkeypatch, tmp_path, "kauno-r", files)
     assert code == 0
-    assert sorted(str(p.relative_to(out)) for p in out.rglob("*.json")) == [
+    assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*.json")) == [
         "addresses/a.json",
         "addresses/b.json",
         "points.json",

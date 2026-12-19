@@ -208,3 +208,92 @@ def test_the_other_lists_of_sources_are_the_expected_sources():
     settlements, addresses = line.split("(", 1)[1].split(") or addresses (")
     named = re.findall(r"[a-z][\w-]*", f"{settlements} {addresses.split(')')[0]}")
     assert sorted(named) == expected
+
+
+def test_tests_only_dont_contact_providers():
+    assert (
+        live_builds.affected(["pipeline/tests/test_svara.py", "pipeline/tests/fixtures/x"], set())
+        == ()
+    )
+
+
+def test_one_parser_and_its_acknowledgements_only_build_that_provider():
+    paths = ["pipeline/src/schedule_pipeline/kaisiadorys.py", live_builds.KNOWN]
+    assert [b.folder for b in live_builds.affected(paths, {"kaisiadorys"})] == ["kaisiadoriu-r"]
+
+
+def test_a_provider_used_as_a_library_builds_its_dependants_too():
+    selected = live_builds.affected(["pipeline/src/schedule_pipeline/raseiniai.py"], set())
+    folders = {b.folder for b in selected}
+    assert {"raseiniu-r", "anyksciu-r", "kaisiadoriu-r"} <= folders
+    assert "kauno-r" not in folders
+
+
+def test_sratc_changes_reach_svencionys_through_kretinga():
+    selected = live_builds.affected(["pipeline/src/schedule_pipeline/sratc.py"], set())
+    assert {"sratc", "kretingos-r", "svencioniu-r"} <= {b.folder for b in selected}
+
+
+def test_copy_and_warning_changes_select_every_affected_folder():
+    paths = ["pipeline/data/schedules-silutes-r/page.html", live_builds.KNOWN]
+    selected = live_builds.affected(paths, {"kauno-ekonovus", "trakai", "salcininkai"})
+    assert [b.folder for b in selected] == ["kauno-r", "silutes-r", "ecoservice"]
+
+
+def test_unknown_changes_default_to_all_builds():
+    for path in [
+        "pipeline/data/schedules-unknown/file.pdf",
+        "pipeline/src/schedule_pipeline/build.py",
+        "pipeline/src/schedule_pipeline/deleted.py",
+        "pipeline/expected-sources.json",
+        "pipeline/uv.lock",
+        "pipeline/pyproject.toml",
+        live_builds.WORKFLOW,
+    ]:
+        assert live_builds.affected([path, "pipeline/tests/fixture"], set()) == BUILDS
+    assert live_builds.affected([live_builds.KNOWN], {"unknown"}) == BUILDS
+
+
+def test_merge_diff_accounts_for_deletions_spaces_and_changed_warning_lists(monkeypatch, tmp_path):
+    def git(args, cwd):
+        assert cwd == tmp_path
+        if args[1] == "rev-parse":
+            assert args[-1] == "HEAD^2"
+            return b"head"
+        if args[1] == "diff":
+            assert "--no-renames" in args and "HEAD^1" in args and "HEAD" in args
+            return (
+                b"pipeline/data/schedules-ukmerges-r/old file.pdf\0"
+                b"pipeline/data/schedules-zarasu-r/new file.pdf\0pipeline/known-warnings.json\0"
+            )
+        assert args[1:] == ["show", "HEAD^1:pipeline/known-warnings.json"]
+        return b'{"kauno":["old"],"utena":["same"]}'
+
+    monkeypatch.setattr(live_builds, "ROOT", tmp_path)
+    monkeypatch.setattr(live_builds.subprocess, "check_output", git)
+    (tmp_path / "pipeline").mkdir()
+    (tmp_path / live_builds.KNOWN).write_text('{"utena":["same"],"skuodas":["added"]}')
+    assert {b.folder for b in live_builds.pull_request_builds()} == {
+        "ukmerges-r",
+        "zarasu-r",
+        "kauno-r",
+        "skuodo-r",
+    }
+
+
+def test_missing_merge_history_runs_every_build(monkeypatch):
+    def missing(*args, **kwargs):
+        raise live_builds.subprocess.CalledProcessError(1, "git")
+
+    monkeypatch.setattr(live_builds.subprocess, "check_output", missing)
+    assert live_builds.pull_request_builds() == BUILDS
+
+
+def test_transcriptions_follow_the_providers_that_read_them():
+    from schedule_pipeline import pratc_word, zarasai
+
+    for pattern in (zarasai.RULES_GLOB, zarasai.FOOD_GLOB):
+        name = "pipeline/data/" + pattern.replace("*", "2027-01-01")
+        assert [b.folder for b in live_builds.affected([name], set())] == ["zarasu-r"]
+    name = "pipeline/data/" + pratc_word.TRANSCRIPTION.name
+    assert [b.folder for b in live_builds.affected([name], set())] == ["panevezio-ratc"]
