@@ -14,8 +14,13 @@ const unescape = (s) =>
 
 /** Everything on screen, from the accessibility tree. */
 export function elements() {
-  shell('uiautomator dump /sdcard/ui.xml');
-  const xml = run('exec-out', 'cat', '/sdcard/ui.xml').toString('utf8');
+  // An animation can prevent UI Automator from reaching idle. Stream this
+  // attempt directly so waitFor never taps coordinates from an earlier screen.
+  return parseElements(run('exec-out', 'uiautomator', 'dump', '/dev/tty').toString('utf8'));
+}
+
+export function parseElements(xml) {
+  if (!xml.includes('</hierarchy>')) return [];
   const found = [];
   for (const [, attrs] of xml.matchAll(/<node ([^>]*?)\/?>/g)) {
     const attr = (name) => unescape((attrs.match(new RegExp(`${name}="([^"]*)"`)) ?? [])[1] ?? '');
