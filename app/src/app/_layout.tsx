@@ -5,11 +5,13 @@ import {
   Manrope_800ExtraBold,
   useFonts,
 } from '@expo-google-fonts/manrope';
+import { reloadAppAsync } from 'expo';
+import { getCalendars } from 'expo-localization';
 import * as Notifications from 'expo-notifications';
-import { DarkTheme, DefaultTheme, type ErrorBoundaryProps, router, Stack, ThemeProvider, useSegments } from 'expo-router';
+import { DarkTheme, DefaultTheme, type ErrorBoundaryProps, router, Stack, ThemeProvider, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppState, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -28,6 +30,15 @@ import { spacing, useTheme } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
 installCrashRecorder(formatError, appVersion());
+
+// Android can keep the JavaScript runtime's original time zone after travel.
+// Check the native calendar on resume before deriving dates or setting alarms.
+const androidZone = () => Platform.OS === 'android' ? getCalendars()[0]?.timeZone : undefined;
+const startupZone = androidZone();
+
+// Home exposes a retry on scheduling failure. Background tasks still receive the rejection.
+const sync = () => syncReminders().catch(() => {});
+const refreshAndSync = () => refreshSchedule().finally(sync);
 
 /** Shown instead of a screen that crashed while rendering. */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
@@ -60,7 +71,9 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 export default function RootLayout() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const segments = useSegments();
+  const pathname = usePathname();
+  const [zone, setZone] = useState(startupZone);
+  const onHome = pathname === '/';
   const language = useSettings((s) => s.language);
   const [fontsLoaded, fontError] = useFonts({
     Manrope_500Medium,
@@ -78,15 +91,23 @@ export default function RootLayout() {
   }, [language]);
 
   useEffect(() => {
-    // Home exposes a retry on scheduling failure. Background tasks still receive the rejection.
-    const sync = () => syncReminders().catch(() => {});
-    const refreshAndSync = () => refreshSchedule().finally(sync);
+    // Reloading during setup, renaming or editing a custom schedule discards
+    // unsaved input. Wait until the user gets back to Home.
+    if (onHome && startupZone && zone && zone !== startupZone) {
+      reloadAppAsync('Android time zone changed').catch(refreshAndSync);
+    }
+  }, [onHome, zone]);
 
+  useEffect(() => {
     configureNotifications().catch(() => {}).then(refreshAndSync);
     registerBackgroundRefresh().catch(() => {});
 
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refreshAndSync();
+      if (state !== 'active') return;
+      const currentZone = androidZone();
+      setZone(currentZone);
+      if (startupZone && currentZone && currentZone !== startupZone) return;
+      refreshAndSync();
     });
     // Re-plan reminders whenever the inputs to the plan change: any saved place (removing or
     // renaming one that isn't shown now too), the reminder times or the language.
@@ -135,7 +156,7 @@ export default function RootLayout() {
         <Stack.Screen name="setup/done" options={{ animation: 'fade_from_bottom' }} />
       </Stack>
       {/* Keeps scrolled content from showing through the status bar (not on the full-bleed welcome). */}
-      {segments[0] !== 'onboarding' && (
+      {pathname !== '/onboarding' && (
         <View pointerEvents="none" style={[styles.statusBar, { height: insets.top, backgroundColor: theme.background }]} />
       )}
     </ThemeProvider>
