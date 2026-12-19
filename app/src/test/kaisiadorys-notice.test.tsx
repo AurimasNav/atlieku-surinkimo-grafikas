@@ -78,6 +78,23 @@ beforeEach(() => {
   useSchedule.setState({ data, error: null, refreshing: false, lastChecked: new Date().toISOString(), changes: [] });
 });
 
+it('rolls the next pickup past midnight without a new download', async () => {
+  jest.useFakeTimers();
+  try {
+    jest.setSystemTime(new Date('2026-12-19T23:59:30'));
+    useSettings.setState({ onboarded: true, place: { locationId: 'g15546', choices: {} }, placeId: 'home', otherPlaces: [] });
+    useSchedule.setState({ data: { ...data, areas: [{ ...data.areas[0], dates: ['2026-12-19', '2026-12-21'] }] } });
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(screen.getByText(i18n.t('home.today'))).toBeOnTheScreen();
+    await act(async () => { jest.advanceTimersByTime(60_000); });
+    expect(screen.queryByText(i18n.t('home.inDays', { count: -1 }))).toBeNull();
+    expect(screen.queryByText(i18n.t('home.today'))).toBeNull();
+    expect(screen.getByText(i18n.t('home.tomorrow'))).toBeOnTheScreen();
+  } finally {
+    jest.useRealTimers();
+  }
+}, 30000);
+
 it('asks to choose the place again, and opens the place search', async () => {
   useSettings.setState({ onboarded: true, place: { kauno: kruonis, choices: {} }, placeId: 'home', otherPlaces: [] });
   const router = await renderRouter(routes, { initialUrl: '/' });

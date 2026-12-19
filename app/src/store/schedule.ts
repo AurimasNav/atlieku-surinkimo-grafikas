@@ -3,6 +3,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 
 import { activeChanges, type PickupChange } from '@/lib/changes';
 import { toIsoDate } from '@/lib/dates';
+import { mapRegions } from '@/lib/download';
 import { isKaisiadorysAddress, kaisiadorysMove } from '@/lib/kaisiadorys';
 import { type KaunoAddress, kaunoKey, loadKaunoAddress } from '@/lib/kauno';
 import { fetchRegionIndex, type RegionIndex, regionUrls } from '@/lib/regions';
@@ -29,7 +30,7 @@ type ScheduleState = {
    * Other regions merged into `data` (config.REGION_URLS and those of regions.json), by URL: the
    * file's ETag and its companies.
    */
-  regions?: Record<string, { etag?: string; providers: string[] }>;
+  regions?: Record<string, { etag?: string; providers: string[]; checkedAt?: string }>;
   /** The last regions.json that could be read (lib/regions.ts), and its ETag. */
   index?: RegionIndex;
   indexEtag?: string;
@@ -65,7 +66,10 @@ export const useSchedule = create<ScheduleState>()(
       dismissChanges: () => set({ changes: [] }),
       setPersonal: (personal) => {
         const data = get().data;
-        if (data) set({ data: withPersonals(data, [...personalsOf(data).filter((p) => p.key !== personal.key), personal]) });
+        if (data) {
+          const others = personalsOf(data).filter((p) => p.key !== personal.key);
+          set({ data: withPersonals(data, [...others, { ...personal, checkedAt: new Date().toISOString() }]) });
+        }
       },
       refresh: async () => {
         if (get().refreshing) return false;
@@ -75,10 +79,12 @@ export const useSchedule = create<ScheduleState>()(
           // dates. Kaišiadorių r. left that data (lib/kaisiadorys.ts): its address files are gone,
           // so its saved dates are kept until the address moves to its new place below.
           const addresses = allPlaces(useSettings.getState()).flatMap((saved) => (saved.place?.kauno ? [saved.place.kauno] : []));
+          const original = new Map(personalsOf(get().data).map((p) => [p.key, p]));
           const found = await Promise.all(
             addresses.map((address) => (isKaisiadorysAddress(address) ? undefined : loadKaunoAddress(address).catch(() => undefined))),
           );
           const saved = personalsOf(get().data);
+          const lastChecked = new Date().toISOString();
           // Saved spellings of addresses the data merged into another one: saved as the data writes
           // them below, in the same step as their dates.
           const merged: [string, KaunoAddress][] = [];
@@ -87,10 +93,9 @@ export const useSchedule = create<ScheduleState>()(
             if (!result) return saved.filter((p) => p.key === kaunoKey(address));
             if (result.key !== kaunoKey(address)) merged.push([kaunoKey(address), result.address]);
             const { address: _now, ...personal } = result;
-            return [personal];
+            return [{ ...personal, checkedAt: lastChecked }];
           });
           const loaded = found.some(Boolean);
-          const keep = (data: ScheduleData): ScheduleData => withPersonals(data, personals);
           // Only send the ETag when we actually have the data it refers to.
           const previous = get().data;
           const savedIndex = get().index;
@@ -102,7 +107,6 @@ export const useSchedule = create<ScheduleState>()(
           ]);
           const index = fresh?.index ?? savedIndex;
           const indexEtag = fresh ? fresh.etag : get().indexEtag;
-          const lastChecked = new Date().toISOString();
           let data = result?.data ?? previous!;
           let changed = Boolean(result);
           const regions = { ...get().regions };
@@ -117,15 +121,22 @@ export const useSchedule = create<ScheduleState>()(
           }
           // The other regions are merged in. One that can't be downloaded keeps the part saved
           // before, and doesn't hold back the rest.
-          for (const url of urls) {
+          const downloads = await mapRegions(urls, async (url) => {
             const known = regions[url];
-            let part = known && previous ? regionPart(previous, known.providers) : undefined;
-            const region = await fetchRegion(url, part?.areas.length ? known?.etag : undefined).catch(() => null);
+            const cached = known && previous ? regionPart(previous, known.providers) : undefined;
+            const region = await fetchRegion(url, cached?.areas.length ? known?.etag : undefined).catch(() => undefined);
+            return { url, known, cached, region };
+          });
+          for (const { url, known, cached, region } of downloads) {
+            let part = cached;
             const providers = (region?.data.providers ?? []).map((provider) => provider.id);
             if (region && providers.length) {
               part = regionPart(region.data, providers);
-              regions[url] = { etag: region.etag, providers };
+              regions[url] = { etag: region.etag, providers, checkedAt: lastChecked };
               changed = true;
+            } else if (region === null && known) {
+              // A 304 confirms the cached file. A failed request leaves its timestamp alone.
+              regions[url] = { ...known, checkedAt: lastChecked };
             }
             // Also drop the rows of companies the file listed before, should it rename one.
             const ids = [...new Set([...(known?.providers ?? []), ...(regions[url]?.providers ?? [])])];
@@ -148,9 +159,19 @@ export const useSchedule = create<ScheduleState>()(
           // settings and the data on the next tick (`syncReminders`), after the data under the new
           // spelling is saved below. Moved during a download, the address had no dates until the
           // refresh ended, and none at all if it then failed.
-          for (const [key, address] of merged) useSettings.getState().moveKaunoAddress(key, address);
+          const edits = personalsOf(get().data).filter((p) => original.get(p.key) !== p);
+          for (const [key, address] of merged) {
+            if (!edits.some((p) => p.key === key)) useSettings.getState().moveKaunoAddress(key, address);
+          }
+          // Setup can save a new schedule while the regional files are downloading.
+          // Prefer the user's edits and never restore dates for a removed address.
+          const currentKeys = new Set(allPlaces(useSettings.getState()).flatMap(({ place }) =>
+            place?.kauno ? [kaunoKey(place.kauno)] : [],
+          ));
+          const latest = new Map([...personals, ...edits].map((p) => [p.key, p]));
+          const keep = (data: ScheduleData) => withPersonals(data, [...latest.values()].filter((p) => currentKeys.has(p.key)));
           if (!changed) {
-            set({ refreshing: false, lastChecked, index, indexEtag, ...(loaded ? { data: keep(data) } : {}) });
+            set({ refreshing: false, lastChecked, regions, index, indexEtag, ...(loaded ? { data: keep(data) } : {}) });
             return loaded;
           }
           set({
