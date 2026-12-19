@@ -1,5 +1,5 @@
 import { SOURCE_PAGE_URL } from './config';
-import { checkOverdue, staleSources } from './freshness';
+import { checkOverdue, placeLastChecked, staleSources } from './freshness';
 import type { Resolved } from './resolve';
 import type { ScheduleData } from './schedule';
 
@@ -22,6 +22,18 @@ const resolvedWith = (...providers: (string | undefined)[]): Resolved =>
     kinds: {},
     areas: providers.map((provider, i) => ({ id: `a${i}`, kind: 'household', name: '', dates: [], provider })),
   }) as unknown as Resolved;
+
+it('uses only the relevant checks when one region failed and the primary file succeeded', () => {
+  const state = {
+    data,
+    lastChecked: '2026-11-21T09:00:00Z',
+    regions: { region: { providers: ['other'], checkedAt: '2026-11-14T09:00:00Z' } },
+  };
+  const place = { choices: {} };
+  expect(placeLastChecked(place, resolvedWith('nemezio'), state)).toBe(state.lastChecked);
+  expect(placeLastChecked(place, resolvedWith('other', undefined), state)).toBe(state.regions.region.checkedAt);
+  expect(placeLastChecked(place, resolvedWith(), state)).toBeUndefined();
+});
 
 describe('staleSources', () => {
   it('names the companies whose data is over a week old', () => {

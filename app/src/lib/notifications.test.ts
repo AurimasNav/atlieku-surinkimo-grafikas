@@ -4,10 +4,12 @@ import { Platform } from 'react-native';
 import i18n from '@/i18n';
 import type { ScheduleData } from '@/lib/schedule';
 import { kaunoKey } from '@/lib/kauno';
+import { refreshSchedule } from '@/lib/refresh';
 import {
   allowExactAlarms,
   exactAlarmState,
   handleReminderAction,
+  hasNotificationPermission,
   PLAN_SETTINGS,
   planSettingsChanged,
   scheduleTestReminder,
@@ -133,6 +135,28 @@ describe('syncReminders', () => {
     useSchedule.setState({ data });
   });
 
+  it.each([true, false])('compares only unchanged selections during refresh (edited=%s)', async (edited) => {
+    const [home] = data.personals!;
+    const address = edited ? { ...kauno, house: '4' } : kauno;
+    const refresh = useSchedule.getState().refresh;
+    useSchedule.setState({
+      changes: [],
+      refresh: async () => {
+        if (edited) useSettings.getState().setKaunoAddress(address);
+        const areas = [{ ...home.areas[0], dates: ['2026-12-01', '2026-12-16'] }];
+        useSchedule.setState({ data: { ...data, personals: [{ ...home, key: kaunoKey(address), areas }] } });
+        return true;
+      },
+    });
+    try {
+      await refreshSchedule(new Date('2026-11-30T09:00:00'));
+      expect(useSchedule.getState().changes).toHaveLength(edited ? 0 : 1);
+      expect(mocked.scheduleNotificationAsync).toHaveBeenCalledTimes(edited ? 0 : 1);
+    } finally {
+      useSchedule.setState({ refresh, changes: [] });
+    }
+  });
+
   it('replaces the planned reminders but keeps a pending test reminder', async () => {
     mocked.getAllScheduledNotificationsAsync.mockResolvedValueOnce([
       { identifier: 'planned-1' },
@@ -148,9 +172,38 @@ describe('syncReminders', () => {
     const dates = mocked.scheduleNotificationAsync.mock.calls.map(([request]) => (request.trigger as { date: Date }).date);
     expect(dates).toEqual(expect.arrayContaining([new Date('2026-11-30T19:00:00'), new Date('2026-12-14T19:00:00')]));
     expect(mocked.scheduleNotificationAsync).toHaveBeenCalledTimes(planned);
-    // Every old reminder is cancelled before the first new one is scheduled.
+    // A replacement is in place before we remove an old alarm.
     const firstScheduled = Math.min(...mocked.scheduleNotificationAsync.mock.invocationCallOrder);
-    expect(Math.max(...mocked.cancelScheduledNotificationAsync.mock.invocationCallOrder)).toBeLessThan(firstScheduled);
+    expect(Math.min(...mocked.cancelScheduledNotificationAsync.mock.invocationCallOrder)).toBeGreaterThan(firstScheduled);
+  });
+
+  it('keeps working reminders when scheduling fails and retries without duplicates', async () => {
+    const now = new Date('2026-11-30T09:00:00');
+    await syncReminders(now);
+    const before = [...mockScheduled.keys()];
+    useSettings.getState().setReminder({ times: [{ daysBefore: 1, hour: 18, minute: 0 }] });
+    mocked.scheduleNotificationAsync.mockRejectedValueOnce(new Error('storage error'));
+    await expect(syncReminders(now)).rejects.toThrow('storage error');
+    expect([...mockScheduled.keys()]).toEqual(before);
+    await syncReminders(now);
+    await syncReminders(now);
+    expect(mockScheduled.size).toBe(3);
+    expect(mockScheduled.has(before[0])).toBe(false);
+  });
+
+  it('recovers after a partial replacement without leaving duplicate alarms', async () => {
+    const now = new Date('2026-11-30T09:00:00');
+    await syncReminders(now);
+    const before = [...mockScheduled.keys()];
+    useSettings.getState().setReminder({ times: [{ daysBefore: 1, hour: 18, minute: 0 }] });
+    mocked.scheduleNotificationAsync
+      .mockImplementationOnce(mocked.scheduleNotificationAsync.getMockImplementation()!)
+      .mockRejectedValueOnce(new Error('interrupted'));
+    await expect(syncReminders(now)).rejects.toThrow('interrupted');
+    expect(mockScheduled.size).toBe(before.length);
+    await syncReminders(now);
+    expect(mockScheduled.size).toBe(3);
+    expect(before.filter((id) => mockScheduled.has(id))).toEqual(['schedule-refresh']);
   });
 
   it('drops a "Later" of a place removed since, and keeps the others', async () => {
@@ -212,7 +265,7 @@ describe('syncReminders', () => {
       const areas = [{ ...home.areas[0], dates: ['2026-12-01', '2026-12-16'] }];
       const moved: ScheduleData = { ...data, personals: [{ ...home, areas }] };
       let second: Promise<number> | undefined;
-      // A refresh brings new data while the first re-plan runs, after it cancelled the old reminders;
+      // A refresh brings new data while the first re-plan runs and
       // the schedule store's listener asks for a re-plan (`_layout.tsx`).
       mocked.getPermissionsAsync.mockImplementationOnce(async () => {
         useSchedule.setState({ data: moved });
@@ -420,6 +473,14 @@ describe('exact alarms', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('detects a disabled channel without requesting permission again', async () => {
+    onAndroid(34);
+    mocked.getNotificationChannelAsync.mockResolvedValueOnce({ importance: 0 } as never);
+    expect(await hasNotificationPermission(true)).toBe(false);
+    expect(await hasNotificationPermission(true)).toBe(true);
+    expect(mocked.requestPermissionsAsync).not.toHaveBeenCalled();
   });
 
   it('has nothing to allow on iOS or before Android 12', async () => {

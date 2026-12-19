@@ -76,6 +76,36 @@ describe('other regions', () => {
     expect(merged?.providers?.map((provider) => provider.id)).toEqual(['mazeikiai']);
   });
 
+  it('retains the last good region on invalid dates and recovers on the next refresh', async () => {
+    await useSchedule.getState().refresh();
+    const dates = () => useSchedule.getState().data?.areas.find((area) => area.id === 'f-1')?.dates;
+    files['mazeikiu-r/schedule.json'] = region(['2026-02-30']);
+    await useSchedule.getState().refresh();
+    expect(dates()).toEqual(['2026-11-24']);
+    files['mazeikiu-r/schedule.json'] = region(['2026-12-01']);
+    await useSchedule.getState().refresh();
+    expect(dates()).toEqual(['2026-12-01']);
+  });
+
+  it('keeps cached data and its ETag on a malformed primary file', async () => {
+    useSchedule.setState({ data: main, etag: 'good' });
+    files['schedule.json'] = { ...main, areas: {} };
+    expect(await useSchedule.getState().refresh()).toBe(false);
+    expect(useSchedule.getState()).toMatchObject({ data: main, etag: 'good', error: 'loadFailed', refreshing: false });
+  });
+
+  it('keeps the Kaunas schedule saved during an earlier refresh', async () => {
+    useSchedule.setState({ data: main });
+    const running = useSchedule.getState().refresh();
+    await Promise.resolve();
+    expect(globalThis.fetch).toHaveBeenCalled();
+    useSettings.getState().setKaunoAddress(saved);
+    const personal = { key: kaunoKey(saved), generatedAt: '2026-12-19', areas: main.areas };
+    useSchedule.getState().setPersonal(personal);
+    expect(await running).toBe(true);
+    expect(personalsOf(useSchedule.getState().data)).toEqual([{ ...personal, checkedAt: expect.any(String) }]);
+  });
+
   it('are replaced, not added twice, when their file changes', async () => {
     await useSchedule.getState().refresh();
     files['mazeikiu-r/schedule.json'] = region(['2026-12-08']);
@@ -104,12 +134,16 @@ describe('other regions', () => {
 
   it('keep their saved part when their file cannot be downloaded', async () => {
     await useSchedule.getState().refresh();
+    const url = Object.keys(useSchedule.getState().regions!)[0];
+    const checkedAt = '2026-11-01T10:00:00Z';
+    useSchedule.setState({ regions: { [url]: { ...useSchedule.getState().regions![url], checkedAt } } });
     delete files['mazeikiu-r/schedule.json'];
     files['schedule.json'] = { ...main, generatedAt: 'later' };
     expect(await useSchedule.getState().refresh()).toBe(true);
     expect(useSchedule.getState().data?.generatedAt).toBe('later');
     expect(ids()).toEqual(['h-1', 'f-1']);
     expect(useSchedule.getState().error).toBeNull();
+    expect(useSchedule.getState().regions![url].checkedAt).toBe(checkedAt);
   });
 
   it('are only downloaded again when their file changed', async () => {
@@ -129,7 +163,10 @@ describe('other regions', () => {
     expect(await useSchedule.getState().refresh()).toBe(true);
     expect(sent).toEqual({ 'schedule.json': undefined, 'mazeikiu-r/schedule.json': undefined });
     // Nothing changed: both answer 304.
+    const url = Object.keys(useSchedule.getState().regions!)[0];
+    useSchedule.setState({ regions: { [url]: { ...useSchedule.getState().regions![url], checkedAt: undefined } } });
     expect(await useSchedule.getState().refresh()).toBe(false);
+    expect(useSchedule.getState().regions![url].checkedAt).toBe(useSchedule.getState().lastChecked);
     expect(sent).toEqual({ 'schedule.json': 'm1', 'mazeikiu-r/schedule.json': 'r1' });
     expect(ids()).toEqual(['h-1', 'f-1']);
 
@@ -147,7 +184,7 @@ describe('other regions', () => {
     expect(useSchedule.getState().data?.generatedAt).toBe('later');
     expect(useSchedule.getState().data?.areas.map((area) => area.dates[0])).toEqual(['2026-11-20', '2026-12-08']);
     expect(useSchedule.getState().regions).toEqual({
-      [Object.keys(useSchedule.getState().regions!)[0]]: { etag: 'r2', providers: ['mazeikiai'] },
+      [Object.keys(useSchedule.getState().regions!)[0]]: { etag: 'r2', providers: ['mazeikiai'], checkedAt: useSchedule.getState().lastChecked },
     });
   });
 
@@ -336,6 +373,7 @@ describe('refreshing a Kauno r. address', () => {
     expect(useSchedule.getState().data?.personals).toEqual([
       {
         key: 'akademijos|Akademijos mstl.|Vynuogyno g.|9',
+        checkedAt: useSchedule.getState().lastChecked,
         areas: [expect.objectContaining({ kind: 'household', dates: ['2026-11-25'] })],
         generatedAt: '',
       },

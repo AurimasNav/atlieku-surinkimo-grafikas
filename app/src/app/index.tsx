@@ -4,7 +4,7 @@ import { Redirect, router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Linking, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, Linking, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -15,10 +15,11 @@ import { MonthCalendar } from '@/components/month-calendar';
 import { AppText, Button, Chip, IconButton, KindBadge, KindIcon, Notice, PressableScale } from '@/components/ui';
 import { activeChanges, describeChanges } from '@/lib/changes';
 import { clearLastCrash, lastCrash } from '@/lib/crash';
-import { toIsoDate } from '@/lib/dates';
+import { parseIsoDate, toIsoDate } from '@/lib/dates';
+import { useToday } from '@/lib/use-today';
 import { openIssue } from '@/lib/feedback';
 import { formatTime, useDateFormat } from '@/lib/format';
-import { checkOverdue, staleSources } from '@/lib/freshness';
+import { checkOverdue, placeLastChecked, staleSources } from '@/lib/freshness';
 import { kaisiadorysMove, kaisiadorysProvider } from '@/lib/kaisiadorys';
 import { hasNotificationPermission } from '@/lib/notifications';
 import { doneKey, type Pickup, sortTimes, timesFor, upcomingPickups } from '@/lib/reminders';
@@ -50,22 +51,39 @@ export default function Home() {
   const otherPlaces = useSettings((s) => s.otherPlaces);
   const switchPlace = useSettings((s) => s.switchPlace);
   const doneKeys = useReminderActions((s) => s.done);
-  const { data, refreshing, error, refresh, lastChecked, changes, dismissChanges } = useSchedule();
-  const [filter, setFilter] = useState<Filter>('all');
+  const schedule = useSchedule();
+  const { data, refreshing, error, refresh, changes, dismissChanges } = schedule;
+  const today = useToday();
+  const [selection, setSelection] = useState<{ placeId: string; kind: Filter }>({ placeId, kind: 'all' });
   // Unknown until checked, so neither notice below shows on a guess.
   const [notificationsOn, setNotificationsOn] = useState<boolean>();
   const [crash, setCrash] = useState(lastCrash);
 
   useEffect(() => {
-    hasNotificationPermission().then(setNotificationsOn);
-  }, [data]);
+    let version = 0;
+    const check = () => {
+      const request = ++version;
+      hasNotificationPermission(true).then((on) => {
+        if (version === request) setNotificationsOn(on);
+      }).catch(() => {});
+    };
+    check();
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'active') check();
+    });
+    return () => {
+      version++;
+      listener.remove();
+    };
+  }, []);
 
-  const resolved = useMemo(() => resolvePlace(data, place, toIsoDate(new Date())), [data, place]);
+  const resolved = useMemo(() => resolvePlace(data, place, today), [data, place, today]);
   const shownKinds = visibleKinds(place, resolved);
   const linkKinds = ekonovusLinkKinds(data, place);
   const activeKinds = shownKinds.filter((kind) => resolved.kinds[kind].status === 'ok');
   const label = placeLabel(place, resolved);
-  const allPickups = useMemo(() => upcomingPickups(resolved.areas, new Date()), [resolved]);
+  const filter = selection.placeId === placeId && selection.kind !== 'all' && activeKinds.includes(selection.kind) ? selection.kind : 'all';
+  const allPickups = useMemo(() => upcomingPickups(resolved.areas, parseIsoDate(today)), [resolved, today]);
   const filtered = useMemo(
     () =>
       filter === 'all'
@@ -85,11 +103,12 @@ export default function Home() {
     (place?.custom && Object.keys(place.custom).length ? t('custom.title') : t('home.choosePlace'));
   const notes = resolved.areas.filter((area) => area.note && !area.dates.length);
   // Served, but the last pickup has passed and the next schedule isn't published yet.
-  const today = toIsoDate(new Date());
   const waiting = resolved.areas.filter((area) => !area.note && (area.dates.at(-1) ?? today) < today);
   const now = new Date();
   const stale = staleSources(data, place, resolved, now);
+  const lastChecked = placeLastChecked(place, resolved, schedule);
   const overdue = checkOverdue(lastChecked, now);
+  const missedCheck = lastChecked && schedule.lastChecked && lastChecked < schedule.lastChecked;
   const shownChanges = activeChanges(changes, today);
   // An address of Kaišiadorių r. saved from the Kauno švara data that has no single place in the
   // schedules of the company that publishes them now (lib/kaisiadorys.ts): the place shown, else
@@ -280,10 +299,10 @@ export default function Home() {
             ))}
             {error === 'unsupported' ? (
               <Notice>{t('errors.unsupported')}</Notice>
-            ) : overdue ? (
-              <Notice>{t('home.checkOverdue', { date: date.dayMonth(toIsoDate(new Date(lastChecked!))) })}</Notice>
-            ) : (
-              error && <Notice>{t('home.refreshFailed')}</Notice>
+            ) : (overdue || missedCheck || error) && (
+              <Notice action={<Button variant="secondary" title={t('common.retry')} onPress={() => refreshSchedule()} />}>
+                {overdue ? t('home.checkOverdue', { date: date.dayMonth(toIsoDate(new Date(lastChecked!))) }) : t('home.refreshFailed')}
+              </Notice>
             )}
 
             {/* Hero: the next pickup */}
@@ -335,7 +354,7 @@ export default function Home() {
                   activeKinds.map((kind) => [kind, allPickups.filter((p) => p.kinds.includes(kind)).length]),
                 )}
                 value={filter}
-                onChange={setFilter}
+                onChange={(kind) => setSelection({ placeId, kind })}
               />
             )}
 
@@ -346,7 +365,7 @@ export default function Home() {
               </View>
             )}
 
-            {homeView === 'month' && next && <MonthCalendar key={filter} pickups={filtered} />}
+            {homeView === 'month' && next && <MonthCalendar key={`${placeId}-${today}-${filter}`} pickups={filtered} />}
 
             {/* Timeline */}
             {homeView === 'list' && months.map((month) => (

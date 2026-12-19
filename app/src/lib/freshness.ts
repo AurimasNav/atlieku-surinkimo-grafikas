@@ -59,3 +59,27 @@ export function staleSources(data: ScheduleData | null, place: Place | null, res
 
 /** Whether the app hasn't managed to check for a new schedule for days. */
 export const checkOverdue = (lastChecked: string | undefined, now: Date) => older(lastChecked, CHECK_OVERDUE_DAYS, now);
+
+/** The oldest successful check among the official schedules this place uses. */
+export function placeLastChecked(
+  place: Place | null,
+  resolved: Resolved,
+  state: {
+    data: ScheduleData | null;
+    lastChecked?: string;
+    regions?: Record<string, { providers: string[]; checkedAt?: string }>;
+  },
+): string | undefined {
+  const official = resolved.areas.filter((area) => !isCustomArea(area));
+  if (!official.length) return undefined;
+  if (place?.kauno) {
+    const key = kaunoKey(place.kauno);
+    return personalsOf(state.data).find((p) => p.key === key)?.checkedAt;
+  }
+  const regions = Object.values(state.regions ?? {});
+  const times = official.map(({ provider }) => {
+    const region = provider && regions.find((entry) => entry.providers.includes(provider));
+    return region ? region.checkedAt : state.lastChecked;
+  });
+  return times.includes(undefined) ? undefined : times.sort()[0];
+}

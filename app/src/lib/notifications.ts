@@ -52,10 +52,13 @@ export async function configureNotifications(): Promise<void> {
   });
 }
 
-export async function hasNotificationPermission(): Promise<boolean> {
+export async function hasNotificationPermission(checkChannel = false): Promise<boolean> {
   if (!supported) return false;
   const settings = await Notifications.getPermissionsAsync();
-  return settings.granted || settings.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
+  const allowed = settings.granted || settings.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
+  if (!allowed || !checkChannel || Platform.OS !== 'android') return allowed;
+  const channel = await Notifications.getNotificationChannelAsync(CHANNEL_ID);
+  return channel?.importance !== Notifications.AndroidImportance.NONE;
 }
 
 export async function requestNotificationPermission(): Promise<boolean> {
@@ -137,8 +140,8 @@ let replan: Replan | undefined;
  * Replaces all scheduled reminders with a fresh plan from the saved schedule and settings.
  * Call after the schedule or any setting changes; it's cheap and idempotent.
  *
- * Re-plans run one at a time. Two at once would both cancel before either schedules, so every
- * reminder would be scheduled twice: a refresh that brings new data starts one from the schedule
+ * Re-plans run one at a time so an older plan cannot overwrite a newer one.
+ * A refresh that brings new data starts one from the schedule
  * store's listener while the refresh's own caller starts another (`_layout.tsx`). A call made
  * while a re-plan runs waits for it and one more, which plans from the inputs as they are then;
  * any further calls meanwhile join that one. Every caller gets the number the last run planned.
@@ -196,11 +199,26 @@ async function replanReminders(now: Date): Promise<number> {
   const kept = snoozed.filter((snooze) => !snooze.pickup.place || names.has(snooze.pickup.place));
   const plan = planReminders(sources, reminder, now, { done, snoozed: kept });
 
-  await cancelPlannedReminders();
-  if (!(await hasNotificationPermission())) return 0;
+  const pending = await Notifications.getAllScheduledNotificationsAsync();
+  const allowed = await hasNotificationPermission();
+  // The same identifier replaces an existing alarm, including when exact access changed.
+  // Include the pickup date to distinguish a morning and the next day's evening reminder.
+  const ids = allowed ? plan.map((item) => item.type === 'pickup'
+    ? `pickup-${item.pickup.place ?? ''}-${item.pickup.date}-${item.fireAt.getTime()}`
+    : 'schedule-refresh') : [];
+  const existing = new Set(pending.map((request) => request.identifier));
+  const obsolete = [...existing].filter((id) => id !== TEST_REMINDER_ID && !ids.includes(id));
+  const retireOne = async () => {
+    const id = obsolete.pop();
+    if (id !== undefined) await Notifications.cancelScheduledNotificationAsync(id);
+  };
+  if (!allowed) {
+    while (obsolete.length) await retireOne();
+    return 0;
+  }
   await registerCategories(t).catch(() => {});
 
-  for (const item of plan) {
+  for (const [index, item] of plan.entries()) {
     const ahead = item.type === 'pickup' ? daysAhead(item.fireAt, item.pickup.date) : 0;
     const content: Notifications.NotificationContentInput =
       item.type === 'pickup'
@@ -223,6 +241,7 @@ async function replanReminders(now: Date): Promise<number> {
         : { title: t('notifications.refreshTitle'), body: t('notifications.refreshBody') };
 
     await Notifications.scheduleNotificationAsync({
+      identifier: ids[index],
       content,
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -230,21 +249,12 @@ async function replanReminders(now: Date): Promise<number> {
         channelId: CHANNEL_ID,
       },
     });
+    // Keep the old plan until its replacements succeed. One spare slot suffices
+    // even for a full window and a pending test reminder.
+    if (!existing.has(ids[index])) await retireOne();
   }
+  while (obsolete.length) await retireOne();
   return plan.length;
-}
-
-/**
- * Cancels every scheduled reminder except a pending test reminder. The app re-plans its reminders
- * each time it opens, so the test must survive the user closing and reopening the app.
- */
-async function cancelPlannedReminders(): Promise<void> {
-  const scheduled = await Notifications.getAllScheduledNotificationsAsync();
-  await Promise.all(
-    scheduled
-      .filter((request) => request.identifier !== TEST_REMINDER_ID)
-      .map((request) => Notifications.cancelScheduledNotificationAsync(request.identifier)),
-  );
 }
 
 /**
