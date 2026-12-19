@@ -3,7 +3,7 @@ import type { TFunction } from 'i18next';
 import { Platform } from 'react-native';
 
 import i18n, { resolveLanguage } from '@/i18n';
-import { useReminderActions } from '@/store/reminder-actions';
+import { useReminderActions, useReminderStatus } from '@/store/reminder-actions';
 import { useSchedule } from '@/store/schedule';
 import { allPlaces, type SettingsState, useSettings } from '@/store/settings';
 import { updateWidgets } from '@/widget/update';
@@ -172,6 +172,7 @@ async function replanUntilCurrent(run: Replan): Promise<number> {
       // A re-plan asked for meanwhile may still succeed, so the callers get its result instead.
       if (run.again) continue;
       replan = undefined;
+      useReminderStatus.setState({ failed: true, alarms: undefined });
       throw error;
     }
     if (run.again) continue;
@@ -214,6 +215,7 @@ async function replanReminders(now: Date): Promise<number> {
   };
   if (!allowed) {
     while (obsolete.length) await retireOne();
+    useReminderStatus.setState({ failed: false, alarms: [] });
     return 0;
   }
   await registerCategories(t).catch(() => {});
@@ -254,6 +256,7 @@ async function replanReminders(now: Date): Promise<number> {
     if (!existing.has(ids[index])) await retireOne();
   }
   while (obsolete.length) await retireOne();
+  useReminderStatus.setState({ failed: false, alarms: plan });
   return plan.length;
 }
 

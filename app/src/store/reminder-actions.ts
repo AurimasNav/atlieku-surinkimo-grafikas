@@ -1,12 +1,13 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
-import { doneKey, NO_ACTIONS, type Pickup, pruneActions, type ReminderActions } from '@/lib/reminders';
+import { doneKey, NO_ACTIONS, type Pickup, type PlannedReminder, pruneActions, type ReminderActions } from '@/lib/reminders';
 import { storage } from '@/lib/storage';
 
 type ReminderActionsState = ReminderActions & {
   /** "Bins are out": the pickup's remaining reminders are skipped. */
   markDone: (pickup: Pickup) => void;
+  undoDone: (pickup: Pickup) => void;
   /** "Later": the reminder comes back at `fireAt`. One snooze per notification. */
   snooze: (id: string, fireAt: Date, pickup: Pickup) => void;
   prune: (now?: Date) => void;
@@ -24,6 +25,10 @@ export const useReminderActions = create<ReminderActionsState>()(
         set((state) => ({
           done: [...new Set([...state.done, ...pickup.kinds.map((kind) => doneKey(pickup.date, kind, pickup.place))])],
         })),
+      undoDone: (pickup) => {
+        const keys = new Set(pickup.kinds.map((kind) => doneKey(pickup.date, kind, pickup.place)));
+        set((state) => ({ done: state.done.filter((key) => !keys.has(key)) }));
+      },
       snooze: (id, fireAt, pickup) =>
         set((state) => ({
           snoozed: [...state.snoozed.filter((s) => s.id !== id), { id, fireAt: fireAt.toISOString(), pickup }],
@@ -41,3 +46,6 @@ export const useReminderActions = create<ReminderActionsState>()(
     },
   ),
 );
+
+/** Only show alarms accepted in this session. A failed replacement can leave a partial plan. */
+export const useReminderStatus = create<{ alarms?: PlannedReminder[]; failed: boolean }>(() => ({ failed: false }));

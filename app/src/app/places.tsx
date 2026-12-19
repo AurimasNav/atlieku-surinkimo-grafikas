@@ -101,6 +101,7 @@ export default function Places() {
                         title={t('places.remove')}
                         onPress={() => {
                           settings.removePlace(saved.id);
+                          useSchedule.getState().pruneRemovedPlaces();
                           setEditing(undefined);
                         }}
                       />

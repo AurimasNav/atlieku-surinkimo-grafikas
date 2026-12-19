@@ -18,17 +18,17 @@ export async function refreshSchedule(now = new Date()): Promise<boolean> {
   const before = new Map(allPlaces(useSettings.getState()).map(({ id, place }) => [id, place]));
   const changed = await useSchedule.getState().refresh();
   if (!changed || !previous) return changed;
-  const { placeId } = useSettings.getState();
+  const places = allPlaces(useSettings.getState());
   const data = useSchedule.getState().data;
-  const changes: PickupChange[] = allPlaces(useSettings.getState()).flatMap((saved) => {
+  const changes: PickupChange[] = places.flatMap((saved) => {
     // Settings replace the place object on edits and address migrations. Comparing
     // two different selections would announce the user's own changes as cancellations.
     if (!saved.place || before.get(saved.id) !== saved.place) return [];
     const old = officialDates(resolvePlace(previous, saved.place, today).areas);
     const fresh = officialDates(resolvePlace(data, saved.place, today).areas);
     const found = pickupChanges(old, fresh, now);
-    const name = saved.id === placeId ? undefined : placeName(saved, data, now);
-    return name ? found.map((change) => ({ ...change, place: name })) : found;
+    const name = places.length > 1 ? placeName(saved, data, now) : undefined;
+    return found.map((change) => ({ ...change, placeId: saved.id, place: name }));
   });
   if (changes.length) {
     useSchedule.getState().addChanges(changes);

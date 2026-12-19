@@ -91,8 +91,8 @@ export type ScheduleData = {
 /** The schedules of one Kauno r. address, and when Kauno švara's data they come from was built. */
 export type Personal = {
   key: string;
-  /** Device time of the successful address lookup, independent of the provider build. */
-  checkedAt?: string;
+  /** Device time of the successful lookup. Null means a failed check of an undated legacy copy. */
+  checkedAt?: string | null;
   areas: Area[];
   generatedAt?: string;
   /**
@@ -137,10 +137,30 @@ export async function downloadIfChanged(url: string, etag?: string): Promise<{ j
   }, etag ? { 'If-None-Match': etag } : undefined);
 }
 
-function validDate(value: string): boolean {
+export function validDate(value: string): boolean {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(value);
   return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value);
+}
+
+function validLocations(locations: Location[], areas: Area[]): boolean {
+  const kinds = new Map(areas.map((area) => [area.id, area.kind]));
+  const record = (value: unknown) => !!value && typeof value === 'object' && !Array.isArray(value);
+  return locations.every((location) => {
+    if (typeof location?.id !== 'string' || !location.id || typeof location.name !== 'string' ||
+        typeof location.type !== 'string' || typeof location.district !== 'string') return false;
+    if (location.streets !== undefined && (!Array.isArray(location.streets) ||
+        !location.streets.every((pair) => Array.isArray(pair) && pair.length === 2 &&
+          typeof pair[0] === 'string' && typeof pair[1] === 'string'))) return false;
+    if (location.schedule === undefined) return true;
+    return record(location.schedule) && Object.entries(location.schedule).every(([kind, entry]) => {
+      const matches = (id: string) => kinds.get(id) === kind;
+      const list = (ids: string[]) => Array.isArray(ids) && ids.every(matches);
+      return record(entry) && (entry.area === undefined || matches(entry.area))
+        && (entry.candidates === undefined || list(entry.candidates))
+        && (entry.streets === undefined || (record(entry.streets) && Object.values(entry.streets).every(list)));
+    });
+  });
 }
 
 function validSchedule(data: ScheduleData): boolean {
@@ -150,8 +170,7 @@ function validSchedule(data: ScheduleData): boolean {
     && typeof data.source === 'string' && !!data.coverage && typeof data.coverage === 'object'
     && Array.isArray(data.areas) && data.areas.every((area) =>
       named(area) && WASTE_KINDS.includes(area.kind) && Array.isArray(area.dates) && area.dates.every(validDate))
-    && (data.locations === undefined || (Array.isArray(data.locations) && data.locations.every((location) =>
-      named(location) && typeof location.type === 'string' && typeof location.district === 'string')))
+    && (data.locations === undefined || (Array.isArray(data.locations) && validLocations(data.locations, data.areas)))
     && (data.providers === undefined || (Array.isArray(data.providers) && data.providers.every((provider) =>
       named(provider) && typeof provider.url === 'string')));
 }

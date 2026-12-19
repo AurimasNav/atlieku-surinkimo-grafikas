@@ -33,11 +33,28 @@ let cached: AddressTable | null = null;
 
 let cachedKauno: KaunoPoints | null = null;
 
+/** nearestPoint uses binary search and indexes directly into the place list. */
+async function loadTable<T extends AddressTable | KaunoPoints>(url: string, width: 3 | 4): Promise<T> {
+  const table = await getJson<T>(url);
+  if (!Array.isArray(table?.places) || !Array.isArray(table.points) ||
+      !table.places.every((place) => Array.isArray(place) && place.length === width && place.every((value) => typeof value === 'string'))) {
+    throw new Error('Invalid address table');
+  }
+  let previous = -Infinity;
+  for (const point of table.points) {
+    if (!Array.isArray(point) || point.length !== 4 || !Number.isInteger(point[0]) || !Number.isInteger(point[1]) ||
+        point[0] < previous || !Number.isInteger(point[2]) || point[2] < 0 || point[2] >= table.places.length ||
+        typeof point[3] !== 'string') throw new Error('Invalid address point');
+    previous = point[0];
+  }
+  return table;
+}
+
 /** Kauno r. is optional: without it, addresses there just aren't found by location. */
 async function loadKaunoPoints(): Promise<KaunoPoints | null> {
   try {
     if (!cachedKauno) {
-      cachedKauno = await getJson<KaunoPoints>(KAUNO_POINTS_URL);
+      cachedKauno = await loadTable<KaunoPoints>(KAUNO_POINTS_URL, 4);
     }
   } catch {
     // offline: handled through the main table
@@ -55,7 +72,7 @@ async function loadRegions(urls: string[]): Promise<AddressTable[]> {
   await mapRegions(
     urls.filter((url) => !cachedRegions.has(url)), async (url) => {
       try {
-        cachedRegions.set(url, await getJson<AddressTable>(`${url}/addresses.json`));
+        cachedRegions.set(url, await loadTable<AddressTable>(`${url}/addresses.json`, 3));
       } catch {
         // offline: handled through the main table
       }
@@ -66,7 +83,7 @@ async function loadRegions(urls: string[]): Promise<AddressTable[]> {
 
 async function loadAddresses(): Promise<AddressTable> {
   if (!cached) {
-    cached = await getJson<AddressTable>(ADDRESSES_URL);
+    cached = await loadTable<AddressTable>(ADDRESSES_URL, 3);
   }
   return cached;
 }
@@ -89,17 +106,16 @@ export async function locateHome(index?: RegionIndex | null): Promise<GeolocateR
   const urls = addressRegionUrls(index);
   try {
     // Start the downloads while the GPS gets a fix.
-    const download = loadAddresses();
-    const kaunoDownload = loadKaunoPoints();
-    const regionDownloads = loadRegions(urls);
-    position = await Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.High,
-      // Don't push Google's "Location Accuracy" consent screen; plain GPS is enough here.
-      mayShowUserSettingsDialog: false,
-    });
-    table = await download;
-    kaunoPoints = await kaunoDownload;
-    regions = await regionDownloads;
+    [table, kaunoPoints, regions, position] = await Promise.all([
+      loadAddresses(),
+      loadKaunoPoints(),
+      loadRegions(urls),
+      Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+        // Don't push Google's "Location Accuracy" consent screen; plain GPS is enough here.
+        mayShowUserSettingsDialog: false,
+      }),
+    ]);
   } catch (error) {
     return { ok: false, reason: error instanceof TypeError || String(error).includes('HTTP') ? 'offline' : 'unavailable' };
   }

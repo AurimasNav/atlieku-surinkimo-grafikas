@@ -79,6 +79,16 @@ describe('streetConfidence', () => {
 });
 
 describe('locateHome', () => {
+  it('rejects a broken place index without caching it and succeeds after retry', async () => {
+    const fresh = freshModule();
+    fresh.standAt(north(table.points[0], 10));
+    jest.mocked(globalThis.fetch).mockResolvedValueOnce({
+      ok: true, json: async () => ({ ...table, points: [[5480000, 2525000, 500, '12']] }),
+    } as Response);
+    expect(await fresh.locateHome()).toEqual({ ok: false, reason: 'unavailable' });
+    expect(await fresh.locateHome()).toMatchObject({ ok: true, address: { locationId: 'g10937' } });
+  });
+
   it('suggests the street of an address close by', async () => {
     at(north(table.points[0], 40));
     const found = await locateHome();

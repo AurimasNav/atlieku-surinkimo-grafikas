@@ -9,10 +9,23 @@ import { type Area, WASTE_KINDS, type WasteKind } from './schedule';
 export const CHANGE_WINDOW_DAYS = 21;
 
 /**
- * A pickup that moved (`from` and `to`), was cancelled (`from`) or added (`to`); `place` names
- * the saved place when it isn't the one shown.
+ * Store the stable place ID. Resolve the display name only when presenting a change.
  */
-export type PickupChange = { kind: WasteKind; from?: string; to?: string; place?: string };
+export type PickupChange = { kind: WasteKind; from?: string; to?: string; placeId?: string; place?: string };
+
+/** Unlabelled legacy entries are ambiguous when multiple places were saved. */
+export function labelChanges(
+  changes: PickupChange[],
+  activeId: string,
+  others: { id: string; label: string }[],
+): PickupChange[] {
+  return changes.flatMap((change) => {
+    if (!change.placeId) return !change.place && !others.length ? [change] : [];
+    if (change.placeId === activeId) return [change];
+    const other = others.find(({ id }) => id === change.placeId);
+    return other ? [{ ...change, place: other.label }] : [];
+  });
+}
 
 /** Official pickup dates by waste type; the user's own schedules don't change on a refresh. */
 export function officialDates(areas: Area[]): Partial<Record<WasteKind, string[]>> {

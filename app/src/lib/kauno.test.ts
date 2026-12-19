@@ -44,6 +44,13 @@ const address: KaunoAddress = {
 const today = '2026-11-16';
 
 describe('Kauno r. addresses', () => {
+  it('rejects partial container matches and invalid pickup dates', () => {
+    expect(kaunoPersonal({ ...index, areas: index.areas.slice(0, 1) }, addresses, address)).toBeUndefined();
+    const areas = [...index.areas];
+    areas[2] = { ...areas[2], dates: ['2026-02-31'] };
+    expect(kaunoPersonal({ ...index, areas }, addresses, address)).toBeUndefined();
+  });
+
   it('finds towns without diacritics, by town or eldership', () => {
     const towns = kaunoTowns(index);
     expect(searchKaunoTowns(towns, 'karkisk').map((t) => t.town)).toEqual(['Karkiškių k.']);

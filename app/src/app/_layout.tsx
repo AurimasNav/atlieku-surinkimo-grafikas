@@ -78,9 +78,11 @@ export default function RootLayout() {
   }, [language]);
 
   useEffect(() => {
-    const refreshAndSync = () => refreshSchedule().finally(() => syncReminders());
+    // Home exposes a retry on scheduling failure. Background tasks still receive the rejection.
+    const sync = () => syncReminders().catch(() => {});
+    const refreshAndSync = () => refreshSchedule().finally(sync);
 
-    configureNotifications().then(refreshAndSync);
+    configureNotifications().catch(() => {}).then(refreshAndSync);
     registerBackgroundRefresh().catch(() => {});
 
     const appState = AppState.addEventListener('change', (state) => {
@@ -89,10 +91,10 @@ export default function RootLayout() {
     // Re-plan reminders whenever the inputs to the plan change: any saved place (removing or
     // renaming one that isn't shown now too), the reminder times or the language.
     const unsubscribeSettings = useSettings.subscribe((state, prev) => {
-      if (planSettingsChanged(state, prev)) syncReminders();
+      if (planSettingsChanged(state, prev)) sync();
     });
     const unsubscribeSchedule = useSchedule.subscribe((state, prev) => {
-      if (state.data !== prev.data) syncReminders();
+      if (state.data !== prev.data) sync();
     });
     // "Bins are out" and "Later" while the app runs (lib/background.ts handles them when it's
     // closed). A tap on the notification itself shows the upcoming pickups.
@@ -102,7 +104,7 @@ export default function RootLayout() {
         : Notifications.addNotificationResponseReceivedListener((response) => {
             handleReminderAction(response).then((handled) => {
               if (!handled && useSettings.getState().onboarded) router.navigate('/');
-            });
+            }).catch(() => {});
           });
 
     return () => {

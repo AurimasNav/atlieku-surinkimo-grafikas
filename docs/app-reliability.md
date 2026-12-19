@@ -1,7 +1,7 @@
 # App reliability handoff
 
-Base: main at 1a49c21. Work on fix/app-reminder-reliability. Start with `git status -sb`,
-`git diff 1a49c21` and inspect untracked files. Read app/AGENTS.md and the matching Expo SDK 58
+PR #198 merged at `4ed2c7a`. Continue on `fix/app-place-history`. Start with `git status -sb`,
+`git diff 4ed2c7a` and inspect untracked files. Read app/AGENTS.md and the matching Expo SDK 58
 documentation. Generated native directories stay untouched. Keep saved data compatible,
 use device-local state, and preserve the four translations. Merging app changes triggers
 an internal Play release. Publishing is a separate decision.
@@ -48,11 +48,13 @@ alarm delivery from mocked tests. Record completed work and remaining risks belo
 
 ## Progress
 
-### Local checkpoint, 2026-12-19
+### PR #198, 2026-12-19
 
 The original three failures were reproduced before implementation. From app/,
 `npm.cmd run check --silent` passed translation checks (en, lt, pl, ru), 20 issue
-forms, TypeScript, lint and 346 tests in 30 suites. No native build or device run yet.
+forms, TypeScript, lint and 346 tests in 30 suites. GitHub's Android build and API 36
+emulator smoke test passed in run 50476792430. Play internal testing release
+50495814237 succeeded. Smoke tests cover navigation and app crashes, not alarm delivery.
 
 - Item 1 has incremental replacement keyed by place ID, pickup day and fire time,
   plus a fixed refresh identifier. Tests cover failure before and during replacement,
@@ -73,17 +75,47 @@ forms, TypeScript, lint and 346 tests in 30 suites. No native build or device ru
   region check date. A failed region keeps its previous date. Home uses the oldest
   relevant check for overdue warnings and offers retry on failure.
 
+### Follow-up on fix/app-place-history, 2026-12-19
+
+Local checks passed with 359 tests across 31 suites, including Home retry, undo,
+clock expiry, partial scheduling and address failures. This branch needs its own
+Android build and smoke test.
+
+- A failed lookup of an undated legacy cache sets checkedAt to null. Home offers
+  retry and shows the device check time when available. Added tests for edits and
+  removal during a 304. Setup and refresh reject missing Kaunas container rows.
+  GPS tables are checked before caching. GPS and downloads share error handling.
+- Street references and waste types are checked before saving. Ran fetchSchedule,
+  fetchRegionIndex, fetchRegion and fetchKaunoIndex against the public site. The
+  root plus 25 regions had 20,487 locations and 6,736 rows, plus 370 Kaunas rows.
+  All passed. These are one-time measurements, not thresholds for CI.
+- Store IDs in new change history. Resolve names when rendering. Ambiguous legacy
+  entries stay hidden. Removing a place from Places prunes history and unshared
+  addresses immediately. A single dismissal still clears all displayed changes.
+- Home shows the next matching pickup alarm accepted by the scheduling API in this
+  session, including snoozes. A failed plan exposes a retry. Undo on the next pickup
+  clears completion for the visible kinds and place and runs the planner again.
+  These confirmations do not establish that the OS delivered a notification.
+- Desktop Node 26.13.1 on the published data measured 7,622,579 bytes of merged
+  schedule JSON. One download and merge took 1,422 ms and 27 ms respectively.
+  Median of nine trials was 30.5 ms to stringify, 15 ms to parse, 9.4 ms per
+  in-memory SQLite write and 20.5 ms for the previous unchanged merge. These
+  figures exclude phone storage, startup and the personal cache. The store now
+  skips serializing transient status changes and avoids rebuilding unchanged
+  regions. A cached failed refresh wrote zero times in tests. A 304 wrote once
+  to persist timestamps. No migration or new storage format was introduced.
+
 ### Resume here
 
 1. Verify the app against a fresh Android build on Pixel_8_API_36. Compare scheduled
    requests before and after a time change, force a partial failure in a test build,
    then verify actual delivery, exact permissions, reboot and notification actions.
    Record the build SHA and results before merging.
-2. Finish item 4. Test old caches without a check date when their first refresh fails.
-   Home cannot yet infer a missed regional check without a prior timestamp. Add a
-   translated last-success line for healthy data. Validate nested street and schedule
-   references, Kaunas and GPS files against pipeline fixtures. Profile validation
-   cost on large files. The primary schedule is still required for a successful refresh.
-3. Add removal and same-key edit tests during a 304. Check legacy personal data on
-   removal when all lookups fail. Then implement item 5 in separate changes for
-   history, alarm status and undo. Measure item 6 before changing storage formats.
+2. Verify on-device behavior after moving across time zones, exiting Settings with
+   a blocked channel, changing filters and switching between places with duplicate
+   names. Try a cold start offline with a previous version's cache. Confirm that
+   the last successful check and the provider build date remain distinct.
+3. Profile startup, GPS table validation, memory, full refresh and 304 on Android
+   before item 6. The primary download is still required and a timestamp update
+   still serializes the whole cache. Evaluate storing metadata separately first.
+   Keep the larger search and cache migration in its own PR with rollback tests.

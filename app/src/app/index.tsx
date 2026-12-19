@@ -13,7 +13,8 @@ import { ExactAlarmsNotice } from '@/components/exact-alarms';
 import { KindFilter } from '@/components/kind-filter';
 import { MonthCalendar } from '@/components/month-calendar';
 import { AppText, Button, Chip, IconButton, KindBadge, KindIcon, Notice, PressableScale } from '@/components/ui';
-import { activeChanges, describeChanges } from '@/lib/changes';
+import { activeChanges, describeChanges, labelChanges } from '@/lib/changes';
+import { placeName as savedPlaceName } from '@/lib/places';
 import { clearLastCrash, lastCrash } from '@/lib/crash';
 import { parseIsoDate, toIsoDate } from '@/lib/dates';
 import { useToday } from '@/lib/use-today';
@@ -21,13 +22,14 @@ import { openIssue } from '@/lib/feedback';
 import { formatTime, useDateFormat } from '@/lib/format';
 import { checkOverdue, placeLastChecked, staleSources } from '@/lib/freshness';
 import { kaisiadorysMove, kaisiadorysProvider } from '@/lib/kaisiadorys';
-import { hasNotificationPermission } from '@/lib/notifications';
+import { hasNotificationPermission, syncReminders } from '@/lib/notifications';
+import { useNextAlarm } from '@/lib/use-next-alarm';
 import { doneKey, type Pickup, sortTimes, timesFor, upcomingPickups } from '@/lib/reminders';
 import { refreshSchedule } from '@/lib/refresh';
 import { ekonovusLinkKinds, pendingKinds, placeLabel, resolvePlace, visibleKinds } from '@/lib/resolve';
 import { useMotion } from '@/lib/motion';
 import type { WasteKind } from '@/lib/schedule';
-import { useReminderActions } from '@/store/reminder-actions';
+import { useReminderActions, useReminderStatus } from '@/store/reminder-actions';
 import { useSchedule } from '@/store/schedule';
 import { useSettings } from '@/store/settings';
 import { fonts, radius, spacing, useTheme } from '@/theme';
@@ -92,6 +94,9 @@ export default function Home() {
     [allPickups, filter],
   );
   const pickups = filtered.slice(0, UPCOMING_LIMIT);
+  const { alarms, failed } = useReminderStatus();
+  const nextAlarm = useNextAlarm(placeId, pickups[0]);
+  const retryReminders = () => syncReminders().catch(() => {});
 
   if (!onboarded) return <Redirect href="/onboarding" />;
 
@@ -107,9 +112,12 @@ export default function Home() {
   const now = new Date();
   const stale = staleSources(data, place, resolved, now);
   const lastChecked = placeLastChecked(place, resolved, schedule);
-  const overdue = checkOverdue(lastChecked, now);
-  const missedCheck = lastChecked && schedule.lastChecked && lastChecked < schedule.lastChecked;
-  const shownChanges = activeChanges(changes, today);
+  const overdue = checkOverdue(lastChecked ?? undefined, now);
+  const missedCheck = lastChecked === null || (lastChecked && schedule.lastChecked && lastChecked < schedule.lastChecked);
+  const shownChanges = changes.length ? labelChanges(activeChanges(changes, today), placeId, otherPlaces.map((saved) => ({
+    id: saved.id,
+    label: savedPlaceName(saved, data, now) ?? t('custom.title'),
+  }))) : [];
   // An address of Kaišiadorių r. saved from the Kauno švara data that has no single place in the
   // schedules of the company that publishes them now (lib/kaisiadorys.ts): the place shown, else
   // the first other saved place that is one (its reminders keep the old dates too).
@@ -131,25 +139,27 @@ export default function Home() {
       )
     : [];
   const nextDone = next?.kinds.every((kind) => doneKeys.includes(doneKey(next.date, kind, placeId)));
-  const reminderText = nextDone
-    ? t('home.markedDone')
-    : nextTimes.length === 0
-      ? t('home.noReminder')
-      : nextTimes.length === 1
-        ? t(nextTimes[0].daysBefore === 1 ? 'home.reminderEvening' : 'home.reminderMorning', {
-            time: formatTime(nextTimes[0].hour, nextTimes[0].minute),
-          })
-        : t('home.reminders', {
-            list: nextTimes
-              .map((time) =>
-                t(time.daysBefore === 1 ? 'home.reminderShortEvening' : 'home.reminderShortMorning', {
-                  time: formatTime(time.hour, time.minute),
-                }),
-              )
-              .join(', '),
-          });
-  const reminderIcon =
-    nextDone ? 'checkmark-circle' : notificationsOn !== false && nextTimes.length ? 'notifications' : 'notifications-off';
+  const someDone = next?.kinds.some((kind) => doneKeys.includes(doneKey(next.date, kind, placeId)));
+  const reminderText = () => {
+    if (nextDone) return t('home.markedDone');
+    if (notificationsOn === false) return t('home.noReminder');
+    if (nextAlarm) return t('home.nextAlarm', {
+      date: new Intl.DateTimeFormat(i18n.language, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(nextAlarm),
+    });
+    if (!nextTimes.length) return t('home.noReminder');
+    if (alarms) return t('home.noPending');
+    // Before the first sync completes, describe the configured times.
+    if (nextTimes.length === 1) {
+      const { daysBefore, hour, minute } = nextTimes[0];
+      return t(daysBefore === 1 ? 'home.reminderEvening' : 'home.reminderMorning', { time: formatTime(hour, minute) });
+    }
+    const list = nextTimes.map(({ daysBefore, hour, minute }) =>
+      t(daysBefore === 1 ? 'home.reminderShortEvening' : 'home.reminderShortMorning', { time: formatTime(hour, minute) }),
+    );
+    return t('home.reminders', { list: list.join(', ') });
+  };
+  const hasAlarm = notificationsOn !== false && (alarms ? Boolean(nextAlarm) : nextTimes.length > 0);
+  const reminderIcon = nextDone ? 'checkmark-circle' : hasAlarm ? 'notifications' : 'notifications-off';
 
   // Group the remaining pickups by month for section headers.
   const months: { key: string; label: string; items: Pickup[] }[] = [];
@@ -235,6 +245,11 @@ export default function Home() {
             {notificationsOn === false && (
               <Notice action={<Button variant="secondary" title={t('common.openSettings')} onPress={() => Linking.openSettings()} />}>
                 {t('home.notificationsOff')}
+              </Notice>
+            )}
+            {failed && notificationsOn !== false && (
+              <Notice action={<Button variant="secondary" title={t('common.retry')} onPress={retryReminders} />}>
+                {t('home.reminderFailure')}
               </Notice>
             )}
             {/* Only where it helps: notifications on and a reminder coming. */}
@@ -328,12 +343,20 @@ export default function Home() {
                       <KindBadge key={kind} kind={kind} label={t(`kinds.${kind}`)} />
                     ))}
                   </View>
-                  <View style={styles.heroFooter}>
-                    <Ionicons name={reminderIcon} size={16} color="#C8F169" />
-                    <AppText variant="caption" style={styles.heroReminder}>
-                      {reminderText}
-                    </AppText>
-                  </View>
+                  {(!failed || nextDone) && (
+                    <View style={styles.heroFooter}>
+                      <Ionicons name={reminderIcon} size={16} color="#C8F169" />
+                      <AppText variant="caption" style={styles.heroReminder}>
+                        {reminderText()}
+                      </AppText>
+                    </View>
+                  )}
+                  {someDone && (
+                    <Button variant="inverse" title={t('home.undoDone')} onPress={() => {
+                      useReminderActions.getState().undoDone({ ...next, place: placeId });
+                      retryReminders();
+                    }} />
+                  )}
                 </LinearGradient>
               </Animated.View>
             ) : (
@@ -427,11 +450,13 @@ export default function Home() {
               style={styles.reportLink}
             />
             <Button variant="ghost" icon="leaf-outline" title={t('guide.entry')} onPress={() => router.push('/guide')} />
-            <AppText variant="caption" muted style={styles.footer}>
-              {t('home.updated', {
-                date: new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(data.generatedAt)),
-              })}
-            </AppText>
+            {lastChecked && (
+              <AppText variant="caption" muted style={styles.footer}>
+                {t('home.checked', {
+                  date: new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(lastChecked)),
+                })}
+              </AppText>
+            )}
           </>
         )}
       </ScrollView>
@@ -478,7 +503,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: 'rgba(255,255,255,0.18)',
   },
-  heroReminder: { color: 'rgba(255,255,255,0.85)', fontFamily: fonts.medium },
+  heroReminder: { flex: 1, color: 'rgba(255,255,255,0.85)', fontFamily: fonts.medium },
   emptyCard: { borderRadius: radius.lg, padding: spacing.lg },
   ekonovus: { borderRadius: radius.lg, padding: spacing.md },
   month: { gap: spacing.sm },

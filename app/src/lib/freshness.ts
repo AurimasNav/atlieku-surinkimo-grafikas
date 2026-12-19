@@ -67,9 +67,9 @@ export function placeLastChecked(
   state: {
     data: ScheduleData | null;
     lastChecked?: string;
-    regions?: Record<string, { providers: string[]; checkedAt?: string }>;
+    regions?: Record<string, { providers: string[]; checkedAt?: string | null }>;
   },
-): string | undefined {
+): string | null | undefined {
   const official = resolved.areas.filter((area) => !isCustomArea(area));
   if (!official.length) return undefined;
   if (place?.kauno) {
@@ -81,5 +81,6 @@ export function placeLastChecked(
     const region = provider && regions.find((entry) => entry.providers.includes(provider));
     return region ? region.checkedAt : state.lastChecked;
   });
+  if (times.includes(null)) return null;
   return times.includes(undefined) ? undefined : times.sort()[0];
 }
