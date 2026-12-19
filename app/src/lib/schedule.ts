@@ -1,4 +1,5 @@
 import { SCHEDULE_URL, SUPPORTED_SCHEMA_VERSION } from './config';
+import { readResponse } from './download';
 
 /** Food and green waste are collected separately only in some towns and districts. */
 export const WASTE_KINDS = ['household', 'packaging', 'glass', 'food', 'green'] as const;
@@ -90,6 +91,8 @@ export type ScheduleData = {
 /** The schedules of one Kauno r. address, and when Kauno švara's data they come from was built. */
 export type Personal = {
   key: string;
+  /** Device time of the successful address lookup, independent of the provider build. */
+  checkedAt?: string;
   areas: Area[];
   generatedAt?: string;
   /**
@@ -127,16 +130,30 @@ export const fetchRegion = (url: string, etag?: string): Promise<Download | null
  * every deploy of the site.
  */
 export async function downloadIfChanged(url: string, etag?: string): Promise<{ json: unknown; etag?: string } | null> {
-  const response = await fetch(url, {
-    headers: etag ? { 'If-None-Match': etag } : undefined,
-  });
-  if (response.status === 304) {
-    return null;
-  }
-  if (!response.ok) {
-    throw new Error(`Download failed: HTTP ${response.status}`);
-  }
-  return { json: await response.json(), etag: response.headers.get('etag') ?? undefined };
+  return readResponse(url, async (response) => {
+    if (response.status === 304) return null;
+    if (!response.ok) throw new Error(`Download failed: HTTP ${response.status}`);
+    return { json: await response.json(), etag: response.headers.get('etag') ?? undefined };
+  }, etag ? { 'If-None-Match': etag } : undefined);
+}
+
+function validDate(value: string): boolean {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value);
+}
+
+function validSchedule(data: ScheduleData): boolean {
+  const named = (row: { id: string; name: string }) =>
+    typeof row?.id === 'string' && row.id.length > 0 && typeof row.name === 'string';
+  return data.schemaVersion === SUPPORTED_SCHEMA_VERSION && typeof data.generatedAt === 'string'
+    && typeof data.source === 'string' && !!data.coverage && typeof data.coverage === 'object'
+    && Array.isArray(data.areas) && data.areas.every((area) =>
+      named(area) && WASTE_KINDS.includes(area.kind) && Array.isArray(area.dates) && area.dates.every(validDate))
+    && (data.locations === undefined || (Array.isArray(data.locations) && data.locations.every((location) =>
+      named(location) && typeof location.type === 'string' && typeof location.district === 'string')))
+    && (data.providers === undefined || (Array.isArray(data.providers) && data.providers.every((provider) =>
+      named(provider) && typeof provider.url === 'string')));
 }
 
 async function download(url: string, etag?: string): Promise<Download | null> {
@@ -146,6 +163,7 @@ async function download(url: string, etag?: string): Promise<Download | null> {
   if (data.schemaVersion > SUPPORTED_SCHEMA_VERSION) {
     throw new UnsupportedScheduleError();
   }
+  if (!validSchedule(data)) throw new Error('Invalid schedule');
   return { data, etag: fresh.etag };
 }
 

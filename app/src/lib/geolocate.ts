@@ -1,6 +1,7 @@
 import * as Location from 'expo-location';
 
 import { ADDRESSES_URL, KAUNO_POINTS_URL } from './config';
+import { getJson, mapRegions } from './download';
 import type { KaunoAddress } from './kauno';
 import { type AddressTable, findNearest, type NearestAddress, nearestPoint, streetConfidence } from './nearest';
 import { addressRegionUrls, type RegionIndex } from './regions';
@@ -36,8 +37,7 @@ let cachedKauno: KaunoPoints | null = null;
 async function loadKaunoPoints(): Promise<KaunoPoints | null> {
   try {
     if (!cachedKauno) {
-      const response = await fetch(KAUNO_POINTS_URL);
-      if (response.ok) cachedKauno = (await response.json()) as KaunoPoints;
+      cachedKauno = await getJson<KaunoPoints>(KAUNO_POINTS_URL);
     }
   } catch {
     // offline: handled through the main table
@@ -52,24 +52,21 @@ const cachedRegions = new Map<string, AddressTable>();
  * location. Returns the tables of those that could be downloaded.
  */
 async function loadRegions(urls: string[]): Promise<AddressTable[]> {
-  await Promise.all(
-    urls.filter((url) => !cachedRegions.has(url)).map(async (url) => {
+  await mapRegions(
+    urls.filter((url) => !cachedRegions.has(url)), async (url) => {
       try {
-        const response = await fetch(`${url}/addresses.json`);
-        if (response.ok) cachedRegions.set(url, (await response.json()) as AddressTable);
+        cachedRegions.set(url, await getJson<AddressTable>(`${url}/addresses.json`));
       } catch {
         // offline: handled through the main table
       }
-    }),
+    },
   );
   return urls.flatMap((url) => cachedRegions.get(url) ?? []);
 }
 
 async function loadAddresses(): Promise<AddressTable> {
   if (!cached) {
-    const response = await fetch(ADDRESSES_URL);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    cached = (await response.json()) as AddressTable;
+    cached = await getJson<AddressTable>(ADDRESSES_URL);
   }
   return cached;
 }

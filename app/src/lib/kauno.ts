@@ -1,4 +1,5 @@
 import { KAUNO_URL, SUPPORTED_SCHEMA_VERSION } from './config';
+import { getJson } from './download';
 import {
   type Area,
   normalizeForSearch,
@@ -103,12 +104,6 @@ export type KaunoTown = {
 export const municipalityOf = (town: Pick<KaunoTown, 'municipality'>) => town.municipality ?? KAUNO_MUNICIPALITY;
 
 export const kaunoKey = (a: KaunoAddress) => [a.eldership, a.town, a.street, a.house].join('|');
-
-async function getJson<T>(url: string): Promise<T> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Download failed: HTTP ${response.status}`);
-  return (await response.json()) as T;
-}
 
 export async function fetchKaunoIndex(): Promise<KaunoIndex> {
   const index = await getJson<KaunoIndex>(`${KAUNO_URL}/schedule.json`);
