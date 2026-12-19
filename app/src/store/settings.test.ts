@@ -1,4 +1,4 @@
-import { allPlaces, useSettings } from './settings';
+import { allPlaces, discardEmptyPlace, useSettings } from './settings';
 
 const saved: Record<string, string> = {};
 
@@ -58,6 +58,26 @@ describe('saved places', () => {
     useSettings.getState().addPlace();
     useSettings.getState().switchPlace('home');
     expect(useSettings.getState().otherPlaces).toEqual([]);
+  });
+
+  it('restores the selected place on cancellation and keeps the remaining places in order', () => {
+    const other = { id: 'other', place: { locationId: 'other', choices: {} } };
+    useSettings.setState({ placeName: 'Cabin', otherPlaces: [other] });
+    useSettings.getState().addPlace();
+    useSettings.getState().startCustomPlace();
+    discardEmptyPlace();
+    expect(useSettings.getState()).toMatchObject({ placeId: 'home', placeName: 'Cabin', otherPlaces: [other] });
+  });
+
+  it('recovers interrupted setup after a restart without overriding a completed selection', async () => {
+    useSettings.getState().addPlace();
+    await useSettings.persist.rehydrate();
+    expect(useSettings.getState()).toMatchObject({ placeId: 'home', otherPlaces: [] });
+    useSettings.getState().addPlace();
+    useSettings.getState().setLocation('second');
+    discardEmptyPlace();
+    await useSettings.persist.rehydrate();
+    expect(useSettings.getState().place?.locationId).toBe('second');
   });
 
   it('shows the next place when the current one is removed', () => {

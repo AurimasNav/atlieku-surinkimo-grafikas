@@ -25,7 +25,7 @@ import { appVersion, formatError, openIssue } from '@/lib/feedback';
 import { configureNotifications, handleReminderAction, planSettingsChanged, syncReminders } from '@/lib/notifications';
 import { refreshSchedule } from '@/lib/refresh';
 import { useSchedule } from '@/store/schedule';
-import { useSettings } from '@/store/settings';
+import { discardEmptyPlace, useSettings } from '@/store/settings';
 import { spacing, useTheme } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -89,6 +89,10 @@ export default function RootLayout() {
   useEffect(() => {
     i18n.changeLanguage(resolveLanguage(language));
   }, [language]);
+
+  useEffect(() => {
+    if (pathname === '/places' || pathname === '/') discardEmptyPlace();
+  }, [pathname]);
 
   useEffect(() => {
     // Reloading during setup, renaming or editing a custom schedule discards
