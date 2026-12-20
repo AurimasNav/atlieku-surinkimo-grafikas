@@ -1,9 +1,17 @@
-import { activeChanges, officialDates, pickupChanges } from './changes';
+import { activeChanges, labelChanges, officialDates, pickupChanges } from './changes';
 import type { Area } from './schedule';
 
 const now = new Date(2026, 10, 21, 10);
 
 describe('pickupChanges', () => {
+  it('does not guess where a legacy change belongs or expose a deleted name', () => {
+    const legacy = { kind: 'food' as const, to: '2026-11-25' };
+    const named = { ...legacy, place: 'Old name' };
+    expect(labelChanges([legacy, named], 'home', [])).toEqual([legacy]);
+    expect(labelChanges([legacy, named], 'home', [{ id: 'other', label: 'Old name' }])).toEqual([]);
+    expect(labelChanges([{ ...legacy, placeId: 'deleted' }], 'home', [])).toEqual([]);
+  });
+
   it('pairs a removed and an added date as a move', () => {
     expect(
       pickupChanges({ glass: ['2026-11-25', '2026-12-04'] }, { glass: ['2026-11-25', '2026-12-05'] }, now),

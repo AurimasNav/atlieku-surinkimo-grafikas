@@ -27,6 +27,7 @@
     "expo-task-manager": "~58.0.14",
     "expo-web-browser": "~58.1.0",
     "i18next": "^27.0.0",
+    "intl-pluralrules": "^2.0.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-i18next": "^18.0.0",

@@ -72,6 +72,20 @@ const newPlaceId = () => `p${Date.now().toString(36)}`;
 const isEmpty = (place: Place | null) =>
   !place || (!place.locationId && !place.kauno && !Object.keys(place.choices).length && !Object.keys(place.custom ?? {}).length);
 
+// addPlace keeps the previously selected place first. If setup ends without
+// a selection, keep that place active, including on an offline cold start.
+function recoverSelection(state: SettingsState): SettingsState {
+  const [previous, ...rest] = state.otherPlaces;
+  if (!previous || !isEmpty(state.place)) return state;
+  return { ...state, place: previous.place, placeId: previous.id, placeName: previous.name, otherPlaces: rest };
+}
+
+export function discardEmptyPlace() {
+  const state = useSettings.getState();
+  const recovered = recoverSelection(state);
+  if (state !== recovered) useSettings.setState(recovered);
+}
+
 export const useSettings = create<SettingsState>()(
   persist(
     (set) => ({
@@ -168,6 +182,7 @@ export const useSettings = create<SettingsState>()(
       name: 'settings',
       version: 3,
       storage: createJSONStorage(() => storage),
+      merge: (saved, current) => recoverSelection({ ...current, ...(saved as Partial<SettingsState>) }),
       migrate: (persisted, version) => {
         const old = (persisted ?? {}) as Partial<SettingsState>;
         // v2 had one reminder time for everything; v3 has a list, and per waste type.

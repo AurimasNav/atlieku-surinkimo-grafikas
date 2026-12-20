@@ -1,3 +1,6 @@
+// Hermes can lack Intl.PluralRules. Load it before i18next initializes in both
+// the app and the headless widget, or every count except 1 uses the English rule.
+import 'intl-pluralrules';
 import { getLocales } from 'expo-localization';
 import { createInstance } from 'i18next';
 import { initReactI18next } from 'react-i18next';

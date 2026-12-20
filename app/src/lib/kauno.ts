@@ -8,6 +8,8 @@ import {
   queryWords,
   searchable,
   UnsupportedScheduleError,
+  validDate,
+  WASTE_KINDS,
   type WasteKind,
 } from './schedule';
 
@@ -108,6 +110,12 @@ export const kaunoKey = (a: KaunoAddress) => [a.eldership, a.town, a.street, a.h
 export async function fetchKaunoIndex(): Promise<KaunoIndex> {
   const index = await getJson<KaunoIndex>(`${KAUNO_URL}/schedule.json`);
   if (index.schemaVersion > SUPPORTED_SCHEMA_VERSION) throw new UnsupportedScheduleError();
+  if (index.schemaVersion !== SUPPORTED_SCHEMA_VERSION || typeof index.generatedAt !== 'string' ||
+      !Array.isArray(index.areas) || !Array.isArray(index.elderships) ||
+      !index.elderships.every((e) => typeof e?.id === 'string' && typeof e.name === 'string' &&
+        Array.isArray(e.towns) && e.towns.every((town) => typeof town === 'string'))) {
+    throw new Error('Invalid Kaunas schedule index');
+  }
   return index;
 }
 
@@ -198,11 +206,15 @@ export const isKaunasCitySearch = (query: string) => uncoveredCitySearch(query) 
  */
 export function kaunoAreas(index: KaunoIndex, addresses: KaunoAddresses, address: KaunoAddress): Area[] | undefined {
   const positions = addresses.towns[address.town]?.[address.street]?.[address.house];
-  if (!positions) return undefined;
+  if (!Array.isArray(positions) || !positions.length) return undefined;
   const byKind = new Map<WasteKind, KaunoSchedule[]>();
   for (const position of positions) {
     const schedule = index.areas[position];
-    if (schedule) byKind.set(schedule.kind, [...(byKind.get(schedule.kind) ?? []), schedule]);
+    // Files can come from different deployments. Keep the saved copy if even one
+    // container cannot be resolved, otherwise a pickup could silently disappear.
+    if (!Number.isInteger(position) || !schedule || !WASTE_KINDS.includes(schedule.kind) ||
+        typeof schedule.rule !== 'string' || !Array.isArray(schedule.dates) || !schedule.dates.every(validDate)) return undefined;
+    byKind.set(schedule.kind, [...(byKind.get(schedule.kind) ?? []), schedule]);
   }
   return [...byKind].map(([kind, schedules]) => {
     // Kauno švara first: the address is from its file.

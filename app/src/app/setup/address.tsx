@@ -10,7 +10,6 @@ import {
   type KaunoAddress,
   type KaunoAddresses,
   type KaunoIndex,
-  kaunoKey,
   kaunoPersonal,
 } from '@/lib/kauno';
 import { normalizeForSearch } from '@/lib/schedule';
@@ -67,10 +66,14 @@ export default function ChooseAddress() {
       street: chosenStreet,
       house,
     };
+    const personal = kaunoPersonal(files.index, files.addresses, address);
+    if (!personal) {
+      setFiles(null);
+      setFailed(true);
+      return;
+    }
     useSettings.getState().setKaunoAddress(address);
-    useSchedule.getState().setPersonal(
-      kaunoPersonal(files.index, files.addresses, address) ?? { key: kaunoKey(address), areas: [], generatedAt: files.index.generatedAt },
-    );
+    useSchedule.getState().setPersonal(personal);
     router.push('/setup/done');
   };
 

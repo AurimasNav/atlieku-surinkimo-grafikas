@@ -1,3 +1,5 @@
+import { labelChanges } from '@/lib/changes';
+import { storage } from '@/lib/storage';
 import { kaisiadorysMove } from '@/lib/kaisiadorys';
 import { type KaunoAddress, kaunoKey } from '@/lib/kauno';
 import { resolvePlace } from '@/lib/resolve';
@@ -7,7 +9,7 @@ import { useSchedule } from './schedule';
 import { allPlaces, useSettings } from './settings';
 
 jest.mock('@/lib/storage', () => ({
-  storage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+  storage: { getItem: () => null, setItem: jest.fn(), removeItem: () => undefined },
 }));
 
 const data: ScheduleData = { schemaVersion: 1, generatedAt: '', source: '', coverage: {}, areas: [], locations: [] };
@@ -55,6 +57,27 @@ const main: ScheduleData = {
 };
 const ids = () => useSchedule.getState().data?.areas.map((area) => area.id);
 
+it('keeps independent histories for duplicate names and purges removed places offline', () => {
+  const place = { kauno: saved, choices: {} };
+  useSettings.setState({
+    placeId: 'home', place: { locationId: 'g1', choices: {} }, placeName: 'Cabin',
+    otherPlaces: [{ id: 'other', name: 'Cabin', place }],
+  });
+  useSchedule.setState({ data: { ...main, personals: [{ key: kaunoKey(saved), areas: [] }] }, changes: [] });
+  const change = { kind: 'food' as const, to: '2099-12-01', place: 'Cabin' };
+  useSchedule.getState().addChanges(['home', 'other', 'other'].map((placeId) => ({ ...change, placeId })));
+  const changes = useSchedule.getState().changes;
+  expect(changes).toHaveLength(2);
+  expect(changes.every((c) => !c.place)).toBe(true);
+  expect(labelChanges(changes, 'other', [{ id: 'home', label: 'New name' }]).map((c) => c.place)).toEqual(['New name', undefined]);
+  useSettings.getState().removePlace('other');
+  useSchedule.getState().pruneRemovedPlaces();
+  expect(useSchedule.getState().changes.map((c) => c.placeId)).toEqual(['home']);
+  expect(personalsOf(useSchedule.getState().data)).toEqual([]);
+  useSettings.setState({ placeName: undefined });
+  useSchedule.getState().dismissChanges();
+});
+
 describe('other regions', () => {
   beforeEach(() => {
     useSettings.setState({ place: null });
@@ -89,9 +112,21 @@ describe('other regions', () => {
 
   it('keeps cached data and its ETag on a malformed primary file', async () => {
     useSchedule.setState({ data: main, etag: 'good' });
+    jest.mocked(storage.setItem).mockClear();
     files['schedule.json'] = { ...main, areas: {} };
     expect(await useSchedule.getState().refresh()).toBe(false);
     expect(useSchedule.getState()).toMatchObject({ data: main, etag: 'good', error: 'loadFailed', refreshing: false });
+    expect(storage.setItem).not.toHaveBeenCalled();
+  });
+
+  it('rejects broken street references before replacing cached dates', async () => {
+    useSchedule.setState({ data: main, etag: 'good' });
+    files['schedule.json'] = {
+      ...main,
+      locations: [{ ...main.locations![0], schedule: { household: { streets: { s1: ['missing'] } } } }],
+    };
+    expect(await useSchedule.getState().refresh()).toBe(false);
+    expect(useSchedule.getState().data).toBe(main);
   });
 
   it('keeps the Kaunas schedule saved during an earlier refresh', async () => {
@@ -163,9 +198,13 @@ describe('other regions', () => {
     expect(await useSchedule.getState().refresh()).toBe(true);
     expect(sent).toEqual({ 'schedule.json': undefined, 'mazeikiu-r/schedule.json': undefined });
     // Nothing changed: both answer 304.
+    const cachedData = useSchedule.getState().data;
     const url = Object.keys(useSchedule.getState().regions!)[0];
     useSchedule.setState({ regions: { [url]: { ...useSchedule.getState().regions![url], checkedAt: undefined } } });
+    jest.mocked(storage.setItem).mockClear();
     expect(await useSchedule.getState().refresh()).toBe(false);
+    expect(useSchedule.getState().data).toBe(cachedData);
+    expect(storage.setItem).toHaveBeenCalledTimes(1);
     expect(useSchedule.getState().regions![url].checkedAt).toBe(useSchedule.getState().lastChecked);
     expect(sent).toEqual({ 'schedule.json': 'm1', 'mazeikiu-r/schedule.json': 'r1' });
     expect(ids()).toEqual(['h-1', 'f-1']);
@@ -362,6 +401,25 @@ describe('regions.json', () => {
 });
 
 describe('refreshing a Kauno r. address', () => {
+  it.each(['edit', 'remove', 'fail'])('handles a concurrent address operation during a 304 (%s)', async (operation) => {
+    const key = kaunoKey(saved);
+    const old = { key, areas: [] };
+    useSettings.setState({ placeId: 'home', place: { kauno: saved, choices: {} }, otherPlaces: [] });
+    useSchedule.setState({ data: { ...main, personal: old }, etag: 'cached', regions: {} });
+    globalThis.fetch = jest.fn(async (_url: string, init?: RequestInit) =>
+      init?.headers ? { status: 304 } : { status: 404, ok: false },
+    ) as unknown as typeof fetch;
+    const running = useSchedule.getState().refresh();
+    if (operation === 'edit') useSchedule.getState().setPersonal({ key, areas: main.areas });
+    if (operation === 'remove') useSettings.getState().removePlace('home');
+    await running;
+    const result = personalsOf(useSchedule.getState().data);
+    if (operation === 'edit') expect(result).toEqual([{ key, areas: main.areas, checkedAt: expect.any(String) }]);
+    if (operation === 'remove') expect(result).toEqual([]);
+    if (operation === 'fail') expect(result).toEqual([{ ...old, checkedAt: null }]);
+    expect(useSchedule.getState().error).toBeNull();
+  });
+
   it('moves an address saved with a merged spelling to the one the data uses now', async () => {
     useSettings.setState({ place: { kauno: saved, choices: { green: null } } });
     useSchedule.setState({ data, etag: undefined });

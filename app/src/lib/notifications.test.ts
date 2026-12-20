@@ -20,7 +20,7 @@ import { renderNextPickup } from '@/widget/render';
 import { updateWidgets } from '@/widget/update';
 
 import appConfig from '../../app.json';
-import { useReminderActions } from '@/store/reminder-actions';
+import { useReminderActions, useReminderStatus } from '@/store/reminder-actions';
 import { useSchedule } from '@/store/schedule';
 import { type SettingsState, useSettings } from '@/store/settings';
 
@@ -191,19 +191,76 @@ describe('syncReminders', () => {
     expect(mockScheduled.has(before[0])).toBe(false);
   });
 
-  it('recovers after a partial replacement without leaving duplicate alarms', async () => {
+  it.each(['stable', 'legacy'])('preserves each pickup during a partial replacement of %s alarms', async (mode) => {
     const now = new Date('2026-11-30T09:00:00');
     await syncReminders(now);
+    if (mode === 'legacy') {
+      const old = [...mockScheduled.values()];
+      mockScheduled.clear();
+      old.forEach((request, i) => {
+        const identifier = `legacy-${i}`;
+        mockScheduled.set(identifier, { ...request, identifier });
+      });
+    }
     const before = [...mockScheduled.keys()];
     useSettings.getState().setReminder({ times: [{ daysBefore: 1, hour: 18, minute: 0 }] });
     mocked.scheduleNotificationAsync
       .mockImplementationOnce(mocked.scheduleNotificationAsync.getMockImplementation()!)
       .mockRejectedValueOnce(new Error('interrupted'));
     await expect(syncReminders(now)).rejects.toThrow('interrupted');
+    expect(useReminderStatus.getState()).toEqual({ failed: true, alarms: undefined });
     expect(mockScheduled.size).toBe(before.length);
+    // The first pickup has its new hour. The second keeps its original alarm.
+    expect(mockScheduled.has(before[0])).toBe(false);
+    expect(mockScheduled.has(before[1])).toBe(true);
     await syncReminders(now);
+    expect(useReminderStatus.getState().failed).toBe(false);
+    expect(useReminderStatus.getState().alarms?.[0].fireAt).toEqual(new Date('2026-11-30T18:00:00'));
     expect(mockScheduled.size).toBe(3);
-    expect(before.filter((id) => mockScheduled.has(id))).toEqual(['schedule-refresh']);
+    expect(before.filter((id) => mockScheduled.has(id))).toEqual(mode === 'legacy' ? [] : ['schedule-refresh']);
+  });
+
+  it('keeps a spare slot during a full-window replacement with an outstanding test', async () => {
+    const now = new Date('2026-11-30T09:00:00');
+    const [home] = data.personals!;
+    const dates = Array.from({ length: 60 }, (_, day) => new Date(Date.UTC(2026, 11, day + 1)).toISOString().slice(0, 10));
+    useSchedule.setState({ data: { ...data, personals: [{ ...home, areas: [{ ...home.areas[0], dates }] }] } });
+    await scheduleTestReminder(now);
+    for (let i = 0; i < 61; i++) {
+      const identifier = `obsolete-${i}`;
+      mockScheduled.set(identifier, { identifier, content: {}, trigger: null });
+    }
+    const schedule = mocked.scheduleNotificationAsync.getMockImplementation()!;
+    let peak = 0;
+    try {
+      mocked.scheduleNotificationAsync.mockImplementation(async (request) => {
+        const id = await schedule(request);
+        peak = Math.max(peak, mockScheduled.size);
+        return id;
+      });
+      expect(await syncReminders(now)).toBe(61);
+      expect(peak).toBeLessThan(64);
+      expect(mockScheduled.size).toBe(62);
+      expect(mockScheduled.has(TEST_REMINDER_ID)).toBe(true);
+    } finally {
+      mocked.scheduleNotificationAsync.mockImplementation(schedule);
+    }
+  });
+
+  it('restores a snooze on undo and keeps the other place marked done', async () => {
+    const now = new Date('2026-11-30T19:10:00');
+    const later = new Date('2026-11-30T20:00:00');
+    const pickup = { place: 'home', date: '2026-12-01', kinds: ['household' as const] };
+    const actions = useReminderActions.getState();
+    actions.snooze('s1', later, pickup);
+    actions.markDone(pickup);
+    actions.markDone({ ...pickup, place: 'other' });
+    await syncReminders(now);
+    expect(useReminderStatus.getState().alarms?.[0].fireAt).not.toEqual(later);
+    actions.undoDone(pickup);
+    await syncReminders(now);
+    expect(useReminderActions.getState().done).toEqual(['2026-12-01|household|other']);
+    expect(useReminderStatus.getState().alarms?.[0]).toMatchObject({ pickup, fireAt: later });
   });
 
   it('drops a "Later" of a place removed since, and keeps the others', async () => {
