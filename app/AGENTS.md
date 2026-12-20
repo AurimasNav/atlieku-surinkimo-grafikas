@@ -23,6 +23,19 @@ npx expo install --fix      # fix incompatible package versions
 
 Run lint and typecheck before declaring any task done.
 
+## Deprecations
+
+When lint, a build, a dependency update or Play Console reports a deprecation, trace it to
+the caller. Fix every app-owned use you find in the same change, including config plugins.
+Use the supported replacement for the installed SDK, test the affected behavior and rerun
+the check that reported it. Keep `@typescript-eslint/no-deprecated` enabled.
+
+For dependency or generated code, check for a compatible upstream fix. If one is available,
+apply it and verify a release build. Otherwise record the owner, affected version, impact
+and recheck trigger in `docs/releasing.md`. Revisit those entries on SDK or dependency
+upgrades. Avoid broad suppressions, edits to generated files and recurring CI alerts for
+warnings only upstream can fix.
+
 ## Navigation & Routing
 
 - Use **Expo Router** for all navigation. Routes live in `src/app/` — every file there is a screen, `_layout.tsx` files define navigators. Keep non-route code (components, hooks, utils) outside `src/app/`.

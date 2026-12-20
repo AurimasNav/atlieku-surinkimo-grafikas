@@ -22,8 +22,8 @@ const TEMPLATE = `
 describe('addNativeDebugSymbols', () => {
   it('adds the symbol table to release builds only', () => {
     const gradle = addNativeDebugSymbols(TEMPLATE);
-    expect(gradle).toMatch(/release \{\s+ndk \{\s+debugSymbolLevel 'SYMBOL_TABLE'\s+\}/);
-    expect(gradle).toMatch(/debug \{\s+signingConfig signingConfigs\.debug\s+\}/);
+    expect(gradle).toMatch(/release \{\s+ndk \{\s+debugSymbolLevel = 'SYMBOL_TABLE'\s+\}/);
+    expect(gradle).toMatch(/debug \{\s+signingConfig\s+(?:=\s*)?signingConfigs\.debug\s+\}/);
   });
 
   it('is idempotent', () => {
@@ -35,9 +35,9 @@ describe('addNativeDebugSymbols', () => {
     const a = addReleaseSigning(addNativeDebugSymbols(TEMPLATE));
     const b = addNativeDebugSymbols(addReleaseSigning(TEMPLATE));
     for (const gradle of [a, b]) {
-      expect(gradle).toContain("debugSymbolLevel 'SYMBOL_TABLE'");
+      expect(gradle).toContain("debugSymbolLevel = 'SYMBOL_TABLE'");
       expect(gradle).toContain(
-        "signingConfig System.getenv('ANDROID_UPLOAD_STORE_FILE') ? signingConfigs.release : signingConfigs.debug",
+        "signingConfig = System.getenv('ANDROID_UPLOAD_STORE_FILE') ? signingConfigs.release : signingConfigs.debug",
       );
     }
   });
