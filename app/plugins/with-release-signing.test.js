@@ -21,12 +21,17 @@ const TEMPLATE = `
 describe('addReleaseSigning', () => {
   it('signs release builds with the upload key when the workflow provides one', () => {
     const gradle = addReleaseSigning(TEMPLATE);
-    expect(gradle).toContain("storeFile file(System.getenv('ANDROID_UPLOAD_STORE_FILE'))");
+    expect(gradle).toContain("storeFile = file(System.getenv('ANDROID_UPLOAD_STORE_FILE'))");
     expect(gradle).toContain(
-      "signingConfig System.getenv('ANDROID_UPLOAD_STORE_FILE') ? signingConfigs.release : signingConfigs.debug",
+      "signingConfig = System.getenv('ANDROID_UPLOAD_STORE_FILE') ? signingConfigs.release : signingConfigs.debug",
     );
     // Debug builds keep the debug key.
-    expect(gradle).toMatch(/debug \{\s+signingConfig signingConfigs\.debug/);
+    expect(gradle).toMatch(/debug \{\s+signingConfig\s+(?:=\s*)?signingConfigs\.debug/);
+  });
+
+  it('also recognizes explicit assignments in newer templates', () => {
+    const updated = TEMPLATE.replaceAll('signingConfig signingConfigs.debug', 'signingConfig = signingConfigs.debug');
+    expect(addReleaseSigning(updated)).toContain("signingConfig = System.getenv('ANDROID_UPLOAD_STORE_FILE')");
   });
 
   it('is idempotent', () => {

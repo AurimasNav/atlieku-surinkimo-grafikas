@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { DateTimePicker } from '@expo/ui/community/datetime-picker';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -104,9 +104,9 @@ function ReminderTimeRow({
             positiveButton={{ label: t('common.done') }}
             negativeButton={{ label: t('common.cancel') }}
             value={pickerValue}
-            onChange={(event, date) => {
+            onValueChange={(_, date) => {
               setPicking(false);
-              if (event.type === 'set') pick(date);
+              pick(date);
             }}
             onDismiss={() => setPicking(false)}
           />

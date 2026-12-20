@@ -74,6 +74,27 @@ See [Versions](#versions) for how releases are numbered.
   warns that the bundle "contains native code, and you've not uploaded debug symbols". The
   warning doesn't block a release; ignore it.
 
+## Android recommendations to recheck
+
+- **R8** was already optimizing code in 755. Subsequent builds also shrink resources.
+  Check both settings after prebuild in `android/gradle.properties` and test the release
+  APK for missing icons, fonts, widget content and notifications. Keep the Room and
+  WorkManager constructor rules in `app/app.json` to prevent startup crashes.
+  Import icons and Manrope weights from their individual modules. Metro generates
+  resource keep rules for bundled assets, so R8 cannot remove unused font families
+  brought in by package-level imports.
+- **Edge-to-edge** on 755 (Expo SDK 58, React Native 0.88.2). The release DEX and R8
+  mapping trace system bar color calls to AndroidX SplashScreen, React Native WindowUtil,
+  MaterialDatePicker and React Native Screens FormSheetDialog. Android 15+ can ignore color
+  changes. Keep using safe-area insets and check both themes, gestures and three-button
+  navigation. After native dependency upgrades, compare Play's detailed callers with
+  the matching release mapping before closing the recommendation.
+- **Gradle 10** removes implicit property assignment used by the SDK 58 prebuild template
+  and third-party build scripts. SDK 58's generated MainActivity also passes a deprecated
+  flag to React Native's DefaultReactActivityDelegate. On Expo upgrades, run
+  `./gradlew :app:assembleRelease --warning-mode all` from the generated Android directory
+  and recheck both before changing Gradle or React Native versions.
+
 ## Promoting a tested build to the public
 
 The app went public through **open testing** (early access) on 2026-12-02. Its first

@@ -14,7 +14,7 @@ const { withAppBuildGradle } = require('expo/config-plugins');
 
 const NDK_CONFIG = `
             ndk {
-                debugSymbolLevel 'SYMBOL_TABLE'
+                debugSymbolLevel = 'SYMBOL_TABLE'
             }`;
 
 function addNativeDebugSymbols(gradle) {

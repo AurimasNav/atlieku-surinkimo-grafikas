@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { DateTimePicker } from '@expo/ui/community/datetime-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -145,9 +145,9 @@ export default function CustomScheduleEditor() {
                     negativeButton={{ label: t('common.cancel') }}
                     value={new Date()}
                     minimumDate={new Date()}
-                    onChange={(event, picked) => {
+                    onValueChange={(_, picked) => {
                       setAdding(false);
-                      if (event.type === 'set') addExtra(picked);
+                      addExtra(picked);
                     }}
                     onDismiss={() => setAdding(false)}
                   />

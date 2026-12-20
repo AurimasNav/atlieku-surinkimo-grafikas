@@ -10,10 +10,10 @@ const { withAppBuildGradle } = require('expo/config-plugins');
 const RELEASE_CONFIG = `
         release {
             if (System.getenv('ANDROID_UPLOAD_STORE_FILE')) {
-                storeFile file(System.getenv('ANDROID_UPLOAD_STORE_FILE'))
-                storePassword System.getenv('ANDROID_UPLOAD_STORE_PASSWORD')
-                keyAlias System.getenv('ANDROID_UPLOAD_KEY_ALIAS')
-                keyPassword System.getenv('ANDROID_UPLOAD_KEY_PASSWORD')
+                storeFile = file(System.getenv('ANDROID_UPLOAD_STORE_FILE'))
+                storePassword = System.getenv('ANDROID_UPLOAD_STORE_PASSWORD')
+                keyAlias = System.getenv('ANDROID_UPLOAD_KEY_ALIAS')
+                keyPassword = System.getenv('ANDROID_UPLOAD_KEY_PASSWORD')
             }
         }`;
 
@@ -23,8 +23,8 @@ function addReleaseSigning(gradle) {
   const withConfig = gradle.replace(/signingConfigs\s*\{/, (match) => match + RELEASE_CONFIG);
   // The release build type of Expo's template signs with the debug key.
   const withBuildType = withConfig.replace(
-    /(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?)signingConfig signingConfigs\.debug/,
-    "$1signingConfig System.getenv('ANDROID_UPLOAD_STORE_FILE') ? signingConfigs.release : signingConfigs.debug",
+    /(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?)signingConfig\s+(?:=\s*)?signingConfigs\.debug/,
+    "$1signingConfig = System.getenv('ANDROID_UPLOAD_STORE_FILE') ? signingConfigs.release : signingConfigs.debug",
   );
   if (withConfig === gradle || withBuildType === withConfig) {
     // Fail the build rather than upload a debug-signed bundle after a template change.
