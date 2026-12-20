@@ -12,7 +12,7 @@ import { describeChanges, type PickupChange } from './changes';
 import { toIsoDate } from './dates';
 import { placeName } from './places';
 import { type PickupData, pickupFromContent } from './reminder-data';
-import { daysAhead, planReminders, snoozeMinutes } from './reminders';
+import { daysAhead, MAX_PICKUP_REMINDERS, type Pickup, planReminders, snoozeMinutes } from './reminders';
 import { resolvePlace } from './resolve';
 
 const CHANNEL_ID = 'pickup-reminders';
@@ -182,6 +182,8 @@ async function replanUntilCurrent(run: Replan): Promise<number> {
   }
 }
 
+const pickupPrefix = (pickup: Pickup) => `pickup-${pickup.place ?? ''}-${pickup.date}-`;
+
 async function replanReminders(now: Date): Promise<number> {
   if (!supported) return 0;
   // The same inputs decide what the home screen widget shows.
@@ -205,13 +207,15 @@ async function replanReminders(now: Date): Promise<number> {
   // The same identifier replaces an existing alarm, including when exact access changed.
   // Include the pickup date to distinguish a morning and the next day's evening reminder.
   const ids = allowed ? plan.map((item) => item.type === 'pickup'
-    ? `pickup-${item.pickup.place ?? ''}-${item.pickup.date}-${item.fireAt.getTime()}`
+    ? `${pickupPrefix(item.pickup)}${item.fireAt.getTime()}`
     : 'schedule-refresh') : [];
   const existing = new Set(pending.map((request) => request.identifier));
-  const obsolete = [...existing].filter((id) => id !== TEST_REMINDER_ID && !ids.includes(id));
-  const retireOne = async () => {
-    const id = obsolete.pop();
-    if (id !== undefined) await Notifications.cancelScheduledNotificationAsync(id);
+  const obsolete = pending.filter(({ identifier }) => identifier !== TEST_REMINDER_ID && !ids.includes(identifier));
+  let pendingCount = existing.size;
+  const retireOne = async (index = obsolete.length - 1) => {
+    const [old] = obsolete.splice(index, 1);
+    await Notifications.cancelScheduledNotificationAsync(old.identifier);
+    pendingCount--;
   };
   if (!allowed) {
     while (obsolete.length) await retireOne();
@@ -251,9 +255,24 @@ async function replanReminders(now: Date): Promise<number> {
         channelId: CHANNEL_ID,
       },
     });
-    // Keep the old plan until its replacements succeed. One spare slot suffices
-    // even for a full window and a pending test reminder.
-    if (!existing.has(ids[index])) await retireOne();
+    if (existing.has(ids[index])) continue;
+    pendingCount++;
+    // Retire the alarm we actually replaced. Pending requests have no guaranteed
+    // order, and dropping another pickup here could leave it uncovered on failure.
+    if (item.type === 'pickup') {
+      const prefix = pickupPrefix(item.pickup);
+      const match = obsolete.findIndex(({ identifier, content }) => {
+        if (identifier.startsWith(prefix)) return true;
+        const old = pickupFromContent(content);
+        return old?.place === item.pickup.place && old?.date === item.pickup.date;
+      });
+      if (match >= 0) {
+        await retireOne(match);
+        continue;
+      }
+    }
+    // Leave room under iOS's 64-request limit even with refresh and test alarms.
+    if (obsolete.length && pendingCount > MAX_PICKUP_REMINDERS + 2) await retireOne();
   }
   while (obsolete.length) await retireOne();
   useReminderStatus.setState({ failed: false, alarms: plan });
