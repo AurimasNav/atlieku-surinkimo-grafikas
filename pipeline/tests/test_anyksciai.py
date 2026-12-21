@@ -43,6 +43,23 @@ def serve(url, timeout=0):
     return fixture(f"anyksciai/{COPIES[url]}")
 
 
+def test_missing_links_use_the_copy_but_a_missing_group_still_fails(monkeypatch, tmp_path):
+    monkeypatch.setattr(anyksciai.snapshot, "ANYKSCIAI_COPY_DIR", tmp_path)
+    monkeypatch.setattr(anyksciai.snapshot, "utc_today", lambda: TODAY)
+    monkeypatch.setattr(anyksciai.http, "get", serve)
+    assert anyksciai.save_copy(tmp_path)
+    monkeypatch.setattr(anyksciai.http, "get", lambda *a, **kw: b"<title>Error</title>")
+    files, notes = anyksciai.download(TODAY, 31)
+    assert {f.url: data for f, data in files} == {url: serve(url) for url in COPIES}
+    assert status.used_the_copy(notes[0])
+    with pytest.raises(OSError, match="no schedule links"):
+        anyksciai.save_copy(tmp_path)
+    partial_page = serve(anyksciai.PAGE_URL).replace(VILLAGES.encode(), b"missing")
+    monkeypatch.setattr(anyksciai.http, "get", lambda *a, **kw: partial_page)
+    with pytest.raises(build.ValidationError, match="villages"):
+        anyksciai.download(TODAY, 31)
+
+
 def file(url, group="", year=2026, uploaded=(2026, 3)):
     name = url.rsplit("/", 1)[-1]
     return anyksciai.ScheduleFile("household", url, name, group=group, year=year, uploaded=uploaded)

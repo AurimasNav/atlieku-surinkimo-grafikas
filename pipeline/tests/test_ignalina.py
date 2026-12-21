@@ -42,6 +42,37 @@ def content(file):
     return fixture(f"ignalina/{COPIES[file.file_name]}")
 
 
+def test_page_failure_uses_one_complete_copy_but_a_missing_pdf_still_fails(monkeypatch, tmp_path):
+    def serve(url, timeout):
+        if url in PAGES:
+            return fixture(f"ignalina/{PAGES[url]}")
+        return fixture(f"ignalina/{COPIES[url.removeprefix(FILES)]}")
+
+    monkeypatch.setattr(snapshot, "IGNALINA_COPY_DIR", tmp_path)
+    monkeypatch.setattr(snapshot, "utc_today", lambda: TODAY)
+    monkeypatch.setattr(ignalina.http, "get", serve)
+    assert ignalina.save_copy(tmp_path)
+
+    def refused(url, timeout):
+        if url == ignalina.PAGES[1] or url not in PAGES:
+            raise OSError("404")
+        return b""
+
+    monkeypatch.setattr(ignalina.http, "get", refused)
+    files, notes = ignalina.download(TODAY, 31)
+    assert {f.file_name for f, _ in files} == set(COPIES)
+    assert all(data == content(f) for f, data in files)
+    assert status.used_the_copy(notes[0])
+
+    monkeypatch.setattr(
+        ignalina.http,
+        "get",
+        lambda url, timeout: serve(url, timeout) if url in PAGES else refused(url, timeout),
+    )
+    with pytest.raises(OSError, match="404"):
+        ignalina.download(TODAY, 31)
+
+
 def parsed(file):
     return ignalina.parse_file(file, content(file))
 
@@ -410,8 +441,8 @@ def test_counts(part):
 
 def test_settlements_without_mixed_waste(part):
     data, _ = part
-    points, _ = snapshot.load_points(snapshot.IGNALINA_ADDRESSES_FILE)
-    addresses = Counter(f"g{p.settlement}" for p in points)
+    # Counts by settlement from the same register date as REGISTRY (before eccc957).
+    addresses = Counter(json.loads(fixture("ignalina/address-counts-2026-11-22.json")))
     without = Counter(
         {
             (loc["name"], loc["district"]): addresses[loc["id"]]

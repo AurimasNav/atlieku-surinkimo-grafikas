@@ -14,3 +14,7 @@ pipeline/data/schedules-kedainiu-r/* binary
 # The copy of eku.lt's pages (elektrenai), named after their URLs: byte for byte, as the refresh
 # compares the schedule pages' bytes (their CRLF line ends too).
 pipeline/data/schedules-elektrenu-sav/* binary
+# Preserve the original line endings of the providers' HTML and extensionless pages.
+pipeline/data/schedules-anyksciu-r/page.html binary
+pipeline/data/schedules-ignalinos-r/page.html binary
+pipeline/data/schedules-ignalinos-r/*-grafikas binary

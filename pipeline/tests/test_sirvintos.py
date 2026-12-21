@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 from test_parsers import FIXTURES, fixture
 
-from schedule_pipeline import regions, sirvintos, snapshot, status
+from schedule_pipeline import regions, sirvintos, status
 from schedule_pipeline.build import ValidationError, build_dataset, merge_parts
 from schedule_pipeline.registry import Registry
 
@@ -531,8 +531,8 @@ def test_counts(part):
 
 def test_settlements_without_a_schedule(part):
     data, _ = part
-    points, _ = snapshot.load_points(snapshot.SIRVINTOS_ADDRESSES_FILE)
-    addresses = Counter(f"g{p.settlement}" for p in points)
+    # Counts by settlement from the same register date as REGISTRY (before eccc957).
+    addresses = Counter(json.loads(fixture("sirvintos/address-counts-2026-11-22.json")))
 
     def without(kind):
         return Counter(

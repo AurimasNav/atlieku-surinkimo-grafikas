@@ -451,13 +451,40 @@ def select_files(files: list[ScheduleFile], today: date) -> tuple[list[ScheduleF
     return selected, warnings
 
 
+def _files(page: bytes, today: date) -> tuple[list[ScheduleFile], list[str]]:
+    found = find_files(page.decode("utf-8", errors="replace"))
+    if not found:
+        raise snapshot.NotThePage(f"no schedule links in {snapshot.answered(page)}")
+    return select_files(found, today)
+
+
+def save_copy(folder: Path) -> bool:
+    """Validate both groups and their PDFs before replacing the previous copy."""
+    today = snapshot.utc_today()
+    page = http.get(PAGE_URL, timeout=60)
+    selected, _ = _files(page, today)
+    contents = []
+    for file in selected:
+        pdf = http.get(file.url, timeout=60)
+        parse_file(file, pdf)
+        contents.append((file.url, pdf))
+    return snapshot.save_site_copy(folder, PAGE_URL, page, contents, today)
+
+
 def download(
     today: date, keep_days: int, tolerant: bool = False
 ) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
     """The files in force. `tolerant`: a file that can't be downloaded is passed on empty, and
     keeps its rows of yesterday's data (parse_or_keep)."""
-    html = http.get(PAGE_URL, timeout=60).decode("utf-8", errors="replace")
-    selected, warnings = select_files(find_files(html), today)
+    try:
+        selected, warnings = _files(http.get(PAGE_URL, timeout=60), today)
+    except OSError as error:
+        folder = snapshot.ANYKSCIAI_COPY_DIR
+        if not (folder / snapshot.SITE_COPY_INDEX).exists():
+            raise
+        selected, warnings = _files(snapshot.site_copy(folder, PAGE_URL), today)
+        note = snapshot.site_copy_note(PAGE_URL, error, folder, today)
+        return [(f, snapshot.site_copy(folder, f.url)) for f in selected], [note, *warnings]
     sources: list[tuple[SourceFile, bytes]] = []
     for file in selected:
         try:

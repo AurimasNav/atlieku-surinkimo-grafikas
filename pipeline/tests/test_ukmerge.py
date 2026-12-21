@@ -11,7 +11,7 @@ import pdfplumber
 import pytest
 from test_parsers import FIXTURES, fixture
 
-from schedule_pipeline import regions, snapshot, status, ukmerge
+from schedule_pipeline import regions, status, ukmerge
 from schedule_pipeline.build import ValidationError, build_dataset, merge_parts
 from schedule_pipeline.model import Area, ParseResult
 from schedule_pipeline.registry import Registry
@@ -646,8 +646,8 @@ def test_counts(part):
 
 def test_settlements_without_mixed_waste(part):
     data, _ = part
-    points, _ = snapshot.load_points(snapshot.UKMERGE_ADDRESSES_FILE)
-    addresses = Counter(f"g{p.settlement}" for p in points)
+    # Counts by settlement from the same register date as REGISTRY (before eccc957).
+    addresses = Counter(json.loads(fixture("ukmerge/address-counts-2026-11-21.json")))
     without = Counter(
         {
             (loc["name"], loc["district"]): addresses[loc["id"]]

@@ -106,6 +106,11 @@ a page without its links, so the job reads copies of their pages and schedule fi
 `pipeline/data/schedules-silutes-r/`, `schedules-kedainiu-r/`, `schedules-ukmerges-r/`,
 `schedules-sirvintu-r/`, `schedules-svencioniu-r/`, `schedules-zarasu-r/`, `schedules-skuodo-r/`
 and `schedules-elektrenu-sav/` (its build warning says how old they are).
+The same refresh covers `schedules-anyksciu-r/` and `schedules-ignalinos-r/`.
+Some runners receive no schedule links from anykom.lt or a 404 for a kompata.lt page.
+Each refresh parses the PDFs before saving them. If a page is unavailable, the build
+reads the complete saved set. A live page missing one required route group or a broken
+PDF still goes through the usual validation and recovery.
 
 Both are refreshed automatically from the maintainer's cluster in Lithuania
 ([k8s-at-home](https://github.com/AurimasNav/k8s-at-home), `gitops/siuksliaveze-snapshot`): a
