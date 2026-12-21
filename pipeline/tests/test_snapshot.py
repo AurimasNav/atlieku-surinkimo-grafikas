@@ -229,6 +229,7 @@ def test_every_site_copy_is_committed():
     copies = snapshot.site_copies()
     labels = ["Šilutės r.", "Kėdainių r.", "Ukmergės r.", "Širvintų r."]
     labels += ["Švenčionių r.", "Zarasų r.", "Skuodo r.", "Elektrėnų sav."]
+    labels += ["Anykščių r.", "Ignalinos r."]
     assert [label for label, _, _ in copies] == labels
     for _, save, folder in copies:
         assert callable(save)

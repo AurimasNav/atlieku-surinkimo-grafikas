@@ -192,6 +192,7 @@ UKMERGE_COPY_DIR = DATA_DIR / "schedules-ukmerges-r"
 ANYKSCIAI_MUNICIPALITY = ("Anykščių rajono", 34)
 ANYKSCIAI_REGISTRY_FILE = DATA_DIR / "registry-anyksciu-r.json"
 ANYKSCIAI_ADDRESSES_FILE = DATA_DIR / "address-points-anyksciu-r.json"
+ANYKSCIAI_COPY_DIR = DATA_DIR / "schedules-anyksciu-r"
 # Utenos r. (schedule_pipeline.utena).
 UTENA_MUNICIPALITY = ("Utenos rajono", 82)
 UTENA_REGISTRY_FILE = DATA_DIR / "registry-utenos-r.json"
@@ -200,6 +201,7 @@ UTENA_ADDRESSES_FILE = DATA_DIR / "address-points-utenos-r.json"
 IGNALINA_MUNICIPALITY = ("Ignalinos rajono", 45)
 IGNALINA_REGISTRY_FILE = DATA_DIR / "registry-ignalinos-r.json"
 IGNALINA_ADDRESSES_FILE = DATA_DIR / "address-points-ignalinos-r.json"
+IGNALINA_COPY_DIR = DATA_DIR / "schedules-ignalinos-r"
 # Elektrėnų sav. (schedule_pipeline.elektrenai).
 ELEKTRENAI_MUNICIPALITY = ("Elektrėnų", 42)
 ELEKTRENAI_REGISTRY_FILE = DATA_DIR / "registry-elektrenu-sav.json"
@@ -405,8 +407,10 @@ def site_copies() -> list[tuple[str, Callable[[Path], bool], Path]]:
     (save_site_copy). A new site adds a line."""
     # They import this module.
     from . import (
+        anyksciai,
         ecoservice,
         elektrenai,
+        ignalina,
         kedainiai,
         sirvintos,
         skuodas,
@@ -424,6 +428,8 @@ def site_copies() -> list[tuple[str, Callable[[Path], bool], Path]]:
         ("Zarasų r.", zarasai.save_copy, ZARASAI_COPY_DIR),
         ("Skuodo r.", skuodas.save_copy, SKUODAS_COPY_DIR),
         ("Elektrėnų sav.", elektrenai.save_copy, ELEKTRENAI_COPY_DIR),
+        ("Anykščių r.", anyksciai.save_copy, ANYKSCIAI_COPY_DIR),
+        ("Ignalinos r.", ignalina.save_copy, IGNALINA_COPY_DIR),
     ]
 
 

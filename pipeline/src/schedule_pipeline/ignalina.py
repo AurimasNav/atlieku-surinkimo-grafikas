@@ -210,16 +210,47 @@ def select_files(
     return selected, warnings
 
 
-def download(today: date, keep_days: int) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
+def _files(
+    pages: dict[str, bytes], today: date, keep_days: int
+) -> tuple[list[ScheduleFile], list[str]]:
     found: list[ScheduleFile] = []
     warnings: list[str] = []
     for page in PAGES:
-        html = http.get(page, timeout=60).decode("utf-8", errors="replace")
+        html = pages[page].decode("utf-8", errors="replace")
         files, notes = find_files(html, page)
         found += [f for f in files if all(f.url != other.url for other in found)]
         warnings += [n for n in notes if n not in warnings]
     chosen, notes = select_files(found, today, keep_days)
-    return [(f, http.get(f.url, timeout=120)) for f in chosen], warnings + notes
+    return chosen, warnings + notes
+
+
+def save_copy(folder: Path) -> bool:
+    """Save all three pages and their validated PDFs as one set."""
+    today = snapshot.utc_today()
+    pages = {url: http.get(url, timeout=60) for url in PAGES}
+    chosen, _ = _files(pages, today, 31)
+    contents = [(url, pages[url]) for url in PAGES[1:]]
+    for file in chosen:
+        pdf = http.get(file.url, timeout=120)
+        parse_file(file, pdf)
+        contents.append((file.url, pdf))
+    return snapshot.save_site_copy(folder, PAGE_URL, pages[PAGE_URL], contents, today, PAGES[1:])
+
+
+def download(today: date, keep_days: int) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
+    # Some runners get a 404 for a page. Never mix live and saved pages or mask a bad PDF.
+    try:
+        pages = {url: http.get(url, timeout=60) for url in PAGES}
+    except OSError as error:
+        folder = snapshot.IGNALINA_COPY_DIR
+        if not (folder / snapshot.SITE_COPY_INDEX).exists():
+            raise
+        pages = {url: snapshot.site_copy(folder, url) for url in PAGES}
+        chosen, warnings = _files(pages, today, keep_days)
+        note = snapshot.site_copy_note(PAGE_URL, error, folder, today)
+        return [(f, snapshot.site_copy(folder, f.url)) for f in chosen], [note, *warnings]
+    chosen, warnings = _files(pages, today, keep_days)
+    return [(f, http.get(f.url, timeout=120)) for f in chosen], warnings
 
 
 # --- the tables ------------------------------------------------------------------
