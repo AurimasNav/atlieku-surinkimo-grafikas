@@ -441,8 +441,8 @@ def test_counts(part):
 
 def test_settlements_without_mixed_waste(part):
     data, _ = part
-    points, _ = snapshot.load_points(snapshot.IGNALINA_ADDRESSES_FILE)
-    addresses = Counter(f"g{p.settlement}" for p in points)
+    # Counts by settlement from the same register date as REGISTRY (before eccc957).
+    addresses = Counter(json.loads(fixture("ignalina/address-counts-2026-11-22.json")))
     without = Counter(
         {
             (loc["name"], loc["district"]): addresses[loc["id"]]
