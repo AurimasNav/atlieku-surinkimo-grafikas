@@ -378,6 +378,33 @@ def test_the_food_waste_rows():
         assert [(d.year, d.month) for d in sorted(area.dates)] == [(2026, 12), (2027, 1), (2027, 2)]
 
 
+def test_annual_food_schedule_overlaps_the_winter_pdf():
+    # The year comes from the title, even when the file is renamed.
+    annual = kaisiadorys.parse_food(
+        kaisiadorys.FoodFile("renamed.pdf"), fixture("kaisiadorys/MVZ-IV-2027-m.-grafikas.pdf")
+    )
+    assert annual.warnings == []
+    assert [(a.name, a.district) for a in annual.areas] == [row[:2] for row in FOOD_ROWS]
+    assert all(len(a.dates) == 20 and {d.year for d in a.dates} == {2027} for a in annual.areas)
+    first = annual.areas[0]
+    assert min(first.dates) == date(2027, 1, 14)
+    assert max(first.dates) == date(2027, 12, 16)
+    assert {d.day for d in first.dates if d.month == 7} == {1, 15, 29}
+
+    winter = kaisiadorys.parse_food(kaisiadorys.FoodFile(FOOD_URL), PDF)
+    merged = build.merge_areas(winter.areas + annual.areas)
+    assert len(merged) == len(FOOD_ROWS)
+    assert all(len(a.dates) == 21 and min(a.dates).year == 2026 for a in merged)
+
+
+def test_annual_food_schedule_requires_an_unambiguous_year_and_all_months():
+    title = "Maisto atliekų iš individualių konteinerių surinkimo grafikas"
+    with pytest.raises(ValueError, match="no annual"):
+        kaisiadorys._annual_months([], f"{title} 2026/2027 m.", "2027.pdf")
+    with pytest.raises(ValueError, match="January through December"):
+        kaisiadorys._annual_months(["", "", "Sausis", "Kovas"], f"{title} 2027 m.", "food.pdf")
+
+
 def test_the_pdfs_elderships_and_places():
     assert [
         kaisiadorys.food_eldership(text)

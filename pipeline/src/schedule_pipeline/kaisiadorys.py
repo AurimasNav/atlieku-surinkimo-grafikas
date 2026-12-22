@@ -39,6 +39,9 @@ has a row per eldership and places, and the days of each month under the year's 
     Seniūnija            Vietovės pavadinimas         2026 m. ... Gruodis | 2027 m. Sausis ...
     Kaišiadorių m. sen.  Kaišiadorių m., SB Girelė.                17     |         14
 
+The annual PDF has the year in its title and a single January–December header. Both PDFs
+can be linked at once. build.merge_areas combines their overlapping dates by place.
+
 Each place of a row is a food waste row of its own („Kaišiadorių m.“ and „SB Girelė“), with the
 row's eldership; the places are read as the data's rows are. The food and the green waste of
 those places go in one bin; the data's green waste rows have the same December dates, so the
@@ -525,6 +528,7 @@ def parse_food(source: SourceFile, content: bytes) -> ParseResult:
     try:
         with pdfplumber.open(io.BytesIO(content)) as pdf:
             tables = [table for page in pdf.pages for table in page.extract_tables()]
+            first_page = pdf.pages[0].extract_text() if pdf.pages else ""
     except Exception as error:  # pdfminer's errors: not a PDF, a broken file
         raise ValueError(f"{name}: not a PDF ({type(error).__name__}: {error})") from error
     cells = [[clean_text(c) for c in row] for table in tables for row in table]
@@ -533,11 +537,16 @@ def parse_food(source: SourceFile, content: bytes) -> ParseResult:
     )
     if head is None or head + 1 >= len(cells):
         raise ValueError(f"{name}: no table of elderships and places")
-    columns = _months(cells[head], cells[head + 1], name)
+    if any(parse_month(cell) for cell in cells[head][2:]):
+        columns = _annual_months(cells[head], first_page, name)
+        first_row = head + 1
+    else:
+        columns = _months(cells[head], cells[head + 1], name)
+        first_row = head + 2
     areas: list[Area] = []
     warnings: list[str] = []
     eldership = ""
-    for row in cells[head + 2 :]:
+    for row in cells[first_row:]:
         if not any(row):
             continue
         # A merged cell: the eldership of the row above.
@@ -569,6 +578,18 @@ def parse_food(source: SourceFile, content: bytes) -> ParseResult:
     if not areas:
         raise ValueError(f"{name}: no rows with dates")
     return ParseResult(areas, warnings)
+
+
+def _annual_months(header: list[str], first_page: str, name: str) -> dict[int, tuple[int, int]]:
+    """Only use a single year explicitly printed in the individual food waste schedule."""
+    text = fold(first_page).partition("seniunija")[0].strip()
+    match = re.search(r"\bgrafikas (20\d{2}) m$", text)
+    if not match or not _FOOD_LINK.search(text):
+        raise ValueError(f"{name}: no annual food waste schedule title")
+    if [parse_month(cell) for cell in header[2:]] != list(range(1, 13)):
+        raise ValueError(f"{name}: expected January through December in order")
+    year = int(match[1])
+    return {month + 1: (year, month) for month in range(1, 13)}
 
 
 def _months(years: list[str], months: list[str], name: str) -> dict[int, tuple[int, int]]:
