@@ -414,9 +414,10 @@ of mixed waste, packaging, glass and green waste. This year and the next are rea
 every 10 seconds (the site's crawl delay): next year's schedules are read the day the site has
 them. Food waste isn't in that data: the company collects it (from November 2026, in one bin
 with green waste) in Kaišiadorys, Žiežmariai, Rumšiškės, Gudiena, Pravieniškės, Aviliai and
-Stasiūnai, and its dates are in a PDF the page links („… maisto (virtuvės) ir žaliųjų atliekų iš
-individualių konteinerių surinkimo grafikas 2026/2027 m.“, found by the link's text), read with
-the rest. A PDF the page doesn't link, or that can't be downloaded or read, keeps yesterday's
+Stasiūnai. The page links food waste PDFs by their schedule titles. The winter table prints
+years above the months. The annual table puts the year in the title and lists January through
+December in one header. The build combines matching places across the PDFs, counting shared
+pickup dates once. A PDF the page doesn't link, or that can't be downloaded or read, keeps yesterday's
 food waste rows with a build warning (`ScheduleDataNewWarnings`); the live check of a pull
 request fails instead. A location the Address Register doesn't have in its eldership is a build
 warning (`ScheduleDataNewWarnings`), as are typos it matched; too few schedules of a kind (under

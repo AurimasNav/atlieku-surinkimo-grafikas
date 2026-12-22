@@ -14,7 +14,7 @@ import pytest
 from test_parsers import FIXTURES, fixture
 
 from schedule_pipeline import raseiniai, status, tratc
-from schedule_pipeline.build import ValidationError, build_dataset, merge_parts
+from schedule_pipeline.build import PartResult, ValidationError, build_dataset, merge_parts
 from schedule_pipeline.locations import Clause, Index, MixedRoutes, RouteList, SectionRoutes
 from schedule_pipeline.model import Area, ParseResult, SourceFile
 from schedule_pipeline.registry import Registry
@@ -26,6 +26,27 @@ HOUSEHOLD_2027 = "2027-MKA-grafikas-MAZEIKIAI.xlsx"
 FOOD_2026 = "Mazeikiai-biologiskai-skaidzios-ir-maisto-atl.-grafikas-2026.xlsx"
 FOOD_2027 = "2027-bioskaidzios-atliekos-MAZEIKIAI.xlsx"
 PACKAGING_2026 = "Mazeikiai_pakuociu-grafikas-_2026.xlsx"
+
+
+def test_one_annotation_preserves_each_failed_municipality_and_reason(capsys):
+    results = [
+        PartResult(m.provider, {"generatedAt": "2026-12-22T04:30:00Z"}, [])
+        for m in tratc.MUNICIPALITIES
+    ]
+    tratc.annotate_failures(results)
+    assert not capsys.readouterr().out
+
+    results[0].error = "connection timed out"
+    results[1].error = results[2].error = "tratc.lt not asked again"
+    results[2].part = None
+    tratc.annotate_failures(results)
+    output = capsys.readouterr().out
+    assert output.count("::warning::") == 1
+    assert "Mažeikių r. (kept 2026-12-22): connection timed out" in output
+    assert "Telšių r. (kept 2026-12-22)" in output
+    assert "Plungės r. (omitted, no published data)" in output
+    assert output.count("tratc.lt not asked again") == 1
+    assert "Rietavo sav." not in output
 
 
 def page_files():
