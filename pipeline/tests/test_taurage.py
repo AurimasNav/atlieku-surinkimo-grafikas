@@ -1109,3 +1109,44 @@ def test_jurbarkas_2027_quarterly_villages():
         assert not warnings
         assert {"Stiegvilai", "Būkintlaukis", "Petkaičiai"} <= {s.name for s, _ in clauses}
         assert max(area.dates).month <= 3
+
+
+@pytest.mark.parametrize("today", [date(2026, 12, 23), date(2027, 1, 1)])
+def test_taurai_tilzes_three_houses_change_routes_in_2027(today):
+    names = ["Taurages-miestas-ir-rajonas_pakuotes_2027_suderintas.pdf"]
+    if today.year == 2026:
+        names.insert(0, TAURAGES["packaging"])
+    files = [
+        (SourceFile("packaging", f"https://x/{name}", name), fixture(f"taurage/{name}"))
+        for name in names
+    ]
+    registry = Registry.load(FIXTURES / "taurage" / OTHER_REGISTRIES["taurage"])
+    source = replace(
+        taurage.source(taurage.TAURAGE),
+        min_household_places=0,
+        min_areas={"packaging": 18, "glass": 18},
+    )
+    data, warnings = build_dataset(files, registry, today, 366, source)
+    assert not any("Tilžės" in w for w in warnings)
+    taurai = place(data, "Taurai", "Tauragės")
+    for kind, first, regular in (
+        ("packaging", "2027-01-25", "2027-01-07"),
+        ("glass", "2027-01-28", "2027-02-25"),
+    ):
+        choices = street_rows(data, taurai, kind, "Tilžės pl.")
+        general, special = sorted((row(data, key) for key in choices), key=lambda a: a["name"])
+        assert "Tilžės pl. (išskyrus 44, 46, 48)" in general["name"]
+        assert special["name"] == "Taurų k. Tilžės pl. 44, 46, 48"
+        assert street_rows(data, taurai, kind, "Topolių g.") == [general["id"]]
+        assert area_of(data, place(data, "Lauksargiai"), kind)["name"].startswith("(18)")
+        route16 = area_of(data, place(data, "Trakininkai", "Tauragės"), kind)
+        assert route16["name"].startswith("(16)")
+        assert [d for d in special["dates"] if d.startswith("2027")] == [
+            d for d in route16["dates"] if d.startswith("2027")
+        ]
+        assert first in special["dates"] and regular not in special["dates"]
+        assert regular in general["dates"] and first not in general["dates"]
+        if today.year == 2026:
+            assert [d for d in special["dates"] if d.startswith("2026")] == [
+                d for d in general["dates"] if d.startswith("2026")
+            ]

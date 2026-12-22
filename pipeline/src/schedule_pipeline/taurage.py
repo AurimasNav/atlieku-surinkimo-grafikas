@@ -72,7 +72,7 @@ import io
 import json
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import cache, partial
 from html.parser import HTMLParser
@@ -1241,6 +1241,55 @@ MUNICIPALITIES = (JURBARKAS, TAURAGE, SILALE, PAGEGIAI)
 # --- this year and the next ------------------------------------------------------
 
 
+def _taurai_houses(parsed: list[tuple[SourceFile, ParseResult]]) -> None:
+    """The 2027 packaging and glass PDF, pages 2 and 5. Only Taurai in Tauragės
+    seniūnija has all three numbers on Tilžės (pl., printed as g.). Trakininkai
+    has no such street and Lauksargiai belongs to another eldership.
+
+    Split these houses out of both years before joining. They share route 4's
+    dates in 2026 and route 16's in 2027. The other streets keep their routes.
+    """
+    printed = "Trakininkų k., Tilžės g. 44, 46, 48. ŽYGAIČIŲ SENIŪNIJA:"
+    street = "Tauragės Dvaro g., Tilžės pl., Topolių g."
+    rest = "Tauragės Dvaro g., Tilžės pl. (išskyrus 44, 46, 48), Topolių g."
+    for kind in ("packaging", "glass"):
+        rows = [
+            (result, a)
+            for f, result in parsed
+            if f.kind == "packaging"
+            for a in result.areas
+            if a.kind == kind
+        ]
+        exceptions = [
+            a
+            for _, a in rows
+            if min(a.dates).year == 2027
+            and a.name.startswith("(16)TAURAGĖS SENIŪNIJA:")
+            and printed in a.name
+        ]
+        regular = [
+            (result, a)
+            for result, a in rows
+            if min(a.dates).year in (2026, 2027)
+            and a.name.startswith("(4) Butkelių k.")
+            and street in a.name.partition("Taurų k.")[2].partition("Tauragės Dvaro k.")[0]
+        ]
+        # A revised PDF must still have both sides of the split. Otherwise let
+        # the usual address matching report the unrecognised street.
+        if len(exceptions) != 1 or sum(min(a.dates).year == 2027 for _, a in regular) != 1:
+            continue
+        (exception,) = exceptions
+        exception.name = exception.name.replace(printed, "Trakininkų k. ŽYGAIČIŲ SENIŪNIJA:")
+        for result, area in regular:
+            year = min(area.dates).year
+            before, marker, after = area.name.partition("Taurų k.")
+            area.name = before + marker + after.replace(street, rest, 1)
+            pickup = exception if year == 2027 else area
+            result.areas.append(
+                replace(pickup, name="Taurų k. Tilžės pl. 44, 46, 48", dates=set(pickup.dates))
+            )
+
+
 def combine(
     parsed: list[tuple[SourceFile, ParseResult]],
     registry: Registry,
@@ -1261,6 +1310,8 @@ def combine(
     The town's and the villages' files of a kind (SourceFile.group, Tauragės r.) are joined
     apart: each runs out on its own."""
     provider = municipality.provider
+    if provider.id == "taurage":
+        _taurai_houses(parsed)
     reader = (provider.reader or SectionRoutes)(Index(registry), provider, defaultdict(dict))
     warnings: list[str] = []
     by_kind: dict[tuple[Kind, str], dict[int, list[tuple[ParseResult, Area]]]] = defaultdict(
