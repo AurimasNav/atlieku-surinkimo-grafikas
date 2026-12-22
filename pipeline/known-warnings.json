@@ -145,6 +145,22 @@
     "not a settlement or a street: packaging: Jonavos sen.: SB „Varnutė“"
   ],
   "jurbarkas": [
+    "glass: the # route 'ERŽVILKO SENIŪNIJA: Eržvilko mstl., Eržvilko k., Varlaukio k' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'ERŽVILKO SENIŪNIJA: Eržvilko mstl., Eržvilko k., Varlaukio k' has no dates for #",
+    "glass: the # route 'GIRDŽIŲ SENIŪNIJA: Girdžių k., Butkaičių k., Pavidaujo k., P' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'GIRDŽIŲ SENIŪNIJA: Girdžių k., Butkaičių k., Pavidaujo k., P' has no dates for #",
+    "glass: the # route 'RAUDONĖS SENIŪNIJA: Raudonės mstl., Raudonėnų k., Pupkaimio ' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'RAUDONĖS SENIŪNIJA: Raudonės mstl., Raudonėnų k., Pupkaimio ' has no dates for #",
+    "glass: the # route 'SMALININKŲ SENIŪNIJA: Smalininkų mstl., Smalininkų k., Užtil' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'SMALININKŲ SENIŪNIJA: Smalininkų mstl., Smalininkų k., Užtil' has no dates for #",
+    "glass: the # route 'ŠIMKAIČIŲ SENIŪNIJA: Paulių k., Paskynų k., Šimkaičių k., Gr' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'ŠIMKAIČIŲ SENIŪNIJA: Paulių k., Paskynų k., Šimkaičių k., Gr' has no dates for #",
+    "household: the # route 'Eržvilko sen.: Eržvilko mstl., Baužaičių k., Lentinės k., Už' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Eržvilko sen.: Eržvilko mstl., Baužaičių k., Lentinės k., Už' has no dates for #",
+    "household: the # route 'Seredžiaus sen.: Spruktų k., Burbinės k., Dainaviškių k., Da' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Seredžiaus sen.: Spruktų k., Burbinės k., Dainaviškių k., Da' has no dates for #",
+    "household: the # route 'Šimkaičių sen.: Šimkaičių mstl., Apolonovkos k., Paskynų k.,' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Šimkaičių sen.: Šimkaičių mstl., Apolonovkos k., Paskynų k.,' has no dates for #",
     "not a settlement or a street: glass: Jurbarko miesto sen.: Smukučiai",
     "not a settlement or a street: glass: Skirsnemunės sen.: Skirsnemunės II k.",
     "not a settlement or a street: household: Girdžių sen.: Liudvinavos k.",
@@ -154,7 +170,17 @@
     "not a settlement or a street: household: Skirsnemunės sen.: Kalniškių k.",
     "not a settlement or a street: household: Veliuonos sen.: Užringio k.",
     "not a settlement or a street: packaging: Jurbarko miesto sen.: Smukučiai",
-    "not a settlement or a street: packaging: Skirsnemunės sen.: Skirsnemunės II k."
+    "not a settlement or a street: packaging: Skirsnemunės sen.: Skirsnemunės II k.",
+    "packaging: the # route 'ERŽVILKO SENIŪNIJA: Eržvilko mstl., Eržvilko k., Varlaukio k' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'ERŽVILKO SENIŪNIJA: Eržvilko mstl., Eržvilko k., Varlaukio k' has no dates for #",
+    "packaging: the # route 'GIRDŽIŲ SENIŪNIJA: Girdžių k., Butkaičių k., Pavidaujo k., P' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'GIRDŽIŲ SENIŪNIJA: Girdžių k., Butkaičių k., Pavidaujo k., P' has no dates for #",
+    "packaging: the # route 'RAUDONĖS SENIŪNIJA: Raudonės mstl., Raudonėnų k., Pupkaimio ' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'RAUDONĖS SENIŪNIJA: Raudonės mstl., Raudonėnų k., Pupkaimio ' has no dates for #",
+    "packaging: the # route 'SMALININKŲ SENIŪNIJA: Smalininkų mstl., Smalininkų k., Užtil' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'SMALININKŲ SENIŪNIJA: Smalininkų mstl., Smalininkų k., Užtil' has no dates for #",
+    "packaging: the # route 'ŠIMKAIČIŲ SENIŪNIJA: Paulių k., Paskynų k., Šimkaičių k., Gr' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'ŠIMKAIČIŲ SENIŪNIJA: Paulių k., Paskynų k., Šimkaičių k., Gr' has no dates for #"
   ],
   "kaisiadorys": [
     "Anglininkai k. (Kruonio sen.) is named by # glass rows: Anglinikų k.; Anglininkų k.",
@@ -562,7 +588,14 @@
     "not a settlement of the eldership: household: Bogušiai (Marijampolio sen.)",
     "not a settlement of the eldership: household: Mikutiškės (Rukainių sen.)"
   ],
-  "pagegiai": [],
+  "pagegiai": [
+    "household: the # route 'Pagėgių sen.: Benininkų k., Pagėgių m.' has no dates for #",
+    "household: the # route 'Pagėgių sen.: Būbliškės k.; Pagėgių k., Plaušvarių k.' has no dates for #",
+    "household: the # route 'Pagėgių sen.: Grigolaičių k., Mikytų k.' has no dates for #",
+    "household: the # route 'Pagėgių sen.: Pagėgių miestas, Benininkų k., Grigolaičių k.,' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Stoniškių sen.: Aleknų k., Pakamonių k., Pleinės k., Rėžių k' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Stoniškių sen.: Aleknų k., Pakamonių k., Pleinės k., Rėžių k' has no dates for #"
+  ],
   "panevezio-r": [
     "<file> route 3*: #-#-# isn't a day of the rule 'ketvirtadieniai'",
     "household: the # route 'Geležių, Karsakiškio, Sodelių, Prūselių, Tiltagalių ir kitų ' has no dates for #",
@@ -1110,11 +1143,35 @@
     "Šiaulių r. packaging: the # place 'Žuvininkų k.' doesn't match one # place; its dates are left out until #"
   ],
   "silale": [
+    "glass of the district: the # route '(#) Šilalės miesto individualių namų konteineriai, Traksėdži' doesn't match one # route; its dates are left out until #",
+    "glass of the district: the # route '(#)Bilionių sen: Gulbių k., Padvarninkų k. Laukuvos sen: Apv' doesn't match one # route; its dates are left out until #",
+    "glass of the district: the # route '(#)Bilionių sen: Gulbių k., Padvarninkų k. Laukuvos sen: Apv' has no dates for #",
+    "glass of the district: the # route '(#)Kaltinėnų sen: Bartašiškės k., Gedminiškės k. (išskyrus G' doesn't match one # route; its dates are left out until #",
+    "glass of the district: the # route '(#)Kaltinėnų sen: Bartašiškės k., Gedminiškės k., Kaltinėnų ' has no dates for #",
+    "glass of the district: the # route '(#)Kvėdarnos sen: Ąžuolijos k., Genioto k., Grimzdų k., Kal' doesn't match one # route; its dates are left out until #",
+    "glass of the district: the # route '(#)Kvėdarnos sen: Ąžuolijos k., Genioto k., Grimzdų k., Kal' has no dates for #",
+    "glass of the district: the # route '(#)Šilalės kaimiškoji sen: Struikų k., Šolių k., Vaišnoriškė' doesn't match one # route; its dates are left out until #",
+    "glass of the district: the # route '(#)Šilalės kaimiškoji sen: Struikų k., Šolių k., Vaišnoriškė' has no dates for #",
+    "glass of the district: the # route '(#)Šilalės miesto gatvės: A. Rubšio g., Ašučio g., Atgimimo ' has no dates for #",
+    "household of the district: the # route 'Kaltinėnų sen: Dirgėlų k., Dvarčiaus k., Gardiškės k., Ginei' doesn't match one # route; its dates are left out until #",
+    "household of the district: the # route 'Kaltinėnų sen: Dirgėlų k., Dvarčiaus k., Gardiškės k., Ginei' has no dates for #",
+    "household of the district: the # route 'Kvėdarnos sen: Kvėdarnos mstl., Gražjūrio k. #, #, #, #,' doesn't match one # route; its dates are left out until #",
+    "household of the district: the # route 'Kvėdarnos sen: Kvėdarnos mstl., Gražjūrio k. #, #, #, #,' has no dates for #",
     "not a settlement or a street: glass: Upynos sen.: Brokštėnų k.",
     "not a settlement or a street: glass: Šilalės kaimiškoji sen.: Pajėrubynio k.",
     "not a settlement or a street: household: Šilalės kaimiškoji sen.: Pajėrubynio k. 3",
     "not a settlement or a street: packaging: Upynos sen.: Brokštėnų k.",
-    "not a settlement or a street: packaging: Šilalės kaimiškoji sen.: Pajėrubynio k."
+    "not a settlement or a street: packaging: Šilalės kaimiškoji sen.: Pajėrubynio k.",
+    "packaging of the district: the # route '(#) Šilalės miesto individualių namų konteineriai, Traksėdži' doesn't match one # route; its dates are left out until #",
+    "packaging of the district: the # route '(#)Bilionių sen: Gulbių k., Padvarninkų k. Laukuvos sen: Apv' doesn't match one # route; its dates are left out until #",
+    "packaging of the district: the # route '(#)Bilionių sen: Gulbių k., Padvarninkų k. Laukuvos sen: Apv' has no dates for #",
+    "packaging of the district: the # route '(#)Kaltinėnų sen: Bartašiškės k., Gedminiškės k. (išskyrus G' doesn't match one # route; its dates are left out until #",
+    "packaging of the district: the # route '(#)Kaltinėnų sen: Bartašiškės k., Gedminiškės k., Kaltinėnų ' has no dates for #",
+    "packaging of the district: the # route '(#)Kvėdarnos sen: Ąžuolijos k., Genioto k., Grimzdų k., Kal' doesn't match one # route; its dates are left out until #",
+    "packaging of the district: the # route '(#)Kvėdarnos sen: Ąžuolijos k., Genioto k., Grimzdų k., Kal' has no dates for #",
+    "packaging of the district: the # route '(#)Šilalės kaimiškoji sen: Struikų k., Šolių k., Vaišnoriškė' doesn't match one # route; its dates are left out until #",
+    "packaging of the district: the # route '(#)Šilalės kaimiškoji sen: Struikų k., Šolių k., Vaišnoriškė' has no dates for #",
+    "packaging of the district: the # route '(#)Šilalės miesto gatvės: A. Rubšio g., Ašučio g., Atgimimo ' has no dates for #"
   ],
   "silute": [
     "not a settlement or a street: glass: Kintų sen.: Košių k.",
@@ -1156,6 +1213,12 @@
   ],
   "svencionys": [],
   "taurage": [
+    "glass: the # route '(#) Tauragės m. Šilalės g. (išskyrus Šilalės g. tik #A,B,C,' doesn't match one # route; its dates are left out until #",
+    "glass: the # route '(#) Tauragės m. Šilalės g., Žalioji g., Šiaurės g., Aukštaič' has no dates for #",
+    "glass: the # route '(#)GAURĖS SENIŪNIJA: Ąžuolynės k., Balandžių k., Baltrušaič' doesn't match one # route; its dates are left out until #",
+    "glass: the # route '(#)GAURĖS SENIŪNIJA: Ąžuolynės k., Balandžių k., Baltrušaič' has no dates for #",
+    "glass: the # route '(#)TAURAGĖS SENIŪNIJA: Balandiškių k., Baltramiejiškės k., ' doesn't match one # route; its dates are left out until #",
+    "glass: the # route '(#)TAURAGĖS SENIŪNIJA: Balandiškių k., Baltramiejiškės k., ' has no dates for #",
     "not a settlement or a street: food: Tauragės m.: Brolių g.",
     "not a settlement or a street: food: Tauragės m.: Miltaujos g.",
     "not a settlement or a street: food: Tauragės m.: Naujoji g.",
@@ -1177,7 +1240,13 @@
     "not a settlement or a street: packaging: Lauksargių sen.: Žilučių k.",
     "not a settlement or a street: packaging: Mažonų sen.: Ringių girininkija",
     "not a settlement or a street: packaging: Tauragės m.: Naujoji g.",
-    "not a settlement or a street: packaging: Žygaičių sen.: Pašikšnių k."
+    "not a settlement or a street: packaging: Žygaičių sen.: Pašikšnių k.",
+    "packaging: the # route '(#) Tauragės m. Šilalės g. (išskyrus Šilalės g. tik #A,B,C,' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route '(#) Tauragės m. Šilalės g., Žalioji g., Šiaurės g., Aukštaič' has no dates for #",
+    "packaging: the # route '(#)GAURĖS SENIŪNIJA: Ąžuolynės k., Balandžių k., Baltrušaič' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route '(#)GAURĖS SENIŪNIJA: Ąžuolynės k., Balandžių k., Baltrušaič' has no dates for #",
+    "packaging: the # route '(#)TAURAGĖS SENIŪNIJA: Balandiškių k., Baltramiejiškės k., ' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route '(#)TAURAGĖS SENIŪNIJA: Balandiškių k., Baltramiejiškės k., ' has no dates for #"
   ],
   "telsiai": [
     "<file> [#] row #: shared containers; not read",

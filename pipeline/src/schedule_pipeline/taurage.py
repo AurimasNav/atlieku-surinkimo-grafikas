@@ -174,6 +174,8 @@ JURBARKAS = Municipality(
         # apart by a place nearby. Naukaimis I is 2 km from Skirsnemunė, Naukaimis II 3 km from
         # Pilis I and II, where Vytėnų g. is (centres of their addresses, 2026).
         aliases=(
+            ("Būkintlaukio k.Petkaičių k", "Būkintlaukio k., Petkaičių k"),
+            ("Steigvilų k.", "Stiegvilų k."),
             ("Naukaimio k. (Skirsnemunė)", "Naukaimio I k."),
             ("Naukaimio k. (Vytėnų)", "Naukaimio II k."),
         ),
@@ -423,6 +425,8 @@ def _vertical_rules(page) -> list[tuple[float, float, float]]:
 # weekdays, no dates.
 TITLES: tuple[tuple[str, Kind | None], ...] = (
     ("misrios komunalines", "household"),
+    # Jurbarkas now names both contents of the same green waste bin in its heading.
+    ("biologines zaliosios bei maisto ir virtuves atliekos", "green"),
     ("zaliosios atliekos", "green"),
     ("maisto atliekos", "food"),
     ("daugiabuciu namu", None),
@@ -463,6 +467,7 @@ class _Table:
     # the table has had.
     pending: list[str] = field(default_factory=list)
     seen: set[int] = field(default_factory=set)
+    green_places: str | None = None
 
     def month(self, x: float) -> int:
         return min(self.months, key=lambda m: abs(m[0] - x))[1]
@@ -553,7 +558,7 @@ def _result(
             bounds = zip([0, *starts[1:]], [*starts[1:], None], strict=True)
             names = [name[a:b].strip() for a, b in bounds]
         for kind, dates in table.dates.items():
-            for name in names:
+            for name in [table.green_places] if kind == "green" and table.green_places else names:
                 area = Area(kind=kind, name=name, provider=provider.id, dates=set(dates))
                 weekdays = {d.weekday() for d in dates}
                 if len(weekdays) == 1:
@@ -618,7 +623,7 @@ def _read_line(table: _Table, line: list[dict], year: int, where: str) -> None:
 # The waste type of a row of dates, by the words of its label, folded and without spaces
 # ("M i šr io s"): the label may be on the row's line, above it or around it ("Žaliosios/
 # maisto/" above, "virtuvės atliekos" below). Food and green waste in one container is food
-# waste, as for Mažeikių r.
+# waste by default. Šilalė keeps its green waste category.
 LABEL_KINDS: tuple[tuple[str, Kind], ...] = (
     ("maist", "food"),
     ("virtuv", "food"),
@@ -644,8 +649,11 @@ _PLACES_START = re.compile(
 _ROUTE = re.compile(r"(?<![\w.])\d{1,2}\s*\.?\s*Maršrutas\b")
 
 
-def _label_kind(words: list[str]) -> Kind | None:
+def _label_kind(words: list[str], combined: Kind = "food") -> Kind | None:
     text = fold(" ".join(words)).replace(" ", "")
+    # Šilalė lists food in the green bin from 2027. Tauragė uses its food bin.
+    if "zaliosiosirmaisto" in text:
+        return combined
     return next((kind for word, kind in LABEL_KINDS if word in text), None)
 
 
@@ -687,14 +695,25 @@ def parse_places_first(source: SourceFile, content: bytes, provider: Provider) -
         reading = ""  # "places" or "dates" of `table`, or "" between tables
         margin = 0.0
         for page_no, page in enumerate(pdf.pages, start=1):
+            # Šilalė's packaging spreadsheet prints the right ends of long village
+            # lists on overflow pages. Recover only continuations of visible lines.
+            original = page
             page = _visible(page)
             rules = _vertical_rules(page)
             lines = _lines(page)
             margin = _margin(lines, rules, margin)
+            tails = {}
+            if provider.id == "silale" and source.kind == "packaging" and page is not original:
+                tails = {row[0]["top"]: row for row in _lines(original)}
             where = f"{source.file_name} page {page_no}"
             for line in lines:
                 line = [w for w in line if w["x1"] > margin + 1]
                 text = " ".join(w["text"] for w in line)
+                if tails and line and (reading == "places" or _PLACES_START.match(text)):
+                    full = tails.get(line[0]["top"], [])
+                    whole = " ".join(w["text"] for w in full if w["x1"] > margin + 1)
+                    if whole.startswith(text) and line[-1]["x1"] > page.width * 0.9:
+                        text = whole
                 folded = fold(text)
                 if not folded or folded == "menuo":
                     continue
@@ -711,10 +730,38 @@ def parse_places_first(source: SourceFile, content: bytes, provider: Provider) -
                         tables.append(table)
                     table, reading = _Table(None, [], 0.0, page_no), "places"
                 elif reading == "places" and table:
-                    if all(DAYS.fullmatch(w["text"]) for w in line):
+                    # A house number can wrap below a village at the left of the places
+                    # cell ("Klabų k. 6"). Dates are farther right, under the months.
+                    house = (
+                        text.isdecimal()
+                        and table.lines
+                        and table.lines[-1].endswith(" k.")
+                        and line[0]["x0"] < margin + 5
+                    )
+                    if not house and all(DAYS.fullmatch(w["text"]) for w in line):
                         raise ValueError(f"{where}: dates before the months: {text!r}")
                     table.lines.append(text)
-                elif reading == "dates" and table and _row(table, line, year, where):
+                elif (
+                    reading == "dates"
+                    and table
+                    and provider.id == "pagegiai"
+                    and text
+                    == "Žaliosios Penktadienis (renkama tik Pagėgių mieste ir Benininkų k.)"
+                ):
+                    # The other villages in this table receive mixed waste service only.
+                    table.green_places = "Pagėgių sen.: Benininkų k., Pagėgių m."
+                    table.pending = ["Žaliosios"]
+                elif (
+                    reading == "dates"
+                    and table
+                    and _row(
+                        table,
+                        line,
+                        year,
+                        where,
+                        combined="green" if "green" in provider.kinds else "food",
+                    )
+                ):
                     pass
                 else:
                     if table and reading == "dates":
@@ -740,7 +787,9 @@ def _months(table: _Table, months: list[tuple[dict, int]], rules: list, where: s
     table.pending, table.row_kind = [], None
 
 
-def _row(table: _Table, line: list[dict], year: int, where: str) -> bool:
+def _row(
+    table: _Table, line: list[dict], year: int, where: str, *, combined: Kind = "food"
+) -> bool:
     """One line under the months: dates, a weekday per month ("Penktadienis"), or words of a
     row's label. False for anything else, which ends the table."""
     label = [w["text"] for w in line if w["x0"] < table.left - 1]
@@ -757,7 +806,7 @@ def _row(table: _Table, line: list[dict], year: int, where: str) -> bool:
         return False
     # Its own label, the label's words since the row above, or the row above's kind: the
     # cell of a month with many dates takes several lines (Pagėgiai's weekly mixed waste).
-    kind = _label_kind(label) or _label_kind(table.pending) or table.row_kind
+    kind = _label_kind(label, combined) or _label_kind(table.pending, combined) or table.row_kind
     if kind is None:
         raise ValueError(f"{where}: dates of no waste type: {[w['text'] for w in content]}")
     for word in content:
@@ -785,6 +834,8 @@ _LABEL = re.compile(
 )
 # The publishers' spellings, as SectionRoutes reads them.
 _FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"Šilalės miesto individualių namų konteineriai"), "Šilalės m."),
+    (re.compile(r"Pilių k\. tik Nr\. 10\b"), "Pilių k."),
     # The route's number: "1.Maršrutas.", "11 Maršrutas." ("(1)" is a bracket of _RANGE).
     (re.compile(r"(?<![\w.])\d{1,2}\s*\.?\s*Maršrutas\b\.?"), " "),
     # "Šilalės m. privačių namų konteineriai.": the containers of private houses, the town.
@@ -826,7 +877,9 @@ _FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
 # (nuo Vytauto g. iki Gedimino g.))", "(8-10, 17-19)", "(nuo Ramovės g. iki Miltaujos g.)",
 # "(5,4,11,12,13)"; the route's number, "(1)"; and "(0)" after some villages (Pagėgiai's
 # packaging), which says nothing we can read.
-_RANGE = re.compile(r"\(\s*(?:lyginiai|nelyginiai|nuo|\d)", re.I)
+_RANGE = re.compile(
+    r"\(\s*(?:lyginiai|nelyginiai|nuo|\d|(?:tik|išskyrus)\s+(?:Nr\.\s*|\w+ k\.\s*)?\d)", re.I
+)
 # What follows a bracket that should have been closed: "(lyginiai 72-110, nelyginiai 77-101
 # (nuo Vytauto g. iki Gedimino g.), K. Donelaičio g. ...".
 _NEXT_PART = re.compile(rf"\s*,\s*[{_UPPER}]")

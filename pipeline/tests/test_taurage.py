@@ -1052,3 +1052,60 @@ def test_one_file_for_the_four_municipalities(part, others, tmp_path):
     assert 'siuksliaveze_data_areas{source="taurage",kind="food"} 5' in text
     assert 'siuksliaveze_data_areas{source="silale",kind="green"} 1' in text
     assert 'siuksliaveze_data_places{source="pagegiai"} 105' in text
+
+
+def test_jurbarkas_2027_biological_heading():
+    name = "Jurbarko-grafikas_MKA_ZA_2027_suderintas.pdf"
+    source = SourceFile("household", UPLOADS.replace("2025", "2026") + name, name)
+    result = taurage.parse_file(source, fixture(f"taurage/{name}"), taurage.JURBARKAS)
+    assert not result.warnings
+    assert sum(a.kind == "household" for a in result.areas) == 12
+    green = [a for a in result.areas if a.kind == "green"]
+    assert sorted(len(a.dates) for a in green) == [21, 22]
+    assert all(
+        min(a.dates) == date(2027, 1, 6) and max(a.dates) == date(2027, 12, 15) for a in green
+    )
+
+
+def test_silale_2027_combined_bin_and_wrapped_house_number():
+    name = "Silales_MKA_grafikas_2027_suderintas.pdf"
+    source = SourceFile("household", UPLOADS.replace("2025", "2026") + name, name)
+    result = taurage.parse_file(source, fixture(f"taurage/{name}"), taurage.SILALE)
+    assert not result.warnings
+    (green,) = [a for a in result.areas if a.kind == "green"]
+    assert len(green.dates) == 22
+    assert min(green.dates) == date(2027, 1, 15) and max(green.dates) == date(2027, 12, 17)
+    (route,) = [a for a in result.areas if "Klabų k. 6" in a.name]
+    assert route.kind == "household" and len(route.dates) == 26
+    assert min(route.dates) == date(2027, 1, 12) and max(route.dates) == date(2027, 12, 28)
+
+
+def test_pagegiai_2027_green_bin_only_serves_two_places():
+    result = parsed_other("pagegiai", "Pagegiai_bendras_2027_suderintas.pdf", "household")
+    (green,) = of_kind(result, "green")
+    assert green.name == "Pagėgių sen.: Benininkų k., Pagėgių m."
+    assert min(green.dates) == date(2027, 1, 8) and max(green.dates) == date(2027, 12, 10)
+    assert any("Grigolaičių" in a.name for a in of_kind(result, "household"))
+
+
+def test_silale_2027_names_at_page_edge_and_house_exceptions():
+    result = parsed_other("silale", "Silales_pakuotes_2027_suderintas.pdf", "packaging")
+    routes = reader("silale")
+    for kind in ("packaging", "glass"):
+        (area,) = [a for a in of_kind(result, kind) if "Gimbūčių k." in a.name]
+        assert "Šilalės kaimiškoji sen: Eidžiotų" in area.name
+        assert "Kutalių k. (išskyrus Nr. 1)" in area.name
+        assert "Nr. 1" not in routes.written(area.name)
+        assert "Pilių k.," in routes.written("Pilių k. tik Nr. 10), Katyčių k.")
+
+
+def test_jurbarkas_2027_quarterly_villages():
+    name = "Jurbarko-pakuotes_2027-I-ketv_suderintas.pdf"
+    result = parsed(SourceFile("packaging", f"https://x/{name}", name))
+    routes = taurage.SectionRoutes(Index(REGISTRY), taurage.JURBARKAS.provider, defaultdict(dict))
+    for kind in ("packaging", "glass"):
+        (area,) = [a for a in of_kind(result, kind) if "Būkintlaukio k.Petkaičių" in a.name]
+        clauses, warnings = routes.clauses(area)
+        assert not warnings
+        assert {"Stiegvilai", "Būkintlaukis", "Petkaičiai"} <= {s.name for s, _ in clauses}
+        assert max(area.dates).month <= 3
