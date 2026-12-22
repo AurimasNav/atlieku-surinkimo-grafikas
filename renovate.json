@@ -76,6 +76,11 @@
       "matchDatasources": ["npm", "pypi"],
       "matchUpdateTypes": ["minor", "patch"],
       "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "Provider pages and test fixtures are captured inputs. Only the snapshot job or a reviewed fixture update should change them.",
+      "matchFileNames": ["pipeline/data/**", "pipeline/tests/fixtures/**"],
+      "enabled": false
     }
   ]
 }

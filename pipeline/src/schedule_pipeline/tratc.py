@@ -1048,6 +1048,22 @@ SOURCE = source(MAZEIKIAI)
 # --- the output ------------------------------------------------------------------
 
 
+def annotate_failures(results: list[build.PartResult]) -> None:
+    """One run annotation for the shared site. Keep the per-municipality summaries below."""
+    failures: dict[str, list[str]] = defaultdict(list)
+    for municipality, result in zip(MUNICIPALITIES, results, strict=True):
+        if result.error:
+            kept = (
+                f"kept {result.part['generatedAt'][:10]}"
+                if result.part
+                else "omitted, no published data"
+            )
+            failures[result.error].append(f"{municipality.label} ({kept})")
+    if failures:
+        details = [f"{', '.join(places)}: {error}" for error, places in failures.items()]
+        failure.annotate("TRATC schedule refresh failed for " + "\n".join(details))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument("--out", type=Path, required=True, help="directory for the output files")
@@ -1103,14 +1119,7 @@ def main(argv: list[str] | None = None) -> int:
     except (build.ValidationError, OSError, ValueError) as error:
         return failure.report(error)
 
-    for municipality, r in zip(MUNICIPALITIES, results, strict=True):
-        if r.error:
-            if r.part:
-                kept = f"the data published on {r.part['generatedAt'][:10]} is kept"
-            else:
-                kept = "there is no published data to keep, so it is left out"
-            # An annotation on the workflow run.
-            failure.annotate(f"The {municipality.label} build failed; {kept}. {r.error}")
+    annotate_failures(results)
 
     args.out.mkdir(parents=True, exist_ok=True)
     for file_name, data in (("schedule.json", dataset), ("addresses.json", addresses)):
