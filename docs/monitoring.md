@@ -306,7 +306,9 @@ a page of a layout it doesn't know), yesterday's folder is kept. Next year's pag
 soon as its year's page lists them; until its year starts, its routes continue this year's whose
 places they cover. A year's page that doesn't list them yet is a build warning, also after its
 year has started: last year's routes then keep their last dates (`ScheduleDataRunsOut` stays on)
-until it does. Anything else on that page, or one schedule of the two, fails the build. If no
+until it does. Once its year has started, content of its own on that page (text, a picture, a
+file), one schedule of the two, or no earlier year in the list fails the build. A link of no
+kind we read there, and content of its own on the list of years, are build warnings. If no
 newer year is listed when a year ends, its routes keep their last dates too and the build warns
 ("no page of 2027"). Installed apps find `elektrenu-sav/` through `regions.json` (below).
 eku.lt, on the same servers as skuodas.lt, sometimes answers GitHub's runners with a page that

@@ -45,8 +45,9 @@ comes later.
 
 A year that has ended keeps its routes' last dates until the next is read: while this
 year's page lists no schedules yet, last year's is read, with the same warning (2026's
-were there by 16 January). Content of its own on this year's page, or one schedule of
-the two, fails the build instead: it may be this year's schedule.
+page linked its page of the households that sort by 16 January 2026, web.archive.org).
+Content of its own on this year's page, or one schedule of the two, fails the build
+instead: it may be this year's schedule. On the list of years it is a warning.
 
 Writes <out>/schedule.json and <out>/addresses.json in the format of the Vilniaus r. files.
 Run: python -m schedule_pipeline.elektrenai --out ../site/elektrenu-sav
@@ -305,7 +306,7 @@ class NothingYet(NotListed):
 
 def find_years(page: _Page, url: str = START_URL) -> tuple[list[tuple[int, str]], list[str]]:
     """The years' pages the list links ("2026 m."), with their URLs, and warnings about other
-    links."""
+    links and about content of its own (a schedule there isn't read)."""
     years: list[tuple[int, str]] = []
     warnings: list[str] = []
     for href, text in page.children:
@@ -316,6 +317,8 @@ def find_years(page: _Page, url: str = START_URL) -> tuple[list[tuple[int, str]]
             warnings.append(f"{page.title}: a page of no year: {text!r}; not read")
     if not years:
         raise build.ValidationError(f"{url}: no year's page")
+    if said := _own(page):
+        warnings.append(f"{page.title}: content of its own: {said[0][:80]!r}; not read")
     return years, warnings
 
 
@@ -359,14 +362,18 @@ def find_sorting(page: _Page, year: int, url: str) -> tuple[str, list[str]]:
     return found[0][0], warnings
 
 
+def _own(page: _Page) -> list[str]:
+    """What a list of pages has next to the list: its sections, text and media."""
+    said = [topic.title or "a section without a title" for topic in page.topics]
+    return said + page.loose + page.media
+
+
 def _nothing_else(page: _Page, year: int) -> None:
     """A year's page and its page of the households that sort list pages and have nothing of
     their own (2025 and 2026 didn't): text, a section, an image, a frame, an embedded file or a
     link there (a notice, a table, a scan, a PDF) may be a schedule or a change of one, which
     isn't read (NotListed, quoting the first)."""
-    said = [topic.title or "a section without a title" for topic in page.topics]
-    said += page.loose + page.media
-    if said:
+    if said := _own(page):
         raise NotListed(
             f"{year} m.: content of its own on the page {page.title!r}: {said[0][:80]!r}"
         )
