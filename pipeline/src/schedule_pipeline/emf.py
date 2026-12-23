@@ -46,7 +46,8 @@ class Text:
 
 @dataclass
 class Cell:
-    """A cell of the table: its edges, its text, and the colour of each character."""
+    """A cell of the table: its edges, its text, the colour of each character, and whether another
+    line would fit: of a text longer than its cell the picture has only the lines that do."""
 
     left: int
     top: int
@@ -54,6 +55,7 @@ class Cell:
     bottom: int
     text: str = ""
     colors: list[str] = field(default_factory=list)
+    full: bool = False
 
 
 @dataclass(frozen=True)
@@ -224,7 +226,12 @@ def cells(content: bytes) -> list[Cell]:
         else:
             inside.setdefault(at, []).append(text)
     for n, mine in inside.items():
-        _write(found[n], _by_line(mine))
+        lines = _by_line(mine)
+        _write(found[n], lines)
+        used = max(t.bottom for t in mine) - min(t.top for t in mine)
+        found[n].full = found[n].bottom - found[n].top - used < min(
+            t.bottom - t.top for t in lines[-1]
+        )
     for line in _by_line(outside):
         left, right = min(t.left for t in line), max(t.right for t in line)
         found.append(Cell(left, min(t.top for t in line), right, max(t.bottom for t in line)))

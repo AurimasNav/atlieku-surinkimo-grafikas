@@ -11,6 +11,12 @@ say nothing: a Word document each, but the 2026 one of Josvainių sen. is a PDF 
 saved from Excel. Both are read. The other links (shared containers, bulky, hazardous and textile
 waste, used oil) aren't.
 
+The Word files of 2027 have the table as a picture, pasted from Excel. It is no image but a list
+of texts and lines with their places and colours, which emf.cells reads back into the same cells:
+nothing is recognised or guessed. Where a cell's text is longer than the cell, the picture lacks
+the lines that didn't fit: a list of places that ends with a comma at the bottom of its cell is a
+build warning (Vilainių sen.'s packaging, after "Vilainiai,").
+
 Each file is one table, its title with the year and the eldership ("2026 M. DOTNUVOS SENIŪNIJOS
 ATLIEKŲ SURINKIMO GRAFIKAI IŠ INDIVIDUALIŲ VALDŲ"), a row of months and a row per route under
 the heading of its waste type:
@@ -30,7 +36,8 @@ runs' colour in the Word files, the characters' fill colour in the PDF). Kėdain
 lists the streets of the town's private houses ("I KĖDAINIŲ M.: A. Būdvyčio g., ...") and its
 villages. Strict: a cell of a month that isn't days, a day the month doesn't have, red days in
 a mixed waste row or without the note that explains them, a day half red, places without dates
-or dates without places, a title whose year or eldership isn't its link's raise ValueError.
+or dates without places, a title whose year or eldership isn't its link's raise ValueError. A day
+moved off a holiday says from which: "30 (perkelta iš kovo 28)".
 
 The places are read by aratc.Routes, each row in its eldership's section. Streets of Kėdainiai
 that no route names are left to the app: the shared containers' files aren't read, so nothing
@@ -339,6 +346,8 @@ class _Cell:
     red: list[bool]
     # Merged with the cell above it, whose text it repeats.
     continued: bool = False
+    # Its text goes on where the picture of the table ends it (_emf_rows).
+    cut: bool = False
 
 
 def _red_hex(value: str | None) -> bool:
@@ -496,11 +505,19 @@ def _pictures(archive: zipfile.ZipFile, document: ElementTree.Element) -> list[b
 
 def _emf_rows(content: bytes) -> list[list[_Cell]]:
     """The rows of the table in a picture (emf.cells). A cell that spans several rows is in each
-    of them, `continued` in all but the first."""
+    of them, `continued` in all but the first. One full to its last line whose text ends with a
+    comma ("..., Valkaičiai, Vilainiai,") is `cut`: Excel leaves out the lines that don't fit."""
     cells = emf.cells(content)
     return [
         [
-            _Cell(c.left, c.right, c.text, [_red_hex(color) for color in c.colors], c.top < top)
+            _Cell(
+                c.left,
+                c.right,
+                c.text,
+                [_red_hex(color) for color in c.colors],
+                continued=c.top < top,
+                cut=c.full and c.text.rstrip().endswith((",", ";")),
+            )
             for c in sorted(cells, key=lambda c: c.left)
             if c.top <= top < c.bottom
         ]
@@ -607,6 +624,8 @@ class _Route:
     where: str
     # Days moved from the rule's: {the day: the one it was moved from}.
     moved: dict[date, date] = field(default_factory=dict)
+    # Its list of places goes on, but not in the file (_Cell.cut).
+    cut: bool = False
 
 
 def _months(row: list[_Cell], where: str) -> list[tuple[float, float, int]] | None:
@@ -753,7 +772,8 @@ def _routes(source: SourceFile, rows: list[list[_Cell]], slack: float = 0) -> li
             raise ValueError(f"{where}: red days without the note that they are glass days")
         rule = _RULE.search(fold(written))
         written = clean_text(written)
-        routes.append(_Route(section, places, written, rule, dates, red, where, moved))
+        cut = any(c.cut for c in labels if c not in headings)
+        routes.append(_Route(section, places, written, rule, dates, red, where, moved, cut))
     if year is None:
         raise ValueError(f"{source.file_name}: no title with the year and the eldership")
     if not routes:
@@ -786,13 +806,30 @@ def _rule_warnings(route: _Route) -> list[str]:
     return [f"{route.where}: {route.written}, but {days}"]
 
 
+# A part of a place, with its place: "Akademija (Geležinkelio stotis)".
+_PART = re.compile(r"(?:^|[,;])\s*(?P<place>[^,;()]+\((?P<part>[^,;()]+)\))\s*(?=[,;]|$)")
+
+
+def _parts_with_their_places(routes: list[_Route]) -> None:
+    """A part of a place that one route of the file names with its place ("Akademija (Geležinkelio
+    stotis)") and another on its own ("Geležinkelio stotis") gets its place there too. Alone it is
+    no place we know, and all of Akademija would get the days of the route that names Akademija."""
+    places = {fold(m["part"]): m["place"].strip() for r in routes for m in _PART.finditer(r.places)}
+    for route in routes:
+        items = re.split(r"([,;]\s*)", route.places)
+        route.places = "".join(places.get(fold(item), item) for item in items)
+
+
 def read_routes(source: SourceFile, content: bytes) -> list[_Route]:
     """The routes of an eldership's file, a Word document or a PDF."""
     if content.startswith(b"PK"):
-        return _routes(source, _docx_rows(content))
-    if content.startswith(b"%PDF"):
-        return _routes(source, _pdf_rows(content), slack=2.0)
-    raise ValueError(f"{source.file_name}: neither a Word document nor a PDF")
+        routes = _routes(source, _docx_rows(content))
+    elif content.startswith(b"%PDF"):
+        routes = _routes(source, _pdf_rows(content), slack=2.0)
+    else:
+        raise ValueError(f"{source.file_name}: neither a Word document nor a PDF")
+    _parts_with_their_places(routes)
+    return routes
 
 
 def parse_file(source: SourceFile, content: bytes) -> ParseResult:
@@ -801,6 +838,11 @@ def parse_file(source: SourceFile, content: bytes) -> ParseResult:
     warnings: list[str] = []
     for route in read_routes(source, content):
         warnings += _rule_warnings(route)
+        if route.cut:
+            warnings.append(
+                f"{route.where}: the file cuts off the {route.kind} places after "
+                f"{route.places[-40:]!r}"
+            )
         kinds: list[tuple[Kind, set[date]]] = [(route.kind, route.dates)]
         if route.kind == "packaging":
             if not route.red:
