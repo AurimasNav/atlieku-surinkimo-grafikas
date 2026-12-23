@@ -380,6 +380,15 @@ describe('with "Later"', () => {
     expect(phone.shown.slice(1)).toEqual([`12-29 7:00 ${TODAY} Put your bins out now.`]);
   });
 
+  it('the app does not show a late copy when another one is about to come', async () => {
+    release('2026-12-28T19:00:00');
+    later('x', '2026-12-28T20:00:00');
+    await replan('2026-12-28T19:01:00');
+    later('y', '2026-12-29T07:10:00');
+    await replan('2026-12-29T07:00:00');
+    expect(release('2026-12-29T07:10:00').slice(1)).toEqual([`12-29 7:10 ${TODAY} Put your bins out now.`]);
+  });
+
   it('but not when the copy is of another waste type', async () => {
     publish({ household: ['2026-12-29'], glass: ['2026-12-29'] });
     await replan('2026-12-28T08:00:00');
