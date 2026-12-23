@@ -4,6 +4,7 @@ file that can't be read."""
 
 import json
 from collections import defaultdict
+from dataclasses import replace
 from datetime import date
 from urllib.parse import unquote
 
@@ -202,6 +203,58 @@ def test_the_year_of_the_folder_must_agree_with_the_workbooks():
         parsed("kalnuju-mka.pdf", "household", "Kalnujų", year=2027)
 
 
+def test_a_heading_with_the_year_isnt_places():
+    # 2027: "RASEINIŲ MIESTO SENIŪNIJA 2027 m.". Taken for places, it made the first route of
+    # each file one of the whole eldership.
+    town = parsed("2027-raseiniu-m-mka.pdf", "household", "Raseinių miesto", year=2027)
+    assert [a.name.split(",")[0] for a in town] == [
+        "Raseinių miesto sen.: Aguonų g.",
+        "Raseinių miesto sen.: Bažnyčios g. (nuo Vilniaus g. iki Žvyryno g.)",
+        "Raseinių miesto sen.: Algirdo g.",
+    ]
+    assert [min(a.dates) for a in town] == [
+        date(2027, 1, 14),
+        date(2027, 1, 5),
+        date(2027, 1, 12),
+    ]
+    (packaging,) = {
+        a.name for a in parsed("2027-betygalos-pak.pdf", "packaging", "Betygalos", year=2027)
+    }
+    assert packaging.startswith("Betygalos sen.: Antupyčių k., Betygalos mstl.,")
+    # The green waste file: the year in its title, none in its headings.
+    green = parsed("2027-zalios.pdf", "green", "", year=2027)
+    assert len(green) == 20 and {d.year for a in green for d in a.dates} == {2027}
+    assert not any("grafikas" in a.name for a in green)
+
+
+def test_the_words_of_a_heading():
+    for text in (
+        "BETYGALOS SENIŪNIJA",
+        "Betygalos seniūnija:",
+        "BETYGALOS SENIŪNIJA 2027",
+        "BETYGALOS SENIŪNIJA 2027 m.",
+        "BETYGALOS SENIŪNIJA 2027 METAI",
+    ):
+        assert raseiniai._eldership(text) == "Betygalos", text
+    assert raseiniai._eldership("RASEINIŲ M. SENIŪNIJA 2027 m.") == "Raseinių miesto"
+    assert raseiniai._eldership("BETYGALOS SENIŪNIJA 2027 m. Armonų k.") is None
+
+
+def test_a_heading_we_dont_know_or_of_another_year_fails(monkeypatch):
+    def read(copy, kind, eldership, year):
+        monkeypatch.setattr(raseiniai, "_title_year", lambda pdf: None)
+        return parsed(copy, kind, eldership, year=year)
+
+    with pytest.raises(ValueError, match="'BETYGALOS SENIŪNIJA 2027 m.' in a file of 2028"):
+        read("2027-betygalos-pak.pdf", "packaging", "Betygalos", 2028)
+    with pytest.raises(ValueError, match="surinkimo grafikas 2027 m.' in a file of 2026"):
+        read("2027-zalios.pdf", "green", "", 2026)
+    # Never places, whatever stands after the word.
+    monkeypatch.setattr(raseiniai, "_eldership", lambda text: None)
+    with pytest.raises(ValueError, match="a heading of no eldership we know: 'BETYGALOS SEN"):
+        read("2027-betygalos-pak.pdf", "packaging", "Betygalos", 2027)
+
+
 def test_the_heading_of_another_eldership_fails():
     with pytest.raises(ValueError, match="Betygalos sen. in the file of Girkalnio"):
         parsed("betygalos-mka.pdf", "household", "Girkalnio")
@@ -301,6 +354,51 @@ def test_next_years_file_of_an_eldership_continues_its_routes_on_its_own():
     assert reworded[1].areas == []
     # Girkalnio sen.'s 2027 file isn't posted yet: no warning, and no minimum to fail.
     assert warnings == []
+
+
+def next_year(copy, kind, eldership):
+    file = raseiniai.ScheduleFile(kind, f"{UPLOADS}{copy}", copy, group=eldership, year=2027)
+    return file, fixture(f"raseiniai/{copy}")
+
+
+def test_the_towns_2027_files_continue_its_routes(built):
+    files, _, _ = built
+    files = [
+        *files,
+        next_year("2027-raseiniu-m-mka.pdf", "household", "Raseinių miesto"),
+        next_year("2027-raseiniu-m-pak.pdf", "packaging", "Raseinių miesto"),
+    ]
+    today = date(2026, 12, 23)
+    data, warnings = build_dataset(files, registry(), today, 31, raseiniai.source())
+
+    def pickups(street, waste):
+        (only,) = street_rows(data, "Raseiniai", waste, street)
+        return [d for d in row(data, only)["dates"] if d > "2026-12-23"][:2]
+
+    # The three routes of mixed waste.
+    assert pickups("Aguonų g.", "household") == ["2026-12-31", "2027-01-14"]
+    assert pickups("Beržų g.", "household") == ["2027-01-05", "2027-01-19"]
+    assert pickups("Algirdo g.", "household") == ["2027-01-12", "2027-01-26"]
+    # Packaging and glass: the first route goes on. Geišių g. moved from the second to the third,
+    # so 2027's rows of these two wait for 1 January.
+    assert pickups("Beržų g.", "packaging") == ["2027-01-07", "2027-02-04"]
+    assert pickups("Beržų g.", "glass") == ["2027-01-29", "2027-04-29"]
+    waiting = [w for w in warnings if " route " in w]
+    assert len(waiting) == 8
+    for waste in ("packaging", "glass"):
+        for first in ("Akacijų g., Aušros tak.", "Aguonų g., Algirdo g."):
+            named = [w for w in waiting if w.startswith(waste) and f"sen.: {first}" in w]
+            assert sorted(w.split()[2] for w in named) == ["2026", "2027"]
+
+
+def test_villages_a_packaging_file_doesnt_name_have_none_in_january():
+    # The title taken for places gave them the first route's dates.
+    source = replace(raseiniai.source(), min_areas={}, min_household_places=0)
+    files = [next_year("2027-betygalos-pak.pdf", "packaging", "Betygalos")]
+    data, _ = build_dataset(files, registry(), date(2027, 1, 5), 31, source)
+    named = {loc["name"] for loc in data["locations"] if "packaging" in loc.get("schedule", {})}
+    assert len(named) == 11
+    assert "Antupyčiai" in named and "Armonai" not in named
 
 
 # --- a file that can't be read, and the folder -----------------------------------

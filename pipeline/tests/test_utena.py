@@ -10,6 +10,7 @@ import pytest
 from test_parsers import FIXTURES, fixture
 
 from schedule_pipeline import build, regions, status, utena
+from schedule_pipeline.aratc import MONTHS
 from schedule_pipeline.build import build_dataset, merge_parts
 from schedule_pipeline.registry import Registry
 
@@ -23,6 +24,11 @@ COPIES = {
     "694a59b71aaf2605fe65b84c_Grafikas antrinių ir mišrių 2026 m. Utenos rajono seniūnijose.pdf": (
         "seniunijos-2026.pdf"
     ),
+}
+# The files the page of 23 December 2026 links besides them.
+COPIES_2027 = {
+    "6b2bc02e57984b06ff7c2bc7_Grafikas 2027 m. Utenos m. spalvotai.pdf": "miestas-2027.pdf",
+    "6b2bc02e1a3b3a0b9512bec0_Grafikas 2027 m. seniūnijos spalvotai.pdf": "seniunijos-2027.pdf",
 }
 REGISTRY = "utena/registry-utenos-r-2026-11-22.json"
 # The page's rules of the elderships' mixed waste.
@@ -43,6 +49,24 @@ def serve(url, timeout=0):
     if url == utena.PAGE_URL:
         return fixture("utena/page.html")
     return fixture(f"utena/{COPIES[unquote(url.rsplit('/', 1)[-1])]}")
+
+
+def serve_2027(url, timeout=0):
+    """The page of 23 December 2026 and its four files."""
+    if url == utena.PAGE_URL:
+        return fixture("utena/page-2027.html")
+    copies = COPIES | COPIES_2027
+    return fixture(f"utena/{copies[unquote(url.rsplit('/', 1)[-1])]}")
+
+
+class Table:
+    """A table of pdfplumber, by its cells."""
+
+    def __init__(self, *rows):
+        self.rows = rows
+
+    def extract(self):
+        return [list(row) for row in self.rows]
 
 
 def parsed(copy, group, year=2026, rules=RULES):
@@ -121,6 +145,20 @@ def test_next_years_file_is_read_next_to_this_years():
         "no schedule of the town for 2027 on the page",
         "no schedule of the district for 2027 on the page",
     ]
+
+
+def test_the_page_with_next_years_files():
+    files, warnings = utena.find_files(fixture("utena/page-2027.html").decode("utf-8"))
+    assert {(f.group, f.year): f.file_name for f in files} == {
+        key: name
+        for key, name in zip(
+            [("town", 2026), ("district", 2026), ("town", 2027), ("district", 2027)],
+            [*COPIES, *COPIES_2027],
+            strict=True,
+        )
+    }
+    assert all(f.rules == RULES for f in files if f.group == "district")
+    assert warnings == []
 
 
 def test_links_of_other_years_or_areas():
@@ -305,6 +343,98 @@ def test_the_elderships_packaging_glass_and_mixed_waste():
     assert result.warnings == []
 
 
+def test_the_streets_in_a_row_across_the_table():
+    # 2027: "Gatvės pavadinimas: Algirdo g., ..." above the rows of its waste types.
+    result = parsed("miestas-2027.pdf", "town", 2027)
+    assert result.warnings == []
+    by_route = {}
+    for area in result.areas:
+        by_route.setdefault(area.name, {})[area.kind] = days(area.dates)
+    first, second, third = by_route
+    assert first.startswith("Utenos m.: Algirdo g., Ąžuolijos g., Bažnyčios g.,")
+    assert second.startswith("Utenos m.: A. Baranausko g., Alyvų g.,")
+    assert third.endswith("Žemdirbių g., Žirgapievio g., Žirgų g.")
+    assert all(set(k) == {"household", "green", "packaging", "glass"} for k in by_route.values())
+    assert [by_route[r]["packaging"][0] for r in by_route] == [
+        date(2027, 1, 4),
+        date(2027, 1, 5),
+        date(2027, 1, 6),
+    ]
+    assert by_route[first]["household"][:2] == [date(2027, 1, 11), date(2027, 1, 25)]
+    assert [len(by_route[r]["household"]) for r in by_route] == [26, 26, 26]
+    assert by_route[third]["glass"] == [
+        date(2027, 2, 19),
+        date(2027, 5, 26),
+        date(2027, 8, 18),
+        date(2027, 11, 24),
+    ]
+    # "6; 13; 20 27", without a semicolon: four Wednesdays.
+    october = [d.day for d in by_route[second]["green"] if d.month == 10]
+    assert october == [6, 13, 20, 27]
+
+
+def test_the_elderships_rules_in_a_table_of_their_own():
+    result = parsed("seniunijos-2027.pdf", "district", 2027)
+    assert result.warnings == []
+    names = {k: [a.name for a in result.areas if a.kind == k] for k in ("packaging", "glass")}
+    assert (
+        sorted(names["packaging"])
+        == sorted(names["glass"])
+        == sorted(f"{e} sen." for e in utena.ELDERSHIPS)
+    )
+    mixed = {a.name: days(a.dates) for a in result.areas if a.kind == "household"}
+    assert list(mixed) == [
+        "Užpalių sen.",
+        "Vyžuonų sen., Sudeikių sen.",
+        "Leliūnų sen.",
+        VAIKUTENAI,
+        VILLAGES,
+    ]
+    # The first of every month: 2 January (a Saturday) after the holiday; 1 May is a holiday and
+    # 2 May a Sunday; 1 and 2 November are holidays.
+    first = mixed["Užpalių sen."]
+    assert first[0] == date(2027, 1, 2) and len(first) == 12
+    assert {date(2027, 5, 3), date(2027, 11, 3)} <= set(first)
+    # Only the elderships' file has a second table, and only that one.
+    with pytest.raises(ValueError, match="2 tables"):
+        parsed("seniunijos-2027.pdf", "town", 2027)
+    heading = "Mišrių komunalinių atliekų išvežimas\nUtenos rajono seniūnijose 2027 m."
+    assert utena._is_mixed(Table([heading], ["Užpalių sen. - ..."]))
+    assert not utena._is_mixed(Table(["Didelių gabaritų atliekų išvežimas 2027 m."]))
+    assert not utena._is_mixed(Table([None]))
+
+
+def test_a_table_in_another_shape_fails():
+    header = ["Atliekų rūšys", *(m.capitalize() for m in MONTHS)]
+    streets = ["Gatvės pavadinimas: Algirdo g.,\nLankų g.", *[None] * 12]
+    mixed = ["Mišrios komunalinės", "11; 25", *[""] * 11]
+
+    def table(*rows, group="town"):
+        return utena._table(Table(header, *rows), group, 2027, "x")
+
+    (block,) = table(streets, mixed)
+    assert block.label == "Algirdo g., Lankų g."
+    assert block.dates == {"household": {date(2027, 1, 11), date(2027, 1, 25)}}
+    with pytest.raises(ValueError, match="a row across the table of 'Pastaba: kitaip'"):
+        table(streets, mixed, ["Pastaba: kitaip", *[None] * 12])
+    with pytest.raises(ValueError, match="a row without places above it"):
+        table(mixed)
+    with pytest.raises(ValueError, match=r"no dates in \['Algirdo g., Lankų g.'\]"):
+        table(streets, streets, mixed)
+    with pytest.raises(ValueError, match=r"no dates in \['Leliūnų seniūnija'\]"):
+        table(["Leliūnų seniūnija", *[None] * 12], group="district")
+    with pytest.raises(ValueError, match="a row of 12 cells"):
+        table(streets, mixed[:-1])
+    with pytest.raises(ValueError, match="a header of"):
+        utena._table(Table(header[:-1], streets, mixed), "town", 2027, "x")
+    # A space between two days of two digits separates them, any other could be inside a day.
+    (block,) = table(streets, ["Mišrios komunalinės", "6; 13; 20\n27", *[""] * 11])
+    assert [d.day for d in days(block.dates["household"])] == [6, 13, 20, 27]
+    for cell in ("2 7", "13 2", "6 13", "13. 20", "13-20"):
+        with pytest.raises(ValueError, match="not days"):
+            table(streets, ["Mišrios komunalinės", cell, *[""] * 11])
+
+
 def test_the_pages_rules_are_checked_against_the_files():
     moved = (*RULES[:2], RULES[2].replace("septintą", "aštuntą"), *RULES[3:])
     result = parsed("seniunijos-2026.pdf", "district", rules=moved)
@@ -396,6 +526,39 @@ def test_the_towns_streets(built):
     for street in ("Pramonės g.", "Draugystės 13-oji g.", "Alyvų aklg."):
         assert streets[street] not in by_street
     assert len(by_street) == 141
+
+
+# --- next year -------------------------------------------------------------------
+
+
+def test_next_years_files_continue_this_years_routes(monkeypatch):
+    monkeypatch.setattr(utena.http, "get", serve_2027)
+    registry = Registry.load(FIXTURES / REGISTRY)
+
+    def build_on(today):
+        files, warnings = utena.download(today, 31)
+        data, more = build_dataset(files, registry, today, 31, utena.source())
+        assert data["matching"]["locations"] == 585
+        # No route is left out until 2027, or without dates in it.
+        assert sorted(warnings + more) == [
+            f"not a settlement or a street: {kind}: Utenos m.: Draugystės g."
+            for kind in ("glass", "green", "household", "packaging")
+        ]
+        return data
+
+    data = build_on(date(2026, 12, 23))
+    assert len(data["areas"]) == 35
+    assert all(a["dates"][-1] >= "2027-10" for a in data["areas"])
+    (row,) = rows(data, "Užpaliai")
+    assert row["dates"][:3] == ["2026-12-01", "2027-01-02", "2027-02-01"]
+    (row,) = rows(data, "Vaikutėnai")
+    assert row["dates"][:3] == ["2026-12-10", "2027-01-11", "2027-02-10"]
+    # In January the 2027 files alone.
+    data = build_on(date(2027, 1, 5))
+    assert len(data["areas"]) == 35
+    assert all(a["dates"][0] >= "2027-01" for a in data["areas"])
+    (row,) = rows(data, "Vaikutėnai", "packaging")
+    assert (row["name"], row["dates"][0]) == ("Utenos sen.", "2027-01-27")
 
 
 # --- a file that can't be read, and the folder -----------------------------------

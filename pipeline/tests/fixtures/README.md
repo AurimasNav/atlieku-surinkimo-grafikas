@@ -160,7 +160,8 @@ is "2026 metų atliekų surinkimo grafikai/Betygalos sen. mišrios komunalinės 
 `ariogalos-m-pak.pdf` "... /Ariogalos m. pakuočių atliekos.pdf", `raseiniu-m-mka.pdf` "Raseinių m.
 MKA.pdf" (in no year's folder) and `zalios.pdf` "... /Biologiškai skaidžios atliekos.pdf" (green
 waste); `test_raseiniai.COPIES` lists all of them. With the Address Register extract for Raseinių
-r. of the same day.
+r. of the same day. `2027-*.pdf` are four of the 25 files for 2027, downloaded on 2026-12-23: the
+town's two and Betygalos sen.'s packaging ("Atliekų surinkimas 2027/...") and the green waste.
 
 `jonava/` has the two schedule pages of UAB "Jonavos paslaugos", the elderships' at
 <https://www.jonavospaslaugos.lt/straipsniai/atlieku-tvarkymo-grafikas-jonavos-rajono-seniuniju-gyventojams>
@@ -231,6 +232,9 @@ downloaded on 2026-11-22 and renamed: `miestas-2026.pdf` is "Grafikas antrinių 
 Utenos mieste.pdf" (the town) and `seniunijos-2026.pdf` "Grafikas antrinių ir mišrių 2026 m.
 Utenos rajono seniūnijose.pdf" (the elderships, with their mixed waste rules)
 (`test_utena.COPIES`). With the Address Register extract for Utenos r. of the same day.
+`page-2027.html` is the page on 2026-12-23, `miestas-2027.pdf` and `seniunijos-2027.pdf` the two
+2027 PDFs it links besides 2026's ("Grafikas 2027 m. Utenos m. spalvotai.pdf", "Grafikas 2027 m.
+seniūnijos spalvotai.pdf").
 
 `ignalina/` has the three schedule pages of SĮ "Kompata" (Ignalinos r.) at
 <https://www.kompata.lt/grafikai/puslapis/> (`komunaliniu.html`, mixed waste),

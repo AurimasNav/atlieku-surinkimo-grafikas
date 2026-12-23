@@ -11,8 +11,8 @@ The files are found by these texts and the year in them, which the files' titles
 SUSIDARIUSIŲ ATLIEKŲ SURINKIMO APVAŽIAVIMO BŪDU UTENOS MIESTE GRAFIKAS 2026 M.") must agree with.
 A new year's files are expected in December (the 2026 ones were uploaded on 23 December 2025).
 
-Each file is one table, read with pdfplumber's table finder: a block per route, its places in the
-first column, and a row of days per waste type under the months:
+Each file is a table, read with pdfplumber's table finder: a block per route, and in it a row of
+days per waste type under the months. The places are in the first column (2026):
 
     Gatvės pavadinimas            | Atliekų rūšys                 | Sausis | ... | Gruodis
     Algirdo g., Ąžuolijos g., ... | Mišrios komunalinės           | 12; 26 | ... | 14; 28
@@ -21,14 +21,20 @@ first column, and a row of days per waste type under the months:
                                   | Stiklas                       | 19     | ... |
                                   | Pavojingos, didelių gabaritų  | 13     | ... |
 
+or in a row of their own above the block's, across the table (2027):
+
+    Atliekų rūšys                 | Sausis | ... | Gruodis
+    Gatvės pavadinimas: Algirdo g., Ąžuolijos g., Bažnyčios g., ...
+    Mišrios komunalinės           | 11; 25 | ... | 13; 27
+
 The town's file has three routes of the streets of its individual houses; the elderships' file
-("Seniūnijos") a block per eldership ("Leliūnų sen. tel. +370 389 60816") with packaging and glass,
-the whole eldership. Bulky and hazardous waste ("Pavojingos, didelių gabaritų"), collected by
-registration, isn't read. "Biologiškai skaidžios" (brown containers, every week from May to
+a block per eldership ("Leliūnų sen. tel. +370 389 60816", "Leliūnų seniūnija") with packaging and
+glass, the whole eldership. Bulky and hazardous waste ("Pavojingos, didelių gabaritų"), collected
+by registration, isn't read. "Biologiškai skaidžios" (brown containers, every week from May to
 October, once a month in winter) is green waste, as for Raseinių r.
 
-The elderships' mixed waste has no dates: it is written under their table in words, a day of
-every month:
+The elderships' mixed waste has no dates: it is written under their table in words (2027: in a
+table of its own), a day of every month:
 
     Mišrių komunalinių atliekų išvežimas Utenos rajono seniūnijose 2026 m.
     Užpalių sen. - kiekvieno mėnesio pirmą dieną.
@@ -526,10 +532,13 @@ _TITLE = re.compile(
     r"buityje susidariusiu atlieku surinkimo apvaziavimo budu (?P<where>.+?) grafikas "
     r"(?P<year>20\d{2}) m"
 )
-# The first column's heading of each file (folded).
+# The heading of the places' column of each file, if they have one (folded).
 _FIRST_COLUMN = {"town": "gatves pavadinimas", "district": "seniunijos"}
-# The days of a month's cell: "12; 26", "3; 16; 30", "" (none).
-_DAYS = re.compile(r"\d{1,2}(?:\s*;\s*\d{1,2})*\s*;?")
+# The streets in a row of their own: "Gatvės pavadinimas: Algirdo g., Ąžuolijos g., ...".
+_STREETS = re.compile(r"gatvės\s+pavadinimas\s*:\s*(?P<streets>.+)", re.I)
+# The days of a month's cell: "12; 26", "3; 16; 30", "" (none). Two days of two digits with only a
+# space between them are two days ("6; 13; 20 27"); "2 7" could be the 27th.
+_DAYS = re.compile(r"\d{1,2}(?:(?:\s*;\s*|(?<=\d\d)\s+(?=\d\d))\d{1,2})*\s*;?")
 # A row's waste type by its words (folded); None: bulky and hazardous waste, collected by
 # registration, not read.
 _KINDS: dict[str, Kind | None] = {
@@ -544,8 +553,8 @@ _TABLE_KINDS: dict[str, frozenset[Kind]] = {
     "town": frozenset({"household", "green", "packaging", "glass"}),
     "district": frozenset({"packaging", "glass"}),
 }
-# An eldership's block: "Leliūnų sen. tel. +370 389 60816".
-_BLOCK = re.compile(r"(?P<name>\w+)\s+sen\.(?:\s+tel\.\s*\+?[\d ]+)?")
+# An eldership's block: "Leliūnų sen. tel. +370 389 60816", "Leliūnų seniūnija".
+_BLOCK = re.compile(r"(?P<name>\w+)\s+(?:sen\.(?:\s+tel\.\s*\+?[\d ]+)?|seniūnija)")
 # The heading of the elderships' mixed waste under their table, and the note under the rules.
 # "Mišrių komunalinių atliekų išvežimas Utenos rajono seniūnijose 2026 m." (folded).
 _MIXED = re.compile(
@@ -566,34 +575,51 @@ class _Block:
 
 
 def _table(table, group: str, year: int, where: str) -> list[_Block]:
-    """The blocks of the file's table. Strict: a header of other columns, a cell that isn't
-    days, a day the month doesn't have, a row of no waste type or of one the table shouldn't
-    have, two rows of one kind in a block, and a row without dates raise ValueError."""
+    """The blocks of the file's table, whose places are in the first column or in a row across
+    the table above the block's. Strict: a header of other columns, a cell that isn't days, a day
+    the month doesn't have, a row of no waste type or of one the table shouldn't have, a row
+    across the town's table that isn't its streets, two rows of one kind in a block, and a row or
+    a block without dates raise ValueError."""
     rows = [[None if c is None else clean_text(c) for c in row] for row in table.extract()]
     header = [fold(c or "") for c in rows[0]]
-    if header[:2] != [_FIRST_COLUMN[group], "atlieku rusys"] or [
-        aratc.MONTHS.get(m) for m in header[2:]
-    ] != list(range(1, 13)):
+    in_column = header[0] == _FIRST_COLUMN[group]  # the places
+    columns = header[1:] if in_column else header
+    if columns[0] != "atlieku rusys" or [aratc.MONTHS.get(m) for m in columns[1:]] != list(
+        range(1, 13)
+    ):
         raise ValueError(f"{where}: a header of {rows[0]}")
     blocks: list[_Block] = []
     for cells in rows[1:]:
-        if len(cells) != 14:
+        if len(cells) != len(header):
             raise ValueError(f"{where}: a row of {len(cells)} cells: {cells[:3]}")
-        if cells[0]:
-            blocks.append(_Block(cells[0]))
+        if in_column:
+            places, *cells = cells
+        elif all(c is None for c in cells[1:]):  # one cell across the table
+            places, cells = cells[0], []
+            if group == "town":
+                found = _STREETS.fullmatch(places or "")
+                if not found:
+                    raise ValueError(f"{where}: a row across the table of {places!r}")
+                places = found["streets"]
+        else:
+            places = None
+        if places:
+            blocks.append(_Block(places))
         elif not blocks:
             raise ValueError(f"{where}: a row without places above it: {cells[:3]}")
+        if not cells:
+            continue
         block = blocks[-1]
-        label = fold(cells[1] or "")
+        label = fold(cells[0] or "")
         if label not in _KINDS:
-            raise ValueError(f"{where}: a row of {cells[1]!r} ({block.label[:40]!r})")
+            raise ValueError(f"{where}: a row of {cells[0]!r} ({block.label[:40]!r})")
         kind = _KINDS[label]
         if kind is None:
             continue  # bulky and hazardous waste, by registration
         if kind not in _TABLE_KINDS[group] or kind in block.dates:
             raise ValueError(f"{where}: a row of {kind} in {block.label[:40]!r}")
         dates: set[date] = set()
-        for month, cell in enumerate(cells[2:], start=1):
+        for month, cell in enumerate(cells[1:], start=1):
             if cell and not _DAYS.fullmatch(cell):
                 raise ValueError(f"{where}: not days: {cell!r}")
             last = month_end(year, month).day
@@ -604,6 +630,8 @@ def _table(table, group: str, year: int, where: str) -> list[_Block]:
         if not dates:
             raise ValueError(f"{where}: no dates of {kind} in {block.label[:40]!r}")
         block.dates[kind] = dates
+    if empty := [b.label[:40] for b in blocks if not b.dates]:
+        raise ValueError(f"{where}: no dates in {empty}")
     return blocks
 
 
@@ -614,6 +642,11 @@ class _Mixed:
     places: str
     parts: list[Part]
     rule: Rule
+
+
+def _is_mixed(table) -> bool:
+    """A table of the elderships' mixed waste rules: their heading in its first cell."""
+    return bool(_MIXED.fullmatch(fold(table.extract()[0][0] or "")))
 
 
 def _rules(text: str, year: int, where: str) -> list[_Mixed]:
@@ -715,6 +748,8 @@ def parse_file(source: SourceFile, content: bytes) -> ParseResult:
             raise ValueError(f"{where}: {len(pdf.pages)} pages")
         page = pdf.pages[0]
         tables = page.find_tables()
+        if group == "district" and len(tables) == 2 and _is_mixed(tables[1]):
+            del tables[1]  # read as the text under the schedule
         if len(tables) != 1:
             raise ValueError(f"{where}: {len(tables)} tables")
         (table,) = tables
