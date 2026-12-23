@@ -6,6 +6,7 @@ that can't be read."""
 import json
 from collections import defaultdict
 from datetime import date
+from functools import partial
 from urllib.parse import unquote
 
 import pytest
@@ -192,6 +193,16 @@ def test_next_years_files_and_the_section_of_this_years():
     )
     with pytest.raises(ValueError, match="a file of 2027 under '2026 m. atliekų surinkimo"):
         moletai.find_files(html)
+    # A text in the section of a year: reported once, no file's notice.
+    link = '<a href="{0}.pdf">2026 m. Molėtų r. {0} sen. komunalinių atliekų surinkimo grafikas</a>'
+    html = (
+        '<div><a class="accord-toggler" href="#">2026 m. atliekų surinkimo grafikai</a>'
+        f'<div class="accord"><p>{NOTICE}</p>{link.format("Alantos")}{link.format("Balninkų")}'
+        "</div></div>"
+    )
+    files, warnings = moletai.find_files(html)
+    assert [f.notices for f in files] == [(), ()]
+    assert warnings == [f"a notice under '2026 m. atliekų surinkimo grafikai': {NOTICE!r}"]
 
 
 # --- the tables ------------------------------------------------------------------
@@ -256,6 +267,11 @@ def test_a_notice_the_file_disagrees_with_fails_another_is_reported():
     assert result.warnings == [
         "balninku.pdf: a notice next to it on the page: 'Grafikas atnaujintas'"
     ]
+    # A first pickup over two days, from Monday: "11-12" January 2027.
+    file = moletai.ScheduleFile("household", "u", "a.pdf", group="Alantos", notices=(NOTICE,))
+    monday = moletai._Row("Alanta", "household", {(date(2027, 1, 11), date(2027, 1, 12))})
+    with pytest.raises(ValueError, match="first pickup of each month to Antradienis"):
+        moletai._check_notices(file, [monday])
 
 
 def test_a_title_of_another_eldership_or_year_fails():
@@ -276,6 +292,10 @@ def test_villages_whose_first_settlements_arent_main_ones_fail():
         moletai._check_villages([main, row("Kazlai ir seniūnijos kaimai: A ir kiti", [13])], "x")
     with pytest.raises(ValueError, match="the main settlements haven't"):
         moletai._check_villages([main, row("Alanta ir seniūnijos kaimai: A ir kiti", [14])], "x")
+    # The villages' row is checked against the one row of main settlements.
+    for mains in ([], [main, main]):
+        with pytest.raises(ValueError, match=f"{len(mains)} rows of main settlements"):
+            moletai._check_villages([*mains, row("Adomiškėlis, Avilčiai ir kiti...", [13])], "x")
     # 2027's villages alone: the same dates, no first settlements.
     moletai._check_villages([main, row("Adomiškėlis, Avilčiai ir kiti...", [13])], "x")
     with pytest.raises(ValueError, match="the main settlements haven't"):
@@ -292,6 +312,31 @@ def test_the_villages_alone_and_other_settlements_of_2027():
     packaging = next(a for a in areas if a.kind == "packaging")
     assert " ir kitos gyvenvietės: Aklušė, " in packaging.name
     assert min(packaging.dates) == date(2027, 1, 19)
+
+
+def test_villages_of_another_number_of_elderships_than_the_title_fail(monkeypatch):
+    read = moletai._rows
+
+    def rows_of_two(pdf, year, where):
+        rows = read(pdf, year, where)
+        for r in rows:
+            r.label = r.label.replace("ir seniūnijos kaimai", "ir seniūnijų kaimai")
+        return rows
+
+    monkeypatch.setattr(moletai, "_rows", rows_of_two)
+    with pytest.raises(ValueError, match="in a file of Alantos sen. only"):
+        parsed("alantos.pdf", "Alantos")
+
+
+def test_packaging_of_the_villages_alone():
+    # No file has it yet; the mixed waste row of 2027 does.
+    registry = aratc.town_elderships(Registry.load(FIXTURES / REGISTRY))
+    reader = moletai.Routes(Index(registry), moletai.PROVIDER, defaultdict(dict))
+    for kind in ("household", "packaging"):
+        area = Area(kind, "Alantos sen.: Adomiškėlis, Avilčiai ir kiti...", moletai.LABEL)
+        clauses, _ = reader.clauses(area)
+        named = sorted(s.name for s, c in clauses if not c.fallback)
+        assert named == ["Adomiškėlis", "Avilčiai"] and reader.unknown == []
 
 
 def test_a_pickup_over_two_days_is_shown_as_text():
@@ -510,6 +555,32 @@ def test_rows_without_dates_arent_joined():
     parsed = [read(2026, text), read(2027, later)]
     assert moletai.combine(parsed, registry, date(2027, 1, 2)) == []
     assert parsed[0][1].areas == [] and parsed[1][1].areas == [later]
+    # Mixed waste in next year's file only: it is shown now, as rows with dates are.
+    text = row("household", note="2027 m. sausio 11-12")
+    parsed = [read(2026, row("glass", date(2026, 10, 23))), read(2027, text)]
+    assert moletai.combine(parsed, registry, DECEMBER_23) == []
+    assert parsed[1][1].areas == [text]
+
+
+def test_a_kept_row_with_next_years_dates_only_is_still_this_years():
+    """This year's file can't be read in December: its glass row of yesterday's data, last
+    collected in October, has next year's dates only. Next year's file has the same places."""
+    area = partial(Area, "glass", district=moletai.LABEL, provider="moletai")
+    kept = area("Alantos sen.: Alanta ir seniūnijos kaimai: Adomiškėlis ir kiti...")
+    kept.dates = {date(2027, 1, 26)}
+    later = area("Alantos sen.: Alanta ir kitos gyvenvietės: Adomiškėlis ir kiti...")
+    later.dates = {date(2027, 1, 26), date(2027, 4, 20)}
+    parsed = [
+        (
+            moletai.ScheduleFile("household", "u", f"{year}.pdf", group="Alantos", year=year),
+            ParseResult([a]),
+        )
+        for year, a in ((2026, kept), (2027, later))
+    ]
+    registry = aratc.town_elderships(Registry.load(FIXTURES / REGISTRY))
+    assert moletai.combine(parsed, registry, date(2026, 12, 28)) == []
+    assert parsed[0][1].areas == [kept] and parsed[1][1].areas == []
+    assert kept.dates == {date(2027, 1, 26), date(2027, 4, 20)}
 
 
 # --- a file that can't be read, and the folder -----------------------------------

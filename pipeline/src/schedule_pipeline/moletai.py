@@ -337,8 +337,9 @@ def _eldership(name: str) -> str | None:
 def find_files(html: str, page_url: str = PAGE_URL) -> tuple[list[ScheduleFile], list[str]]:
     """The PDFs of the page by the texts of their links, with the notices next to them. A PDF of
     another text is reported, but those of the shared containers' section. A file is in the
-    section of its eldership, or of its year ("2026 m. atliekų surinkimo grafikai"). The links
-    are relative to the page's <base> (https://www.moletusvara.lt/)."""
+    section of its eldership, or of its year ("2026 m. atliekų surinkimo grafikai"), whose text is
+    reported once: it doesn't say which of the files it is about. The links are relative to the
+    page's <base> (https://www.moletusvara.lt/)."""
     collector = _Sections()
     collector.feed(html)
     base = urljoin(page_url, collector.base) if collector.base else page_url
@@ -346,6 +347,10 @@ def find_files(html: str, page_url: str = PAGE_URL) -> tuple[list[ScheduleFile],
     warnings: list[str] = []
     for section in collector.sections:
         notice = clean_text("".join(section.text))
+        of_year = _YEAR_SECTION.match(section.heading)
+        if of_year and notice:
+            warnings.append(f"a notice under {section.heading!r}: {notice!r}")
+            notice = ""
         for href, text in section.links:
             url = urljoin(base, href)
             path = unquote(urlsplit(url).path)
@@ -359,7 +364,7 @@ def find_files(html: str, page_url: str = PAGE_URL) -> tuple[list[ScheduleFile],
                     warnings.append(f"{name}: not read, a link of no eldership: {text!r}")
                 continue
             year = int(link["year"])
-            if of_year := _YEAR_SECTION.match(section.heading):
+            if of_year:
                 if int(of_year["year"]) != year:
                     raise ValueError(f"{name}: a file of {year} under {section.heading!r}")
             elif not fold(section.heading).startswith(fold(group).split()[0]):
@@ -702,8 +707,19 @@ def combine(
     """raseiniai.combine, an eldership at a time. It joins next year's routes to this year's by
     their dates, so an eldership's rows of a kind that has rows without dates in one of the files
     (pickups over two days) aren't joined: those of the year in force are kept, and next year's
-    are left out until it starts."""
+    are left out until it starts.
+
+    A row is of its file's year. One kept from yesterday's data (parse_or_keep) can have next
+    year's dates only (glass: last collected in October), and would count as next year's: a day
+    of its file's year stands in while the rows are joined."""
     warnings: list[str] = []
+    stand_ins: list[tuple[Area, date]] = []
+    for file, result in parsed:
+        last_day = date(getattr(file, "year", today.year), 12, 31)
+        for area in result.areas:
+            if area.dates and min(area.dates) > last_day:
+                area.dates.add(last_day)
+                stand_ins.append((area, last_day))
     apart: list[tuple[ParseResult, list[Area]]] = []
     undated = {(file.group, a.kind) for file, r in parsed for a in r.areas if not a.dates}
     for group, kind in sorted(undated):
@@ -724,6 +740,8 @@ def combine(
     warnings += raseiniai.combine(parsed, registry, today, MUNICIPALITY)
     for result, rows in apart:
         result.areas += rows
+    for area, day in stand_ins:
+        area.dates.discard(day)
     return warnings
 
 
