@@ -11,6 +11,13 @@ import { radius, spacing, useTheme } from '@/theme';
 
 import { Button, Chip, IconButton } from './ui';
 
+/** The time a new reminder starts with, the middle one offered: 19:00, or 5:00 that morning. */
+function usualTime(daysBefore: ReminderTime['daysBefore']): ReminderTime {
+  const times = REMINDER_TIMES[daysBefore];
+  const [hour, minute] = times[Math.floor(times.length / 2)];
+  return { daysBefore, hour, minute };
+}
+
 /** The reminders for every waste type without its own, saved immediately. */
 export function ReminderPicker() {
   const reminder = useSettings((s) => s.reminder);
@@ -21,12 +28,7 @@ export function ReminderPicker() {
 /** One or more reminders: "Evening before / That morning" plus the time of each. */
 export function ReminderTimesEditor({ value, onChange }: { value: ReminderTime[]; onChange: (times: ReminderTime[]) => void }) {
   const { t } = useTranslation();
-  const add = () => {
-    const next: ReminderTime = !value.some((time) => time.daysBefore === 0)
-      ? { daysBefore: 0, hour: 6, minute: 0 }
-      : { daysBefore: 1, hour: 19, minute: 0 };
-    onChange(sortTimes([...value, next]));
-  };
+  const add = () => onChange(sortTimes([...value, usualTime(value.some((time) => time.daysBefore === 0) ? 1 : 0)]));
 
   return (
     <View style={styles.list}>
@@ -62,8 +64,7 @@ function ReminderTimeRow({
 
   const setDaysBefore = (daysBefore: ReminderTime['daysBefore']) => {
     if (daysBefore === value.daysBefore) return;
-    const [hour, minute] = REMINDER_TIMES[daysBefore][daysBefore === 1 ? 2 : 1];
-    onChange({ daysBefore, hour, minute });
+    onChange(usualTime(daysBefore));
   };
   const pickerValue = new Date(2000, 0, 1, value.hour, value.minute);
   const pick = (date?: Date) => date && onChange({ ...value, hour: date.getHours(), minute: date.getMinutes() });

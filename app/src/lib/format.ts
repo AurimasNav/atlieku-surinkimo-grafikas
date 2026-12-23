@@ -3,7 +3,13 @@ import { useTranslation } from 'react-i18next';
 import { daysBetween, parseIsoDate } from './dates';
 import type { ReminderTime } from './reminders';
 
-/** Reminder times offered in setup and settings. Bins must be out by 7:00 on the day. */
+/**
+ * When the bins must be out on the pickup day: the earliest hour any company names (Trakų r.; most
+ * say 7:00). The reminders and the calendar file name it.
+ */
+export const PUT_OUT_BY = { hour: 6, minute: 0 };
+
+/** Reminder times offered in setup and settings: the morning ones are before `PUT_OUT_BY`. */
 export const REMINDER_TIMES: Record<ReminderTime['daysBefore'], [number, number][]> = {
   1: [
     [17, 0],
@@ -13,9 +19,9 @@ export const REMINDER_TIMES: Record<ReminderTime['daysBefore'], [number, number]
     [21, 0],
   ],
   0: [
+    [4, 30],
+    [5, 0],
     [5, 30],
-    [6, 0],
-    [6, 30],
   ],
 };
 
@@ -34,6 +40,10 @@ export const longDate = (lang: string, iso: string) =>
 export const shortDayDate = (lang: string, iso: string) =>
   new Intl.DateTimeFormat(lang, { weekday: 'short', month: 'long', day: 'numeric' }).format(parseIsoDate(iso));
 
+/** "October 15" */
+export const dayMonth = (lang: string, iso: string) =>
+  new Intl.DateTimeFormat(lang, { month: 'long', day: 'numeric' }).format(parseIsoDate(iso));
+
 /** Locale-aware date helpers bound to the current app language. */
 export function useDateFormat() {
   const { t, i18n } = useTranslation();
@@ -47,7 +57,7 @@ export function useDateFormat() {
     /** The same inside a sentence, e.g. after "Next:" ("Kitas: spalio 15 d., ketvirtadienis") */
     longInSentence: (iso: string) => longDate(lang, iso),
     /** "October 15" */
-    dayMonth: (iso: string) => format(iso, { month: 'long', day: 'numeric' }),
+    dayMonth: (iso: string) => dayMonth(lang, iso),
     /** "Oct 15" */
     short: (iso: string) => format(iso, { month: 'short', day: 'numeric' }),
     /** "Thu" */
