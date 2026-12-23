@@ -397,7 +397,8 @@ def test_villages_a_packaging_file_doesnt_name_have_none_in_january():
     files = [next_year("2027-betygalos-pak.pdf", "packaging", "Betygalos")]
     data, _ = build_dataset(files, registry(), date(2027, 1, 5), 31, source)
     named = {loc["name"] for loc in data["locations"] if "packaging" in loc.get("schedule", {})}
-    assert len(named) == 11
+    # 11 places, "Ilgižių k." being three villages.
+    assert len(named) == 13
     assert "Antupyčiai" in named and "Armonai" not in named
 
 

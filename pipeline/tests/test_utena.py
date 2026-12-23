@@ -373,7 +373,7 @@ def test_the_streets_in_a_row_across_the_table():
     assert october == [6, 13, 20, 27]
 
 
-def test_the_elderships_rules_in_a_table_of_their_own():
+def test_the_elderships_rules_in_a_table_of_their_own(monkeypatch):
     result = parsed("seniunijos-2027.pdf", "district", 2027)
     assert result.warnings == []
     names = {k: [a.name for a in result.areas if a.kind == k] for k in ("packaging", "glass")}
@@ -402,6 +402,9 @@ def test_the_elderships_rules_in_a_table_of_their_own():
     assert utena._is_mixed(Table([heading], ["Užpalių sen. - ..."]))
     assert not utena._is_mixed(Table(["Didelių gabaritų atliekų išvežimas 2027 m."]))
     assert not utena._is_mixed(Table([None]))
+    monkeypatch.setattr(utena, "_is_mixed", lambda table: False)
+    with pytest.raises(ValueError, match="2 tables"):
+        parsed("seniunijos-2027.pdf", "district", 2027)
 
 
 def test_a_table_in_another_shape_fails():
