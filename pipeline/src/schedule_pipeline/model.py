@@ -56,9 +56,14 @@ class Area:
     interval_days: int | None = None
     # Read from a Word document whose routes name their places in words (Panevėžio r.'s mixed
     # waste, pratc_word: "Paliūniškio, Klimbalės ... gyvenviečių"), which its provider's reader
-    # reads otherwise than a spreadsheet's rows (pratc.DocumentRoutes). Not published, and no
-    # part of the row's id.
+    # reads otherwise than a spreadsheet's rows (pratc.DocumentRoutes). Published, as the row
+    # is read again from yesterday's data when its file is gone (build.LastDates), and
+    # no part of its id.
     from_document: bool = field(default=False, compare=False, repr=False)
+    # The files it comes from, as file_group names them (build.build_dataset sets it), so the
+    # build knows whose rows to keep when this year's file is gone (build.LastDates).
+    # No part of the row's id. Published when it isn't the kind alone.
+    files: str | None = field(default=None, compare=False, repr=False)
 
     @property
     def id(self) -> str:
@@ -81,6 +86,10 @@ class Area:
             data["current"] = True
         if self.provider:
             data["provider"] = self.provider
+        if self.files and self.files != self.kind:
+            data["files"] = self.files
+        if self.from_document:
+            data["fromDocument"] = True
         return data
 
 
@@ -133,6 +142,12 @@ class SourceFile:
     # A group of its places with files of their own (aratc: Druskininkai's farmsteads), which
     # also run out on their own.
     group: str = ""
+
+    @property
+    def file_group(self) -> str:
+        """The files that follow one another with this one, a period each: "household",
+        "packaging||Betygalos". The published rows name theirs (Area.files)."""
+        return "|".join((self.kind, self.municipality, self.group)).rstrip("|")
 
 
 @dataclass

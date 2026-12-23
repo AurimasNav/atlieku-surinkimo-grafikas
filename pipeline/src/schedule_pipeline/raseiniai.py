@@ -328,7 +328,7 @@ def select_files(files: list[ScheduleFile], today: date) -> tuple[list[ScheduleF
         running = [f for f in mine if f.year >= today.year] or [
             f for f in mine if f.year == max(g.year for g in mine)
         ]
-        if today.year not in {f.year for f in running}:
+        if max(f.year for f in running) < today.year:
             warnings.append(f"{group or LABEL} {kind}: no schedule for {today.year} on the page")
         for year in sorted({f.year for f in running}):
             *older, newest = [f for f in running if f.year == year]
@@ -723,6 +723,8 @@ def run(
     register's data first (moletai: aratc.town_elderships). Returns 1 when the build fails
     without data to keep."""
     loader = cache(build.load_published(published_url)) if published_url else None
+    # For this year's last dates (build.LastDates), also in a build whose failures raise.
+    before = build.published_before(published_url or f"{build.PUBLISHED_URL}/{out.name}")
     registry, registry_note = build.from_snapshot(
         f"Address Register ({municipality.label})",
         partial(snapshot.load_registry, municipality.registry_file),
@@ -735,7 +737,7 @@ def run(
     )
     try:
         results = build.build_parts(
-            (make_source(loader),), registry, date.today(), keep_days, loader
+            (make_source(loader),), registry, date.today(), keep_days, loader, before
         )
         parts = [(r.provider, r.part) for r in results if r.part]
         if not parts:

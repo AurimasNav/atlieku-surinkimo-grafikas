@@ -270,9 +270,8 @@ def select_files(
             warnings.append(f"no file for {eldership} sen. on the page")
             continue
         running = [f for f, y in mine if y >= today.year]
-        if today.year not in {y for _, y in mine}:
-            warnings.append(f"no {today.year} schedule for {eldership} sen. on the page")
         if not running:
+            warnings.append(f"no {today.year} schedule for {eldership} sen. on the page")
             newest = max(y for _, y in mine)
             running = [f for f, y in mine if y == newest]
         selected += running
@@ -838,7 +837,12 @@ def main(argv: list[str] | None = None) -> int:
     loader = None if args.strict else cache(build.load_published(args.published))
     try:
         results = build.build_parts(
-            (source(loader),), registry, date.today(), args.keep_days, loader
+            (source(loader),),
+            registry,
+            date.today(),
+            args.keep_days,
+            loader,
+            build.published_before(args.published),
         )
         if not results[0].part:
             raise build.ValidationError(f"{results[0].error}; no published data to keep")

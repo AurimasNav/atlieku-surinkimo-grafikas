@@ -81,9 +81,7 @@ def track(
         if texts.get(source) is not None:
             built = published["sources"].get(source, {}).get("generatedAt")
             given = {
-                status.normalise(text)
-                for text in texts[source] or []
-                if not status.used_the_copy(text)
+                status.normalise(text) for text in texts[source] or [] if not status.routine(text)
             }
         # A part kept from an earlier build has that build's generatedAt: no new build.
         new_build = _later(built, old.get("builtAt"))

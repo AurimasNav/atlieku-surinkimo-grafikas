@@ -312,7 +312,7 @@ def select_years(
     if len(set(found)) != len(found):
         raise build.ValidationError(f"two pages of one year: {sorted(found)}")
     chosen = [(y, u) for y, u in years if y >= today.year] or [max(years)]
-    warnings = [] if today.year in {y for y, _ in chosen} else [f"no page of {today.year}"]
+    warnings = [] if max(chosen)[0] >= today.year else [f"no page of {today.year}"]
     return sorted(chosen), warnings
 
 

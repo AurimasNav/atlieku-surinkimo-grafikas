@@ -106,7 +106,7 @@ force. If no newer file is linked when a quarter ends, its places keep their las
 build warns ("Radviliškio r.: the mixed waste schedule ended on 2026-12-31; no newer one is
 read"). If the page replaces the last quarter's file before the next one starts, that quarter's
 last dates are lost, with a warning ("no mixed waste schedule for today; the next starts on
-…").
+…"), but for the last quarter of a year (see "This year's last pickups").
 
 `alytus` is one source for the six municipalities of Alytaus RATC: one page, one company behind
 the schedules, one build step. A file of any of them that can't be read, or a municipality left
@@ -181,9 +181,8 @@ cluster in Lithuania refreshes the copy daily (`uv run python -m schedule_pipeli
 within a day. A copy whose files didn't change keeps its date, so the warning's age is how long
 the files have stayed the same, and it asks for no refresh: a refresh that fails shows as
 `KubeJobFailed` in that cluster. Next year's files are read as soon as the page (or the copy)
-has them; if the page links them instead of this year's before 31 December, this year's last
-pickups are lost, with a warning per eldership ("no 2026 schedule for Dotnuvos sen. on the
-page"). Installed apps find `kedainiu-r/` through `regions.json` (below).
+has them, also instead of this year's before 31 December (see "This year's last pickups").
+Installed apps find `kedainiu-r/` through `regions.json` (below).
 
 `raseiniai` and `jonava` are a folder each, `raseiniu-r/` and `jonavos-r/`, built by a step each
 from a PDF per eldership and kind (25 files of Raseinių r., 9 of Jonavos r.). A file that can't be
@@ -203,8 +202,8 @@ its months start, its routes continue those of the half year in force that cover
 places. If no newer file is linked when a half year ends, its routes keep their last dates and
 the build warns ("the mixed waste schedule ended on 2026-12-31; no newer one is read"). If the
 page replaces the last half year's file before the next one starts, its last dates are lost,
-with a warning ("no mixed waste schedule for today; the next starts on …"). Installed apps
-find `kretingos-r/` through `regions.json` (below).
+with a warning ("no mixed waste schedule for today; the next starts on …"), but for the last half
+year of a year (see "This year's last pickups"). Installed apps find `kretingos-r/` through `regions.json` (below).
 
 The schedules UAB „Ecoservice“ publishes for Šilutės r. (on the municipality's page), and for
 Trakų r. and Šalčininkų r. (on ecoservice.lt), are built by one module, a step per folder:
@@ -288,7 +287,7 @@ the period in force that cover the same places. If no newer file is linked when 
 its rows keep their last dates and the build warns ("the mixed waste schedule ended on
 2027-04-30; no newer one is read"). If a page replaces the last period's file before the next
 one starts, its last dates are lost, with a warning ("no mixed waste schedule for today; the
-next starts on …"). Text next to a file's table other than its usual notes (a changed pickup,
+next starts on …"), but for the last period of a year (see "This year's last pickups"). Text next to a file's table other than its usual notes (a changed pickup,
 say) is a build warning (`ScheduleDataNewWarnings`). Installed apps find `ignalinos-r/`
 through `regions.json` (below).
 
@@ -485,6 +484,28 @@ checks that the list is the sources the builds in `live_builds.py` publish, the 
 modules define and the table of sources above. The daily job doesn't compare: it publishes what
 it has, and the alert names what is missing.
 
+### This year's last pickups
+
+In December most providers link next year's file next to this year's, and some instead of it.
+Without this year's file its last pickups would be gone from the app days before they are, so
+the build keeps them from the data published before (`build.LastDates`): when every file of a
+schedule (a kind of waste, of a municipality or an eldership where they have files of their own)
+starts next year, the rows published for this year stand in for the missing file until 31
+December, and next year's rows continue them as with both files on the page. Rows name the files
+they come from (`files`, left out when it is the kind alone), so only the rows of the file that is
+gone are kept, and a file of this year that changed is read as it is. A kind of waste that has moved
+to another file next year (Panevėžio r.'s glass, from 2027 in the packaging file) counts too: its
+rows are kept when the file they are in now has it for next year only.
+
+Each such file is a build warning ("packaging: next year's file has replaced 2026's; the pickups
+of its 13 rows until 2026-12-28 are kept from the data published before"). Nobody has to act on
+it, so it is never new. If the data published before can't be downloaded, that provider's build
+fails rather than drop the pickups, and yesterday's data is kept. A schedule that starts next year
+and has no rows published before gives a new warning ("packaging: no schedule for 2026, and none
+was published before"), on that day only: the next day next year's rows are the ones published
+before. A half year's or a quarter's file replaced early in the middle of the
+year isn't covered: the first pickups of a season, or of a corrected file, can't be told from it.
+
 ### Build warnings
 
 Every build lists what it couldn't read cleanly: a row whose place isn't a settlement, a text
@@ -519,9 +540,9 @@ source that published its data before the texts were published counts no new war
 entries of `known-warnings.json` are normalised the same way when they are read, so an entry
 written before a change to these rules still matches; `--write-known` writes them anew.
 
-A site copy used is never new, and `--write-known` doesn't list it: eight sites (`elektrenai`,
-`kedainiai`, `silute`, `sirvintos`, `skuodas`, `svencionys`, `ukmerge`, `zarasai`) refuse or
-mis-answer GitHub's runners on some days and answer on others, which nobody has to act on, and a
+This year's last pickups kept (above) are never new, and `--write-known` doesn't list them. Nor is
+a site copy used: eight sites (`elektrenai`, `kedainiai`, `silute`, `sirvintos`, `skuodas`,
+`svencionys`, `ukmerge`, `zarasai`) refuse or mis-answer GitHub's runners on some days and answer on others, which nobody has to act on, and a
 baseline written on a day such a site answered would otherwise turn its next refusal into an
 alert. A source whose build keeps failing is `ScheduleDataStale`'s.
 

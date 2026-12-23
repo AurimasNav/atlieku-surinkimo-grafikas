@@ -953,6 +953,7 @@ def main(argv: list[str] | None = None) -> int:
     published = args.published or f"{build.PUBLISHED_URL}/{args.region}"
 
     loader = None if args.strict else cache(build.load_published(published))
+    before = build.published_before(published)
     results: list[build.PartResult] = []
     registries: list[tuple[maatc.Municipality, Registry]] = []
     points: list[address_points.AddressPoint] = []
@@ -971,7 +972,7 @@ def main(argv: list[str] | None = None) -> int:
             registries.append((municipality, registry))
             points += found
             results += build.build_parts(
-                (source(municipality),), registry, date.today(), args.keep_days, loader
+                (source(municipality),), registry, date.today(), args.keep_days, loader, before
             )
         parts = [(r.provider, r.part) for r in results if r.part]
         dataset = build.merge_parts(parts, region.source)

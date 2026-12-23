@@ -35,6 +35,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import snapshot
+from .build import LAST_DATES_KEPT
 from .live_builds import BUILDS
 from .model import interval_days
 
@@ -296,6 +297,13 @@ def used_the_copy(text: str) -> bool:
     return normalise(text).endswith(USED_THE_COPY)
 
 
+def routine(text: str) -> bool:
+    """Whether nobody has to act on a warning, whichever day it comes: a site's copy used, or this
+    year's last pickups kept because next year's file has replaced this year's (build.LastDates;
+    no pickup is lost, and it ends with the year). Never new, and never listed as known."""
+    return used_the_copy(text) or text.endswith(LAST_DATES_KEPT)
+
+
 def load_known(path: Path = KNOWN) -> dict[str, set[str]]:
     """The warnings someone has checked, per source, normalised by this code: an entry written
     by an older normalise() matches as one written now does. No file: none."""
@@ -310,13 +318,11 @@ def load_known(path: Path = KNOWN) -> dict[str, set[str]]:
 
 def new_warnings(texts: list[str] | None, known: set[str]) -> list[str]:
     """The warnings of `texts` whose normalised text `known` doesn't list, in the build's order,
-    but for a site copy used (used_the_copy). None (data published before the builds published
+    but for the routine ones (routine). None (data published before the builds published
     their warnings) has none. `known` is normalised too, so an entry an older normalise() wrote
     still matches."""
     listed = {normalise(text) for text in known}
-    return [
-        text for text in texts or [] if not used_the_copy(text) and normalise(text) not in listed
-    ]
+    return [text for text in texts or [] if not routine(text) and normalise(text) not in listed]
 
 
 def count_new(status: dict, texts: dict[str, list[str] | None], known: dict[str, set[str]]) -> None:
@@ -422,14 +428,14 @@ def known_from(
     texts: dict[str, list[str] | None], before: dict[str, set[str]]
 ) -> dict[str, list[str]]:
     """pipeline/known-warnings.json from the warnings of a site: each source's warnings,
-    normalised, so one it no longer gives is dropped. A site copy used isn't listed: it is never
-    new (used_the_copy), so the file is the same whether or not the site answered that day. A
+    normalised, so one it no longer gives is dropped. A routine one isn't listed: it is
+    never new (routine), so the file is the same whether or not a site answered that day. A
     source the site doesn't have (its build failed or wasn't run), or whose data has no texts,
     keeps what it had."""
     known = {source: sorted(found) for source, found in before.items()}
     for source, found in texts.items():
         if found is not None:
-            known[source] = sorted({normalise(t) for t in found if not used_the_copy(t)})
+            known[source] = sorted({normalise(t) for t in found if not routine(t)})
     return dict(sorted(known.items()))
 
 

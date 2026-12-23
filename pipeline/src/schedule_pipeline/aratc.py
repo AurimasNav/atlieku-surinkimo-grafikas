@@ -1421,7 +1421,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     registry = town_elderships(registry)
     try:
-        results = build.build_parts((SOURCE,), registry, date.today(), args.keep_days, None)
+        before = build.published_before(f"{build.PUBLISHED_URL}/{args.out.name}")
+        results = build.build_parts((SOURCE,), registry, date.today(), args.keep_days, None, before)
         dataset = build.merge_parts([(r.provider, r.part) for r in results], PAGE_URL)
         check_places(dataset)
         served = {loc["id"] for loc in dataset["locations"]}

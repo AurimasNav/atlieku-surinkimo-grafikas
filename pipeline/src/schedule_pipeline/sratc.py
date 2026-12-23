@@ -348,7 +348,7 @@ def select_files(
     if not running and dated:
         newest = max(y for _, y in dated)
         running = [(f, y) for f, y in dated if y == newest]
-    if today.year not in {y for _, y in running}:
+    if not any(y >= today.year for _, y in dated):
         warnings.append(f"{where}: no schedule for {today.year} on the page")
     selected: list[SourceFile] = []
     for year in sorted({y for _, y in running}):
@@ -1655,6 +1655,7 @@ def main(argv: list[str] | None = None) -> int:
     # The five and Radviliškio r. are two parts of one file: one whose build fails keeps its
     # part of yesterday's file (build.build_parts), and the other is still updated.
     loader = None if args.strict else cache(build.load_published(args.published))
+    before = build.published_before(args.published)
     (registry, radviliskis_registry), registry_note = build.from_snapshot(
         "Address Register", load_registries
     )
@@ -1662,9 +1663,9 @@ def main(argv: list[str] | None = None) -> int:
     points, points_note = build.from_snapshot("Address points", partial(load_points, everywhere))
     today = date.today()
     try:
-        results = build.build_parts((SOURCE,), registry, today, args.keep_days, loader)
+        results = build.build_parts((SOURCE,), registry, today, args.keep_days, loader, before)
         results += build.build_parts(
-            (RADVILISKIO_SOURCE,), radviliskis_registry, today, args.keep_days, loader
+            (RADVILISKIO_SOURCE,), radviliskis_registry, today, args.keep_days, loader, before
         )
         dataset = build.merge_parts([(r.provider, r.part) for r in results if r.part], PAGE_URL)
         check_municipalities(dataset)
