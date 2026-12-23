@@ -130,9 +130,10 @@ def test_a_later_years_page_without_its_schedules_yet_is_left_out():
     files, warnings = elektrenai.download(TODAY, 31, get)
     assert [f.year for f, _ in files] == [2026, 2026]
     assert warnings == [EMPTY_2027]
-    # This year's page without them fails.
-    with pytest.raises(elektrenai.NotListed):
-        elektrenai.download(date(2027, 1, 5), 31, get)
+    # So is this year's: last year's is read.
+    files, warnings = elektrenai.download(date(2027, 1, 5), 31, get)
+    assert [f.year for f, _ in files] == [2026, 2026]
+    assert warnings == [EMPTY_2027]
 
 
 # The list of years and the page of 2027 as eku.lt had them on 18 December 2026: 2027 listed
@@ -153,9 +154,23 @@ def test_next_years_page_with_bulky_waste_alone():
     files, warnings = elektrenai.download(date(2026, 12, 18), 31, serve_december)
     assert [(f.year, f.kind) for f, _ in files] == [(2026, "household"), (2026, "packaging")]
     assert warnings == [EMPTY_2027]
-    # From 1 January the build fails until the page lists them.
-    with pytest.raises(elektrenai.NotListed, match="lists no schedules of the households that"):
-        elektrenai.download(date(2027, 1, 5), 31, serve_december)
+
+
+def test_last_years_schedules_are_kept_while_this_years_page_has_none():
+    registry = Registry.load(FIXTURES / REGISTRY)
+
+    def built_on(day):
+        files, warnings = elektrenai.download(day, 31, serve_december)
+        assert [(f.year, f.kind) for f, _ in files] == [(2026, "household"), (2026, "packaging")]
+        data, more = build_dataset(files, registry, day, 31, elektrenai.SOURCE)
+        last = {a["id"]: a["dates"][-1] for a in data["areas"]}
+        return data["locations"], last, warnings + more
+
+    december = built_on(date(2026, 12, 31))
+    assert EMPTY_2027 in december[2]
+    # Every place keeps its routes with their last dates, though all are older than the 31
+    # days of dates the build keeps, and there is no new warning.
+    assert built_on(date(2027, 3, 1)) == december
 
 
 def with_2027(page_2027, sorting=None):
@@ -290,6 +305,95 @@ def test_what_comes_on_the_empty_page_isnt_hidden_by_its_known_warning():
     assert new(with_2027(sorting_listed, noted)) == [own(title, "Grafikai galioja nuo sausio 1 d.")]
     picture, what = next(iter(MEDIA.items()))
     assert new(with_2027(sorting_listed, said(empty, picture))) == [own(title, what)]
+
+
+def test_this_years_page_is_read_as_soon_as_it_lists_its_schedules():
+    """In January, with last year's page still in the list."""
+
+    def as_2027(copy):
+        return fixture(f"elektrenai/{copy}").replace(b"2026 m.", b"2027 m.")
+
+    listed = linking(fixture("elektrenai/2027.html"), 680, "Rūšiuoju buitinės atliekas")
+    get = with_2027(listed, as_2027("2026-rusiuoju.html"))
+    files, warnings = elektrenai.download(date(2027, 1, 20), 31, get)
+    assert [f.year for f, _ in files] == [2027, 2027]
+    assert warnings == []
+
+
+def test_this_years_page_with_something_we_cant_read_fails():
+    """Only an empty page waits: anything on it may be this year's schedule."""
+    january = date(2027, 1, 5)
+    page_2027 = fixture("elektrenai/2027.html")
+    for html in ["<p>Grafikas keisis.</p>", SECTION, *MEDIA]:
+        with pytest.raises(elektrenai.NotListed, match="content of its own"):
+            elektrenai.download(january, 31, with_2027(said(page_2027, html)))
+    # One schedule of the two.
+    listed = linking(page_2027, 680, "Rūšiuoju buitinės atliekas")
+    sorting = fixture("elektrenai/2026-rusiuoju.html").replace(b"2026 m.", b"2027 m.")
+    start = sorting.index(b'<ul class="menu-list">', sorting.index(b'"childlist_cont"')) + 22
+    empty = sorting[:start] + sorting[sorting.index(b"</ul>", start) :]
+    # None of them yet: last year's.
+    files, warnings = elektrenai.download(january, 31, with_2027(listed, empty))
+    assert [f.year for f, _ in files] == [2026, 2026]
+    assert warnings == [EMPTY_2027]
+    one = linking(empty, 681, PACKAGING)
+    with pytest.raises(elektrenai.NotListed, match="schedules of \\['packaging'\\]"):
+        elektrenai.download(january, 31, with_2027(listed, one))
+    # A link of no kind we read is reported next to last year's schedules.
+    odd = linking(page_2027, 682, "Grafikas 2027")
+    files, warnings = elektrenai.download(january, 31, with_2027(odd))
+    assert [f.year for f, _ in files] == [2026, 2026]
+    assert warnings == ["2027 m.: a page of no kind we read: 'Grafikas 2027'", EMPTY_2027]
+
+
+def test_last_years_own_warnings_and_a_later_year_in_the_list():
+    """In January 2027, with an empty page of 2027 and one of 2028 already."""
+
+    def get(url, timeout=0):
+        if url.endswith("/569"):
+            return linking(serve_december(url), 690, "2028 m.")
+        if url.endswith("/690"):
+            return fixture("elektrenai/2027.html").replace(b"2027 m.", b"2028 m.")
+        if url.endswith("/652"):
+            return linking(serve_december(url), 691, "Grafikas")
+        return serve_december(url)
+
+    files, warnings = elektrenai.download(date(2027, 1, 5), 31, get)
+    assert [f.year for f, _ in files] == [2026, 2026]
+    assert warnings == [
+        EMPTY_2027,
+        "2026 m.: a page of no kind we read: 'Grafikas'",
+        EMPTY_2027.replace("2027", "2028"),
+    ]
+
+
+def test_content_of_its_own_on_the_list_of_years_is_reported():
+    """A schedule posted there, next to an empty page of the year, would be missed."""
+    start = fixture("elektrenai/grafikai-2026-12-18.html")
+    for html, what in [
+        ("<p>Grafikas keisis.</p>", "Grafikas keisis."),
+        (SECTION, "Gilučių k."),
+        *MEDIA.items(),
+    ]:
+
+        def get(url, timeout=0, text=html):
+            return said(start, text) if url.endswith("/569") else serve_december(url)
+
+        for today in (date(2026, 12, 18), date(2027, 1, 5)):
+            files, warnings = elektrenai.download(today, 31, get)
+            assert [f.year for f, _ in files] == [2026, 2026]
+            own_there = f"Atliekų išvežimo grafikai: content of its own: {what!r}; not read"
+            assert warnings == [own_there, EMPTY_2027]
+
+
+def test_an_empty_page_of_this_year_without_an_earlier_one_fails():
+    def get(url, timeout=0):
+        html = serve_december(url)
+        # The list without its page of 2026 (its link's text is no year).
+        return html.replace(b">2026 m.<", b">Archyvas<") if url.endswith("/569") else html
+
+    with pytest.raises(elektrenai.NothingYet):
+        elektrenai.download(date(2027, 1, 5), 31, get)
 
 
 def test_this_years_pages_with_content_of_their_own_fail():
