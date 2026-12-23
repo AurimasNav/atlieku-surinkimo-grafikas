@@ -170,12 +170,11 @@ The glass days are the packaging days printed in red, so a file that stops marki
 or marks other days red, can't be read.
 
 2027's Word files have the table as a picture. It is a list of drawn texts and lines (EMF), not
-an image, so `emf.py` reads the table back exactly; a picture of another kind (a scan) has no
-schedule table for it, and that file can't be read. A list of places longer than its cell is cut
-off in the picture, and the build warns ("Vilainių seniūnija (2027) row 6: the file cuts off the
-packaging places after '... Valkaičiai, Vilainiai'"): the places that follow have no such
-collection in the app until the municipality posts a complete file (Zavišinė, 6 addresses, in
-2027's packaging and glass).
+an image, so `emf.py` reads the table back exactly, also the line of a list that doesn't fit its
+cell and doesn't show in Word; a picture of another kind (a scan) has no schedule table for it,
+and that file can't be read. If a list still ends with a comma at the bottom of its cell, the build
+warns ("... row 6: the file cuts off the packaging places after '...'"): the places that follow
+have no such collection in the app until the municipality posts a complete file.
 
 kedainiai.lt answers GitHub's runners 403 (their network, whatever the user agent), as silute.lt
 does (below), and no other official source has the files: when the page or a file can't be

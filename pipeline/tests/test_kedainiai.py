@@ -10,6 +10,7 @@ from datetime import date
 from xml.sax.saxutils import escape
 
 import pytest
+import test_emf
 from test_parsers import FIXTURES, fixture
 
 from schedule_pipeline import build, kedainiai, regions, status
@@ -331,15 +332,79 @@ def test_a_moved_day_that_makes_no_sense_fails(text):
         kedainiai._moved(text, date(2027, 3, 1), "x.docx row 3")
 
 
-def test_a_list_the_picture_cuts_off_is_a_warning():
-    # The cell is full and its text ends "Valkaičiai, Vilainiai,": Zavišinė isn't in the file.
+def test_the_line_of_a_list_that_doesnt_show_is_read():
+    # The packaging cell ends at "Valkaičiai, Vilainiai,"; the next line is hidden, not missing.
     result = parsed("vilainiu-2027.docx", "Vilainių", 2027)
-    assert [w.split(": ", 1)[1] for w in result.warnings] == [
-        "the file cuts off the packaging places after 'kūnai, Užvalkų k., Valkaičiai, Vilainiai'"
+    for waste in ("household", "packaging", "glass"):
+        assert any("Zavišinė" in a.name for a in result.areas if a.kind == waste)
+    assert area(result, "packaging", "Apytalaukis").name.endswith(
+        "Valkaičiai, Vilainiai, Zavišinė."
+    )
+    assert result.warnings == []
+
+
+def test_a_list_cut_off_is_a_warning():
+    def warnings(*lines):
+        months = [test_emf.text(105, 5, "Sausis")]
+        places = [test_emf.text(5, 25 + 12 * n, words) for n, words in enumerate(lines)]
+        rows = kedainiai._emf_rows(
+            test_emf.picture(
+                test_emf.pen(test_emf.BLACK),
+                test_emf.box(0, 0, 200, 60),
+                test_emf.line(100, 0, 100, 60),
+                test_emf.line(0, 20, 200, 20),
+                *months,
+                *places,
+                test_emf.text(105, 25, "7"),
+            )
+        )
+        return [c.cut for row in rows for c in row if c.text.startswith("Aušra")]
+
+    assert warnings("Aušra,", "Beržai,", "Dotnuva,") == [True]
+    assert warnings("Aušra,", "Beržai,", "Dotnuva") == [False]
+    assert warnings("Aušra,", "Beržai,") == [False]  # room for one more: only a comma
+    route = kedainiai._Route(
+        "household", "Aušra, Beržai", "", None, {date(2027, 1, 7)}, set(), "x row 3"
+    )
+    route.cut = True
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(kedainiai, "read_routes", lambda source, content: [route])
+        found = kedainiai.parse_file(SourceFile("household", "", "x", group="Dotnuvos"), b"")
+    assert found.warnings == [
+        "x row 3: the file cuts off the household places after 'Aušra, Beržai'"
     ]
-    # A comma at the end of a list with room below it is only a comma.
-    town = parsed("kedainiu-miesto-2027.docx", "Kėdainių miesto", 2027)
-    assert town.warnings == []
+
+
+def test_a_cell_merged_down_is_in_each_of_its_rows():
+    rows = kedainiai._emf_rows(test_emf.picture(test_emf.GRID, test_emf.text(5, 5, "Beržai")))
+    assert [[(c.text, c.continued) for c in row] for row in rows] == [
+        [("Beržai", False), ("", False)],
+        [("Beržai", True), ("", False)],
+    ]
+
+
+def test_only_a_documents_emf_pictures_are_read():
+    relations = "".join(
+        f'<Relationship Id="rId{n}" Target="media/{name}" Type="http://x/{kind}"/>'
+        for n, (name, kind) in enumerate(
+            [("logo.png", "image"), ("a.emf", "image"), ("b.emf", "other")]
+        )
+    )
+    drawn = "".join(f'<a:blip r:embed="rId{n}"/><v:imagedata r:id="rId{n}"/>' for n in range(3))
+    names = f'xmlns:a="a" xmlns:v="v" xmlns:r="{kedainiai._R[1:-1]}"'
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(
+            "word/_rels/document.xml.rels", f"<Relationships>{relations}</Relationships>"
+        )
+        for name in ("logo.png", "a.emf", "b.emf"):
+            data = (
+                test_emf.picture(test_emf.GRID) if name.endswith("emf") else b"\x89PNG" + bytes(60)
+            )
+            archive.writestr(f"word/media/{name}", data)
+        document = kedainiai.ElementTree.fromstring(f"<d {names}>{drawn}</d>")
+        found = kedainiai._pictures(archive, document)
+    assert found == [test_emf.picture(test_emf.GRID)]
 
 
 def test_a_part_of_a_place_named_without_it():

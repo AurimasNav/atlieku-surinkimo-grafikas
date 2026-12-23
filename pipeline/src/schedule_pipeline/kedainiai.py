@@ -13,9 +13,9 @@ waste, used oil) aren't.
 
 The Word files of 2027 have the table as a picture, pasted from Excel. It is no image but a list
 of texts and lines with their places and colours, which emf.cells reads back into the same cells:
-nothing is recognised or guessed. Where a cell's text is longer than the cell, the picture lacks
-the lines that didn't fit: a list of places that ends with a comma at the bottom of its cell is a
-build warning (Vilainių sen.'s packaging, after "Vilainiai,").
+nothing is recognised or guessed. Where a cell's list is longer than the cell, the file has the
+line that doesn't show too, and it is read (Vilainių sen.'s packaging: "Zavišinė."). A list that
+still ends with a comma at the bottom of its cell is a build warning: it goes on, but not here.
 
 Each file is one table, its title with the year and the eldership ("2026 M. DOTNUVOS SENIŪNIJOS
 ATLIEKŲ SURINKIMO GRAFIKAI IŠ INDIVIDUALIŲ VALDŲ"), a row of months and a row per route under
@@ -506,7 +506,7 @@ def _pictures(archive: zipfile.ZipFile, document: ElementTree.Element) -> list[b
 def _emf_rows(content: bytes) -> list[list[_Cell]]:
     """The rows of the table in a picture (emf.cells). A cell that spans several rows is in each
     of them, `continued` in all but the first. One full to its last line whose text ends with a
-    comma ("..., Valkaičiai, Vilainiai,") is `cut`: Excel leaves out the lines that don't fit."""
+    comma is `cut`: its list goes on, and the file doesn't have the rest."""
     cells = emf.cells(content)
     return [
         [
@@ -772,7 +772,7 @@ def _routes(source: SourceFile, rows: list[list[_Cell]], slack: float = 0) -> li
             raise ValueError(f"{where}: red days without the note that they are glass days")
         rule = _RULE.search(fold(written))
         written = clean_text(written)
-        cut = any(c.cut for c in labels if c not in headings)
+        cut = any(c.cut for c in labels)
         routes.append(_Route(section, places, written, rule, dates, red, where, moved, cut))
     if year is None:
         raise ValueError(f"{source.file_name}: no title with the year and the eldership")

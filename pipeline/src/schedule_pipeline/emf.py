@@ -10,9 +10,13 @@ the sheet's own faint grid too, in grey, which isn't read.
     LINETO (274, 729), ..., EOF
 
 The cells are the areas the lines close off (cells): merged ones are one, whatever they span.
-Strict: a record that changes the scale or can hold text we don't read, a cell that isn't a
-rectangle, and a file cut short raise ValueError; nothing of a picture is skipped silently but its
-fills, clipping and fonts. [MS-EMF] describes the format."""
+Excel clips each text to its cell. A line of a list that doesn't fit is in the file all the same,
+outside the clip, where the picture doesn't show it (Vilainių sen.'s "Zavišinė."): it has no
+bounds, and the clip says whose it is.
+
+Strict: a record that changes the scale or can hold text we don't read, struck-out text, a hidden
+text of no cell, a cell that isn't a rectangle, and a file cut short raise ValueError. Only plain
+fills and what sets the drawing up are skipped. [MS-EMF] describes the format."""
 
 from __future__ import annotations
 
@@ -24,9 +28,10 @@ _MOVE_TO, _LINE_TO, _SAVE, _RESTORE, _END = 27, 54, 33, 34, 14
 _TEXT_COLOR, _TEXT = 24, 84
 _SELECT, _PEN, _BRUSH, _FONT, _DELETE = 37, 38, 39, 82, 40
 _WINDOW_ORIGIN = 10
-# Drawing that isn't lines or text, and settings that don't move or resize what comes after:
-# the header, comments, the background, the raster mode, text alignment, clipping and fills.
-_IGNORED = frozenset({1, 18, 20, 22, 25, 30, 70, 75, 76})
+_CLIP_TO, _CLIP_REGION, _FILL = 30, 75, 76
+# Settings that don't move or resize what comes after: the header, comments, the background, the
+# raster mode and text alignment.
+_IGNORED = frozenset({1, 18, 20, 22, 25, 70})
 _COMMENT = 70
 # Two texts of a line are one word if the second starts where the first ends, give or take this.
 _GAP = 3
@@ -42,12 +47,20 @@ class Text:
     bottom: int
     text: str
     color: str
+    # Of a hidden one, the rectangle it was clipped to: its cell's.
+    clip: tuple[int, int, int, int] | None = None
+
+    @property
+    def middle(self) -> tuple[float, float]:
+        """A point of the cell it is in."""
+        left, top, right, bottom = self.clip or (self.left, self.top, self.right, self.bottom)
+        return (left + right) / 2, (top + bottom) / 2
 
 
 @dataclass
 class Cell:
-    """A cell of the table: its edges, its text, the colour of each character, and whether another
-    line would fit: of a text longer than its cell the picture has only the lines that do."""
+    """A cell of the table: its edges, its text, the colour of each character, and whether it is
+    `full`: another line wouldn't fit."""
 
     left: int
     top: int
@@ -105,14 +118,16 @@ def _rgb(color: int) -> str:
 
 
 def read(content: bytes) -> tuple[list[Text], list[_Line]]:
-    """The texts and the black lines of the picture, in the order it draws them."""
+    """The texts, hidden ones too, and the black lines of the picture, in its order."""
     if not is_emf(content):
         raise ValueError("not an EMF picture")
     texts: list[Text] = []
     lines: list[_Line] = []
     color, position, pen = "000000", (0, 0), ""
+    clip: tuple[int, int, int, int] | None = None
+    height = 0  # of the last visible text
     pens: dict[int, str] = {}
-    saved: list[tuple[str, tuple[int, int], str]] = []
+    saved: list[tuple] = []
     for kind, record in _records(content):
         if kind == _TEXT:
             left, top, right, bottom = struct.unpack_from("<4i", record, 8)
@@ -123,8 +138,16 @@ def read(content: bytes) -> tuple[list[Text], list[_Line]]:
             if options & 0x10:  # ETO_GLYPH_INDEX: numbers of the font's glyphs, not characters
                 raise ValueError("an EMF text of glyph numbers")
             text = record[offset : offset + 2 * length].decode("utf-16-le")
-            if text.strip():
+            if not text.strip():
+                continue
+            if left <= right and top <= bottom:
+                height = bottom - top
                 texts.append(Text(left, top, right, bottom, text, color))
+            elif clip is None:
+                raise ValueError(f"a hidden text of an EMF picture in no cell: {text!r}")
+            else:  # no bounds, as none of it shows: only the point it starts from
+                x, y = struct.unpack_from("<2i", record, 36)
+                texts.append(Text(x, y, x, y + height, text, color, clip))
         elif kind == _TEXT_COLOR:
             color = _rgb(struct.unpack_from("<I", record, 8)[0])
         elif kind == _MOVE_TO:
@@ -151,13 +174,28 @@ def read(content: bytes) -> tuple[list[Text], list[_Line]]:
         elif kind in (_BRUSH, _FONT):
             # The number may have been a pen's.
             pens.pop(struct.unpack_from("<I", record, 8)[0], None)
+            if kind == _FONT and record[34]:
+                raise ValueError("struck-out text in an EMF picture")
+        elif kind == _CLIP_TO:
+            left, top, right, bottom = struct.unpack_from("<4i", record, 8)
+            if clip:
+                left, top = max(left, clip[0]), max(top, clip[1])
+                right, bottom = min(right, clip[2]), min(bottom, clip[3])
+            clip = (left, top, right, bottom)
+        elif kind == _CLIP_REGION:
+            if struct.unpack_from("<2I", record, 8) != (0, 5):  # no region: nothing is clipped
+                raise ValueError("an EMF picture clipped to a region")
+            clip = None
+        elif kind == _FILL:
+            if struct.unpack_from("<I", record, 96)[0]:
+                raise ValueError("an image in an EMF picture")
         elif kind == _SAVE:
-            saved.append((color, position, pen))
+            saved.append((color, position, pen, clip))
         elif kind == _RESTORE:
             (count,) = struct.unpack_from("<i", record, 8)
             if not -len(saved) <= count < 0:
                 raise ValueError(f"an EMF picture restores a state it didn't save: {count}")
-            color, position, pen = saved[count]
+            color, position, pen, clip = saved[count]
             del saved[count:]
         elif kind == _WINDOW_ORIGIN:
             if struct.unpack_from("<2i", record, 8) != (0, 0):
@@ -216,11 +254,13 @@ def cells(content: bytes) -> list[Cell]:
     inside: dict[int, list[Text]] = {}
     outside: list[Text] = []
     for text in texts:
-        x, y = (text.left + text.right) / 2, (text.top + text.bottom) / 2
+        x, y = text.middle
         at = next(
             (n for n, c in enumerate(found) if c.left <= x <= c.right and c.top <= y <= c.bottom),
             None,
         )
+        if at is None and text.clip:
+            raise ValueError(f"a hidden text of an EMF picture in no cell: {text.text!r}")
         if at is None:
             outside.append(text)
         else:
