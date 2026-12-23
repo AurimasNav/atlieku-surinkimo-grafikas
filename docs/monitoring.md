@@ -303,10 +303,12 @@ through `regions.json` (below).
 that sort their waste, a page each per year. The pages are found from the company's list of the
 years' pages ("2026 m."). Its own step builds `elektrenu-sav/`; if it fails (a table, a note or
 a page of a layout it doesn't know), yesterday's folder is kept. Next year's pages are read as
-soon as its year's page lists them (a year's page that doesn't list them yet is a build warning
-until its year starts); until then, its routes continue this year's whose places they cover.
-If no newer year is listed when a year ends, its routes keep their last dates and the build
-warns ("no page of 2027"). Installed apps find `elektrenu-sav/` through `regions.json` (below).
+soon as its year's page lists them; until its year starts, its routes continue this year's whose
+places they cover. A year's page that doesn't list them yet is a build warning, also after its
+year has started: last year's routes then keep their last dates (`ScheduleDataRunsOut` stays on)
+until it does. Anything else on that page, or one schedule of the two, fails the build. If no
+newer year is listed when a year ends, its routes keep their last dates too and the build warns
+("no page of 2027"). Installed apps find `elektrenu-sav/` through `regions.json` (below).
 eku.lt, on the same servers as skuodas.lt, sometimes answers GitHub's runners with a page that
 isn't one of its pages (in 5 of 56 main runs from 25 November to 16 December 2026, each time with
 skuodas.lt): the build then reads the copy of the pages in

@@ -41,8 +41,12 @@ that says what it lacks (the 2027 page came with bulky waste alone, December 202
 and its page of the households that sort are lists of pages: content of their own (text, a
 section, an image, a frame, an embedded file, a link) isn't read, and leaves the year out too,
 with a warning that quotes it, so a known warning about an empty page can't hide content that
-comes later. A year that has ended
-keeps its routes' last dates until the next is read.
+comes later.
+
+A year that has ended keeps its routes' last dates until the next is read: while this
+year's page lists no schedules yet, last year's is read, with the same warning (2026's
+were there by 16 January). Content of its own on this year's page, or one schedule of
+the two, fails the build instead: it may be this year's schedule.
 
 Writes <out>/schedule.json and <out>/addresses.json in the format of the Vilniaus r. files.
 Run: python -m schedule_pipeline.elektrenai --out ../site/elektrenu-sav
@@ -287,6 +291,18 @@ class NotListed(build.ValidationError):
         self.warnings = list(warnings or [])
 
 
+class NothingYet(NotListed):
+    """A year's page, or its page of the households that sort, that lists none of their
+    schedules (and nothing else: _nothing_else, and its other links have warnings of their
+    own): there is nothing of that year to read yet."""
+
+    def __init__(self, year: int, warnings: list[str] | None = None) -> None:
+        super().__init__(
+            f"{year} m.: its page lists no schedules of the households that sort their waste yet",
+            warnings,
+        )
+
+
 def find_years(page: _Page, url: str = START_URL) -> tuple[list[tuple[int, str]], list[str]]:
     """The years' pages the list links ("2026 m."), with their URLs, and warnings about other
     links."""
@@ -324,13 +340,6 @@ def _check(page: _Page, text: str, year: int, url: str) -> None:
         raise ValueError(f"{url}: {page.title!r} isn't under the page of {year} ({page.crumbs})")
 
 
-def _none_yet(year: int) -> str:
-    """A year's page, or its page of the households that sort, that lists none of their
-    schedules (and nothing else: _nothing_else, and its other links have warnings of their own):
-    there is nothing of that year to read yet."""
-    return f"{year} m.: its page lists no schedules of the households that sort their waste yet"
-
-
 def find_sorting(page: _Page, year: int, url: str) -> tuple[str, list[str]]:
     """The page of the schedules of households that sort, linked by a year's page."""
     found: list[tuple[str, str]] = []
@@ -342,7 +351,7 @@ def find_sorting(page: _Page, year: int, url: str) -> tuple[str, list[str]]:
         elif not _NOT_READ.match(folded):
             warnings.append(f"{year} m.: a page of no kind we read: {text!r}")
     if not found:
-        raise NotListed(_none_yet(year), warnings)
+        raise NothingYet(year, warnings)
     if len(found) != 1:
         raise NotListed(
             f"{year} m.: {len(found)} pages of the households that sort their waste", warnings
@@ -375,7 +384,7 @@ def find_schedules(page: _Page, year: int, url: str) -> tuple[list[SchedulePage]
         address = urljoin(url, href)
         found.append(SchedulePage(kinds[0], address, f"{year} m. {text}", year=year, title=text))
     if not found:
-        raise NotListed(_none_yet(year), warnings)
+        raise NothingYet(year, warnings)
     if sorted(f.kind for f in found) != ["household", "packaging"]:
         raise NotListed(
             f"{year} m.: schedules of {sorted(f.kind for f in found)}, expected mixed waste "
@@ -409,10 +418,11 @@ def download(
     today: date, keep_days: int, get: Callable[[str], bytes] | None = None
 ) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
     """The schedule pages of this year and later ones (or the newest year's). A later year's
-    page that doesn't list its schedules yet is left out, with a warning. Where the site doesn't
-    answer, or answers with a page that isn't its list of years (NotThePage), and there is a
-    copy (COPY_DIR), the copy's, with a warning that says how old it is, as ukmerge.download
-    does. `get`: the pages from there instead, no copy."""
+    page that doesn't list its schedules yet is left out, with a warning; for this year's
+    without any (NothingYet), the newest earlier year's are read, with the same warning. Where
+    the site doesn't answer, or answers with a page that isn't its list of years (NotThePage),
+    and there is a copy (COPY_DIR), the copy's, with a warning that says how old it is, as
+    ukmerge.download does. `get`: the pages from there instead, no copy."""
     if get is not None:
         return _download(today, get)
     try:
@@ -455,10 +465,14 @@ def _download(
         try:
             pages, more = _year_pages(year, url, checked)
         except NotListed as error:
-            if year <= today.year or year == chosen[0][0]:
+            earlier = [(y, u) for y, u in years if y < year]
+            waiting = year == today.year and isinstance(error, NothingYet) and earlier
+            if not waiting and (year <= today.year or year == chosen[0][0]):
                 raise
             warnings += [*error.warnings, f"{error}; the page of {year} isn't read yet"]
-            continue
+            if not waiting:
+                continue
+            pages, more = _year_pages(*max(earlier), checked)
         warnings += more
         sources += [(page, checked(page.url)) for page in pages]
     return sources, warnings
