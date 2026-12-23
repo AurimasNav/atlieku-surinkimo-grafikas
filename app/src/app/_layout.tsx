@@ -20,8 +20,15 @@ import i18n, { resolveLanguage } from '@/i18n';
 import { registerBackgroundRefresh } from '@/lib/background';
 import { installCrashRecorder } from '@/lib/crash';
 import { appVersion, formatError, openIssue } from '@/lib/feedback';
-import { configureNotifications, handleReminderAction, planSettingsChanged, syncReminders } from '@/lib/notifications';
+import {
+  configureNotifications,
+  handleReminderAction,
+  planSettingsChanged,
+  showPlaceAskedAbout,
+  syncReminders,
+} from '@/lib/notifications';
 import { refreshSchedule } from '@/lib/refresh';
+import { useReminderActions } from '@/store/reminder-actions';
 import { useSchedule } from '@/store/schedule';
 import { discardEmptyPlace, useSettings } from '@/store/settings';
 import { spacing, useTheme } from '@/theme';
@@ -101,11 +108,14 @@ export default function RootLayout() {
   }, [onHome, zone]);
 
   useEffect(() => {
+    showPlaceAskedAbout();
+    useReminderActions.getState().markUsed();
     configureNotifications().catch(() => {}).then(refreshAndSync);
     registerBackgroundRefresh().catch(() => {});
 
     const appState = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
+      useReminderActions.getState().markUsed();
       const currentZone = androidZone();
       setZone(currentZone);
       if (startupZone && currentZone && currentZone !== startupZone) return;
@@ -120,13 +130,15 @@ export default function RootLayout() {
       if (state.data !== prev.data) sync();
     });
     // "Bins are out" and "Later" while the app runs (lib/background.ts handles them when it's
-    // closed). A tap on the notification itself shows the upcoming pickups.
+    // closed). A tap on the notification itself shows the upcoming pickups, and what needs an answer.
     const responses =
       Platform.OS === 'web'
         ? undefined
         : Notifications.addNotificationResponseReceivedListener((response) => {
             handleReminderAction(response).then((handled) => {
-              if (!handled && useSettings.getState().onboarded) router.navigate('/');
+              if (handled) return;
+              showPlaceAskedAbout(response);
+              if (useSettings.getState().onboarded) router.navigate('/');
             }).catch(() => {});
           });
 

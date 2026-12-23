@@ -10,6 +10,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EkonovusLink } from '@/components/ekonovus-link';
 import { ExactAlarmsNotice } from '@/components/exact-alarms';
+import { hasOldDates, LostScheduleNotice, useLostSchedules } from '@/components/lost-schedule';
+import { UnusedAppNotice } from '@/components/unused-app';
 import { KindFilter } from '@/components/kind-filter';
 import { MonthCalendar } from '@/components/month-calendar';
 import { AppText, Button, Chip, IconButton, KindBadge, KindIcon, Notice, PressableScale } from '@/components/ui';
@@ -95,6 +97,7 @@ export default function Home() {
   );
   const pickups = filtered.slice(0, UPCOMING_LIMIT);
   const { alarms, failed } = useReminderStatus();
+  const lost = useLostSchedules();
   const nextAlarm = useNextAlarm(placeId, pickups[0]);
   const retryReminders = () => syncReminders().catch(() => {});
 
@@ -253,7 +256,12 @@ export default function Home() {
               </Notice>
             )}
             {/* Only where it helps: notifications on and a reminder coming. */}
-            {notificationsOn === true && nextTimes.length > 0 && <ExactAlarmsNotice />}
+            {notificationsOn === true && nextTimes.length > 0 && (
+              <>
+                <ExactAlarmsNotice />
+                <UnusedAppNotice />
+              </>
+            )}
             {chooseAgainAddress !== undefined && (
               <Notice
                 action={
@@ -283,11 +291,18 @@ export default function Home() {
                     }
                   />
                 }>
-                {resolved.kinds[pending[0]].status === 'missing'
-                  ? t('home.placeMissing')
-                  : t('home.choosePending', { kind: t(`kinds.${pending[0]}`).toLowerCase() })}
+                {[
+                  resolved.kinds[pending[0]].status === 'missing'
+                    ? t('home.placeMissing')
+                    : t('home.choosePending', { kind: t(`kinds.${pending[0]}`).toLowerCase() }),
+                  hasOldDates(lost.filter((loss) => loss.place === placeId && pending.includes(loss.kind)), today) &&
+                    t('notifications.oldDates'),
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
               </Notice>
             )}
+            <LostScheduleNotice lost={lost} />
             {notes.map((area) => (
               <Notice key={area.id} tone="info">
                 {t('home.noteOnly', { kind: t(`kinds.${area.kind}`), note: area.note })}

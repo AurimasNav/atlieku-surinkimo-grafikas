@@ -5,7 +5,8 @@ import { officialDates, type PickupChange, pickupChanges } from './changes';
 import { toIsoDate } from './dates';
 import { notifyScheduleChanges } from './notifications';
 import { placeName } from './places';
-import { resolvePlace } from './resolve';
+import { placeKey, resolvePlace } from './resolve';
+import type { Area } from './schedule';
 
 /**
  * Downloads the schedule (useSchedule.refresh) and, if the coming pickups of a saved place
@@ -21,11 +22,15 @@ export async function refreshSchedule(now = new Date()): Promise<boolean> {
   const places = allPlaces(useSettings.getState());
   const data = useSchedule.getState().data;
   const changes: PickupChange[] = places.flatMap((saved) => {
-    // Settings replace the place object on edits and address migrations. Comparing
-    // two different selections would announce the user's own changes as cancellations.
-    if (!saved.place || before.get(saved.id) !== saved.place) return [];
-    const old = officialDates(resolvePlace(previous, saved.place, today).areas);
-    const fresh = officialDates(resolvePlace(data, saved.place, today).areas);
+    // Comparing two different selections would announce the user's own changes as cancellations:
+    // another place or address, or another answer for a waste type. An answer the refresh moved to
+    // the row that goes on with the same dates is left out too, with nothing to announce.
+    const { place } = saved;
+    const then = before.get(saved.id);
+    if (!place || !then || placeKey(then) !== placeKey(place)) return [];
+    const sameAnswer = ({ kind }: Area) => then.choices[kind] === place.choices[kind];
+    const old = officialDates(resolvePlace(previous, place, today).areas.filter(sameAnswer));
+    const fresh = officialDates(resolvePlace(data, place, today).areas.filter(sameAnswer));
     const found = pickupChanges(old, fresh, now);
     const name = places.length > 1 ? placeName(saved, data, now) : undefined;
     return found.map((change) => ({ ...change, placeId: saved.id, place: name }));

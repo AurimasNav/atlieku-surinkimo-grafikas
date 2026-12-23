@@ -28,6 +28,10 @@ export type Place = {
   custom?: Partial<Record<WasteKind, CustomSchedule>>;
 };
 
+/** Which place it is, whatever its answers: a settlement and street, or an address in Kauno r. */
+export const placeKey = (place: Place): string =>
+  place.kauno ? kaunoKey(place.kauno) : [place.locationId, place.street].filter(Boolean).join('|');
+
 /** The waste types every place is asked about. */
 const BASE_KINDS: WasteKind[] = ['household', 'packaging', 'glass'];
 

@@ -12,6 +12,8 @@ import { back, clearField, elements, is, screenshot, shell, sleep, tap, tapAt, t
 import { languages, rawShots, strings } from './shared.mjs';
 
 export const app = 'io.github.aurimasnav.siuksliaveze';
+/** Android's switch "Pause app activity if unused" for the app: `ignore` is off, `allow` is on. */
+export const pauseIfUnused = 'AUTO_REVOKE_PERMISSIONS_IF_UNUSED';
 // A place with all three waste types and a pickup soon. Pick another one if it stops working.
 const place = { search: 'Suderv', name: 'Sudervė' };
 const languageNames = { lt: 'Lietuvių', en: 'English', ru: 'Русский', pl: 'Polski' };
@@ -57,6 +59,8 @@ export function capture(lang) {
   // "Alarms & reminders" too (Android 14+ denies it to a new install), so home shows no notice
   // asking for it and the reminders are set as exact alarms, as on a phone that allows them.
   shell(`appops set ${app} SCHEDULE_EXACT_ALARM allow`);
+  // The same for the notice about "Pause app activity if unused".
+  shell(`appops set ${app} ${pauseIfUnused} ignore`);
   shell(`monkey -p ${app} -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1`);
   sleep(5000);
 

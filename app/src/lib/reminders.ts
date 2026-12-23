@@ -61,6 +61,10 @@ export function sortTimes(times: ReminderTime[]): ReminderTime[] {
   return [...times].sort((a, b) => b.daysBefore - a.daysBefore || a.hour - b.hour || a.minute - b.minute);
 }
 
+/** When notices that are about no pickup in particular come: with the evening reminders. */
+export const eveningTime = (settings: ReminderSettings): { hour: number; minute: number } =>
+  sortTimes(settings.times).find((time) => time.daysBefore === 1) ?? { hour: 19, minute: 0 };
+
 /** Merges the selected areas' dates into one list of pickup days, earliest first. */
 export function upcomingPickups(selected: Area[], from: Date): Pickup[] {
   const today = toIsoDate(from);

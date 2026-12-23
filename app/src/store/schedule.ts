@@ -7,6 +7,7 @@ import { toIsoDate } from '@/lib/dates';
 import { mapRegions } from '@/lib/download';
 import { isKaisiadorysAddress, kaisiadorysMove } from '@/lib/kaisiadorys';
 import { type KaunoAddress, kaunoKey, loadKaunoAddress } from '@/lib/kauno';
+import { compareSchedules } from '@/lib/lost-schedule';
 import { fetchRegionIndex, type RegionIndex, regionUrls } from '@/lib/regions';
 import {
   fetchRegion,
@@ -19,6 +20,7 @@ import {
   withPersonals,
   withRegion,
 } from '@/lib/schedule';
+import { useReminderActions } from '@/store/reminder-actions';
 import { allPlaces, useSettings } from '@/store/settings';
 import { storage } from '@/lib/storage';
 
@@ -230,8 +232,16 @@ export const useSchedule = create<ScheduleState>()(
           // A 304 can still coincide with an address removal or the first failed lookup
           // of a legacy address. Leave unrelated concurrent edits untouched.
           const personalChanged = retained.length !== current.length || retained.some((p, i) => p !== current[i]);
+          const next = changed || personalChanged ? withPersonals(data, retained) : get().data;
+          // What the new schedule no longer tells about a saved place, saved in the same step: the
+          // re-plan the new data starts finds it, also if the app is closed before that.
+          const actions = useReminderActions.getState();
+          const today = toIsoDate(new Date());
+          const { lost, carried } = compareSchedules(allPlaces(useSettings.getState()), get().data, next, actions.lost, today);
+          for (const { place, kind, area } of carried) useSettings.getState().carryChoice(place, kind, area);
+          actions.setLost(lost);
           set({
-            ...(changed || personalChanged ? { data: withPersonals(data, retained) } : {}),
+            data: next,
             etag: result ? result.etag : get().etag,
             regions,
             index,

@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { back, screenshot, shell, sleep, tap, type } from './adb.mjs';
-import { setUp, tearDown } from './capture.mjs';
+import { pauseIfUnused, setUp, tearDown } from './capture.mjs';
 import { rawShots, strings } from './shared.mjs';
 
 const app = 'io.github.aurimasnav.siuksliaveze';
@@ -17,8 +17,9 @@ setUp();
 try {
   shell(`pm clear ${app}`);
   shell(`pm grant ${app} android.permission.POST_NOTIFICATIONS`);
-  // As in capture.mjs: no notice asking for "Alarms & reminders" on home.
+  // As in capture.mjs: no notices about the phone's settings on home.
   shell(`appops set ${app} SCHEDULE_EXACT_ALARM allow`);
+  shell(`appops set ${app} ${pauseIfUnused} ignore`);
   shell(`monkey -p ${app} -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1`);
   sleep(5000);
   tap(s.onboarding.start);
