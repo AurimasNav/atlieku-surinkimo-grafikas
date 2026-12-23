@@ -101,7 +101,8 @@ uv run ruff check . && uv run ruff format .
 can't start failing with the calendar: the daily job publishes nothing while one fails. A test
 over stored files puts itself on their day with the `on_day` fixture. "Schedule data tests ahead"
 runs the suite every Monday with the clock 14 days ahead and shows what won't hold by then;
-`TESTS_TODAY=2027-02-01 uv run pytest` does the same for any day.
+`TESTS_TODAY=2027-02-01 uv run pytest` does the same for any day. The tests of the committed site
+copies aren't moved by it: they run on the day each copy was taken.
 
 **Address Register snapshot and site copies.** get.data.gov.lt and registrucentras.lt block
 requests from cloud servers, including GitHub Actions (every try from the daily job got HTTP 500
