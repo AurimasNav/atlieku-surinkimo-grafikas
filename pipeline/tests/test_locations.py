@@ -1,13 +1,27 @@
 """Checks the location matching against hand-verified cases from the real schedules."""
 
+from collections import defaultdict
 from datetime import date
 
 import pytest
 from test_parsers import REGISTRY, all_sources
 
 from schedule_pipeline.build import build_dataset
-from schedule_pipeline.locations import Index, SectionRoutes, _near, _Stop, house_numbers
-from schedule_pipeline.registry import fold
+from schedule_pipeline.locations import (
+    Clause,
+    Index,
+    SectionRoutes,
+    _near,
+    _Stop,
+    build_locations,
+    house_numbers,
+    household_clauses,
+    listed_clauses,
+    resolve,
+    street_key,
+)
+from schedule_pipeline.model import Area
+from schedule_pipeline.registry import Registry, fold
 
 
 @pytest.fixture(scope="module")
@@ -147,6 +161,138 @@ def test_a_street_written_without_its_initial_but_with_its_type():
     plain = Street(4, "Jucio", "g.")
     named = Settlement(9, "Plungė", "Plungės", "m.", "Plungės miesto", [lane, plain])
     assert streets_in("Jucio skg.", named, loose=True) == {street_key(plain)}
+
+
+REGISTRY_BY_NAME = defaultdict(list)
+for _settlement in REGISTRY.settlements:
+    REGISTRY_BY_NAME[_settlement.name].append(_settlement)
+
+
+def listed(text):
+    """The places a packaging row names: (settlement, eldership) -> its streets' names, None for
+    all of it."""
+    clauses, *_ = listed_clauses(Index(REGISTRY), Area("packaging", text))
+    return {
+        (s.name, s.district): None
+        if c.streets is None
+        else {t.name for t in s.streets if f"s{t.code}" in c.streets}
+        for s, c in clauses
+    }
+
+
+def test_a_settlement_written_with_an_initial():
+    # Didžioji Riešė, not the two places called Riešė, of other elderships.
+    assert listed("Riešės sen. kaimai: D. Riešės mstl. Alyvų g., Ateities g. Kalino k.") == {
+        ("Didžioji Riešė", "Riešės"): {"Alyvų", "Ateities"},
+        ("Kalinas", "Riešės"): None,
+    }
+    assert listed("Riešės sen. kaimai: D.Gulbinų k.") == {("Didieji Gulbinai", "Riešės"): None}
+    # Avižienių sen. has a Riešė too: the initial goes first.
+    assert listed("Avižienių sen. kaimai: M. Riešės k. Kalno g.") == {
+        ("Mažoji Riešė", "Avižienių"): {"Kalno"}
+    }
+    assert listed("Avižienių sen. kaimai: Riešės k.") == {("Riešė", "Avižienių"): None}
+    # Riešės sen. has no Mažoji Riešė, Avižienių sen. no Didžioji Riešė: neither is the place
+    # called Riešė, or the one of another first letter.
+    assert listed("Riešės sen. kaimai: M. Riešės mstl.") == {}
+    assert listed("Avižienių sen. kaimai: D. Riešės k.") == {}
+    assert listed("D. Riešės mstl.") == {("Didžioji Riešė", "Riešės"): None}
+    assert listed("Avižienių sen. kaimai: M. Riešė k.") == {("Mažoji Riešė", "Avižienių"): None}
+    # The letter of a house number isn't an initial, also where a settlement would fit it.
+    assert listed("Avižienių sen. kaimai: Gilužių k. Perkūno g. 47M. Riešės k.") == {
+        ("Gilužiai", "Avižienių"): {"Perkūno"},
+        ("Riešė", "Avižienių"): None,
+    }
+    assert listed("Avižienių sen. kaimai: Gilužių k. Perkūno g. 47 A. Tarandės k.") == {
+        ("Gilužiai", "Avižienių"): {"Perkūno"},
+        ("Tarandė", "Avižienių"): None,
+    }
+
+
+def test_an_initial_of_places_in_two_elderships():
+    from schedule_pipeline.registry import Settlement
+
+    here = Settlement(1, "Mažieji Kabiškiai", "Mažųjų Kabiškių", "k.", "Nemenčinės", [])
+    there = Settlement(2, "Mažieji Kabiškiai", "Mažųjų Kabiškių", "k.", "Sužionių", [])
+    area = Area("glass", "Nemenčinės sen. kaimai: M. Kabiškių k. Sužionių sen. kaimai: Skirlėnų k.")
+    clauses, *_ = listed_clauses(Index(Registry([here, there])), area)
+    assert [s for s, _ in clauses] == [here]
+
+
+def test_a_place_the_rows_eldership_doesnt_have():
+    # The register has one Ąžuolynė, of Maišiagalos sen., 19 km from Bezdonys.
+    assert listed("Bezdonių sen. kaimai: Ąžuolynės k., Tapelių k.") == {
+        ("Tapeliai", "Bezdonių"): None
+    }
+    assert listed("Maišiagalos sen. kaimai: Ąžuolynės k.") == {("Ąžuolynė", "Maišiagalos"): None}
+    # A village of the next eldership: the row names that eldership too ...
+    row = "Avižienių sen. kaimai: Pikutiškių k. Sudervės sen. kaimai: Švedų k."
+    assert listed(row)["Švedai", "Avižienių"] is None
+    assert ("Švedai", "Avižienių") not in listed("Sudervės sen. kaimai: Švedų k.")
+    # ... or the village's streets.
+    assert listed("Zujūnų sen. kaimai: Saldenės k. tik Kankorėžių g.") == {
+        ("Saldenė", "Avižienių"): {"Kankorėžių"}
+    }
+    # The name still ends the streets of the place before it.
+    assert listed("Zujūnų sen. kaimai: Papiškių k. tik Gandrų g. Ąžuolynės k. Dagilių g.") == {
+        ("Papiškės", "Zujūnų"): {"Gandrų"}
+    }
+
+
+def test_a_place_left_out_of_a_row_is_reported():
+    # The row's other places are linked, so the row itself isn't reported.
+    row = Area("glass", "Bezdonių sen. kaimai: Ąžuolynės k. (išskyrus SB), Tapelių k.")
+    _, report = build_locations(REGISTRY, [row])
+    assert report["unmatched"] == ["glass: Ąžuolynės k. (Bezdonių sen.)"]
+
+
+def test_the_rest_of_a_settlement_a_row_leaves_streets_out_of():
+    rows = [
+        Area("glass", "Avižienių sen. kaimai: Mažosios Riešės vs. (išskyrus Kalno g.)"),
+        Area("glass", "Avižienių sen. kaimai: M. Riešės k. Kalno g."),
+    ]
+    (village,) = REGISTRY_BY_NAME["Mažoji Riešė"]
+    (kalno,) = (street_key(t) for t in village.streets if t.name == "Kalno")
+
+    def schedule(*areas):
+        clauses = [
+            c for area in areas for s, c in listed_clauses(Index(REGISTRY), area)[0] if s is village
+        ]
+        return resolve(clauses)
+
+    # The other streets have the row that leaves Kalno g. out. Kalno g. has both: the row may
+    # leave out only some of its houses ("Pievų g. 50-50I").
+    rest, own = (area.id for area in rows)
+    assert schedule(*rows) == {"area": rest, "streets": {kalno: sorted([rest, own])}}
+    # A row of all of the village comes first, by name or as one of its eldership's.
+    whole = Area("glass", "Avižienių sen. kaimai: Mažosios Riešės vs.")
+    assert schedule(*rows, whole)["area"] == whole.id
+    clauses = [Clause("rest", {kalno}, rest=True), Clause("eldership", None, fallback=True)]
+    assert resolve(clauses) == {"area": "eldership", "streets": {kalno: ["rest"]}}
+    # A row of some streets says nothing about the others, whatever it leaves out later on.
+    some = Area("glass", "Avižienių sen. kaimai: Mažosios Riešės vs. Kalno g. (išskyrus 2C)")
+    assert schedule(some) == {"streets": {kalno: [some.id]}}
+
+
+def test_places_of_one_name_in_a_row_without_an_eldership():
+    assert listed("Riešės k. tik. Aušros g., Dvaro g.") == {
+        ("Riešė", "Avižienių"): {"Aušros", "Dvaro"}
+    }
+    # Nothing says which.
+    assert listed("Riešės k.") == {("Riešė", "Avižienių"): None, ("Riešė", "Sudervės"): None}
+
+
+def test_a_household_row_of_a_place_its_eldership_doesnt_have():
+    def linked(name, district):
+        variants = defaultdict(dict)
+        area = Area("household", name, district)
+        clauses = household_clauses(Index(REGISTRY), area, variants)
+        return [(s.name, s.district) for s, _ in clauses], dict(variants)
+
+    assert linked("Ąžuolynė", "Bezdonių") == ([], {})
+    assert linked("Ąžuolynė (S/B Beržas)", "Bezdonių") == ([], {})
+    assert linked("Ąžuolynė", "Maišiagalos") == ([("Ąžuolynė", "Maišiagalos")], {})
+    assert linked("Saldenė (Kankorėžių g.)", "Zujūnų") == ([("Saldenė", "Avižienių")], {})
 
 
 def test_a_row_for_some_streets_is_not_the_row_of_the_whole_village():
