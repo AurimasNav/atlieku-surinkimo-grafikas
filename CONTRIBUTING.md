@@ -185,8 +185,8 @@ The ones someone has checked are listed per source in `pipeline/known-warnings.j
 row, page and date numbers left out (`#`), so a moved row is still known, and the name of the
 file a warning about its content starts with left out (`<file>`), so the next period's file of
 another name is too; a warning about a file itself (not read, no year) keeps its name, a
-place's own numbers stay, and a site copy used is never new. A warning that file doesn't list
-is new: the live-build check of a pipeline PR lists it in its job summary and fails (unless the
+place's own numbers stay, and a site copy used, or this year's last pickups kept, is never new. A
+warning that file doesn't list is new: the live-build check of a pipeline PR lists it in its job summary and fails (unless the
 published data already has it as new), and after a merge the `ScheduleDataNewWarnings` alert
 fires until it is fixed or acknowledged
 ([docs/monitoring.md](docs/monitoring.md#build-warnings)). If it is harmless (and whenever you
