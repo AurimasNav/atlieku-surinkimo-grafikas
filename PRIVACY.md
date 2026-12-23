@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Effective date:** 14 December 2026
+**Effective date:** 23 December 2026
 
 This policy covers the "Šiukšliavežė" mobile app (the "app"), an open
 source project published at <https://github.com/AurimasNav/atlieku-surinkimo-grafikas>.
@@ -22,7 +22,9 @@ To work, the app saves the following **only on your device**:
 
 - the areas you selected for each waste type,
 - your reminder settings and language,
-- a copy of the downloaded collection schedule.
+- a copy of the downloaded collection schedule,
+- when you last opened the app or pressed a reminder's button, to remind you before Android
+  pauses an app that isn't used.
 
 This data never leaves your phone, except as part of device backups you enable yourself
 (for example iCloud or Google backup), which are governed by Apple's or Google's terms. It is
@@ -123,7 +125,7 @@ Questions about this policy: open an issue at
 
 # Privatumo politika
 
-**Įsigalioja:** 2026 m. gruodžio 14 d.
+**Įsigalioja:** 2026 m. gruodžio 23 d.
 
 Ši politika taikoma „Šiukšliavežė“ mobiliajai programėlei (toliau – programėlė). Tai
 atvirojo kodo projektas, skelbiamas
@@ -141,7 +143,9 @@ Kad veiktų, programėlė **tik jūsų įrenginyje** išsaugo:
 
 - kiekvienai atliekų rūšiai pasirinktas vietoves,
 - priminimų nustatymus ir kalbą,
-- atsisiųsto išvežimo grafiko kopiją.
+- atsisiųsto išvežimo grafiko kopiją,
+- kada paskutinį kartą atidarėte programėlę ar paspaudėte priminimo mygtuką, kad primintų prieš
+  „Android“ pristabdant nenaudojamą programėlę.
 
 Šie duomenys iš telefono neišeina, nebent į jūsų pačių įjungtas atsargines kopijas (pvz.,
 „iCloud“ ar „Google“), kurioms taikomos „Apple“ ar „Google“ sąlygos. Ištrinus programėlę ar jos

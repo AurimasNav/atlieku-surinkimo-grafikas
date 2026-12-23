@@ -27,6 +27,8 @@ export type SettingsState = {
   homeView: 'list' | 'month';
   /** Home asked once to allow "Alarms & reminders" (Android); Settings keeps the way to it. */
   exactAlarmsAsked: boolean;
+  /** Home said once that Android pauses an app nobody opens (lib/unused-app.ts). */
+  unusedAppAsked: boolean;
   setOnboarded: () => void;
   setLanguage: (language: Language | 'system') => void;
   /** Starts over with a new location; earlier per-kind answers no longer apply. */
@@ -42,6 +44,8 @@ export type SettingsState = {
   moveKaunoToLocation: (key: string, locationId: string, street?: string) => void;
   /** Answers one waste type: an area id, or null for "I don't have this container". */
   choose: (kind: WasteKind, areaId: string | null) => void;
+  /** Moves a saved place's answer to the row that goes on with it in a new schedule. */
+  carryChoice: (id: string, kind: WasteKind, areaId: string) => void;
   /** Sets (or with undefined removes) the user's own schedule for one waste type. */
   setCustom: (kind: WasteKind, schedule: CustomSchedule | undefined) => void;
   /** Forgets any answer or own schedule for a waste type: back to the official schedule. */
@@ -51,6 +55,7 @@ export type SettingsState = {
   setReminder: (reminder: ReminderSettings) => void;
   setHomeView: (homeView: 'list' | 'month') => void;
   setExactAlarmsAsked: () => void;
+  setUnusedAppAsked: () => void;
   /** Saves the current place among the others and starts an empty one to set up. */
   addPlace: () => void;
   /** Shows another saved place. */
@@ -123,6 +128,12 @@ export const useSettings = create<SettingsState>()(
           delete custom[kind]; // picking a row (or "none") replaces an own schedule
           return { place: { ...(state.place ?? {}), choices: { ...state.place?.choices, [kind]: areaId }, custom } };
         }),
+      carryChoice: (id, kind, areaId) =>
+        set((state) => {
+          const carry = (place: Place | null) => place && { ...place, choices: { ...place.choices, [kind]: areaId } };
+          if (id === state.placeId) return { place: carry(state.place) };
+          return { otherPlaces: state.otherPlaces.map((saved) => (saved.id === id ? { ...saved, place: carry(saved.place) } : saved)) };
+        }),
       setCustom: (kind, schedule) =>
         set((state) => {
           const place = state.place ?? { choices: {} };
@@ -148,6 +159,8 @@ export const useSettings = create<SettingsState>()(
       setHomeView: (homeView) => set({ homeView }),
       exactAlarmsAsked: false,
       setExactAlarmsAsked: () => set({ exactAlarmsAsked: true }),
+      unusedAppAsked: false,
+      setUnusedAppAsked: () => set({ unusedAppAsked: true }),
       addPlace: () =>
         set((state) => ({
           otherPlaces: isEmpty(state.place) ? state.otherPlaces : [{ id: state.placeId, name: state.placeName, place: state.place }, ...state.otherPlaces],

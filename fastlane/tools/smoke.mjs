@@ -6,10 +6,10 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { logcat, screenText, screenshot } from './adb.mjs';
-import { app, capture, setUp, tearDown } from './capture.mjs';
+import { is, logcat, screenText, screenshot, shell, sleep, waitFor } from './adb.mjs';
+import { app, capture, pauseIfUnused, setUp, tearDown } from './capture.mjs';
 import { crashes } from './crashes.mjs';
-import { languages, rawShots } from './shared.mjs';
+import { languages, rawShots, strings } from './shared.mjs';
 
 const wanted = process.argv.slice(2);
 logcat('-c');
@@ -18,7 +18,9 @@ logcat('-b', 'crash', '-c');
 const problems = [];
 setUp();
 try {
-  for (const lang of wanted.length ? wanted : Object.keys(languages)) capture(lang);
+  const walked = wanted.length ? wanted : Object.keys(languages);
+  for (const lang of walked) capture(lang);
+  noticesPause(walked.at(-1));
 } catch (error) {
   problems.push(`The walk-through stopped: ${error.message}`);
   // The screen it stopped on, in the screens artifact and in the log.
@@ -31,6 +33,25 @@ try {
   }
 } finally {
   tearDown();
+}
+
+/**
+ * With Android's switch on, home says that reminders stop if the app isn't opened for months. The
+ * app reads the switch with a native module of its own (app/modules/unused-app), and without it in
+ * the build it would only stay silent.
+ */
+function noticesPause(lang) {
+  shell(`appops set ${app} ${pauseIfUnused} allow`);
+  shell(`am force-stop ${app}`);
+  shell(`monkey -p ${app} -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1`);
+  // As in capture.mjs. uiautomator itself crashed when it read the screen of the starting app, and
+  // its crash names no process, so it counts as the app's.
+  sleep(5000);
+  const { home, settings } = strings(lang);
+  const text = home.unusedApp.replace('{{switch}}', settings.unusedSwitch);
+  const notice = waitFor((all) => all.find(is(text)), 60000);
+  screenshot(join(rawShots, 'unused-app.png'));
+  if (!notice) throw new Error('Home does not say that Android pauses the app when it is not opened');
 }
 
 const lines = (text) => text.split('\n').filter((l) => l.trim() && !l.startsWith('---------'));

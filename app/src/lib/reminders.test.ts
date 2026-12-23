@@ -114,14 +114,14 @@ describe('planReminders', () => {
 });
 
 describe('pruneActions', () => {
-  it('forgets past pickups and snoozes that already went off', () => {
+  it('forgets what was done with past pickups', () => {
     const now = new Date(2026, 9, 14, 12);
     expect(
       pruneActions(
         {
           done: [doneKey('2026-10-13', 'glass'), doneKey('2026-10-14', 'glass')],
           snoozed: [
-            { id: 'a', fireAt: new Date(2026, 9, 14, 11).toISOString(), pickup: { date: '2026-10-14', kinds: ['glass'] } },
+            { id: 'a', fireAt: new Date(2026, 9, 12, 20).toISOString(), pickup: { date: '2026-10-13', kinds: ['glass'] } },
             { id: 'b', fireAt: new Date(2026, 9, 14, 13).toISOString(), pickup: { date: '2026-10-15', kinds: ['glass'] } },
           ],
         },

@@ -61,6 +61,10 @@ export function sortTimes(times: ReminderTime[]): ReminderTime[] {
   return [...times].sort((a, b) => b.daysBefore - a.daysBefore || a.hour - b.hour || a.minute - b.minute);
 }
 
+/** When notices that are about no pickup in particular come: with the evening reminders. */
+export const eveningTime = (settings: ReminderSettings): { hour: number; minute: number } =>
+  sortTimes(settings.times).find((time) => time.daysBefore === 1) ?? { hour: 19, minute: 0 };
+
 /** Merges the selected areas' dates into one list of pickup days, earliest first. */
 export function upcomingPickups(selected: Area[], from: Date): Pickup[] {
   const today = toIsoDate(from);
@@ -147,12 +151,15 @@ export function planReminders(
   return planned;
 }
 
-/** Drops what can no longer matter: pickups before today and snoozes that went off. */
+/**
+ * Drops what can no longer matter: pickups before today. A "Later" whose time has passed stays
+ * until then, as the phone may not have shown it yet (lib/held-reminders.ts).
+ */
 export function pruneActions(actions: ReminderActions, now: Date): ReminderActions {
   const today = toIsoDate(now);
   return {
     done: actions.done.filter((key) => key.slice(0, 10) >= today),
-    snoozed: actions.snoozed.filter((snooze) => new Date(snooze.fireAt) > now),
+    snoozed: actions.snoozed.filter((snooze) => snooze.pickup.date >= today),
   };
 }
 

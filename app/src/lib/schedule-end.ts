@@ -1,5 +1,5 @@
 import { daysBetween, parseIsoDate, toIsoDate } from './dates';
-import { type PlaceAreas, type ReminderSettings, sortTimes, timesFor } from './reminders';
+import { eveningTime, type PlaceAreas, type ReminderSettings, timesFor } from './reminders';
 import { isCustomArea } from './resolve';
 import type { Area, WasteKind } from './schedule';
 
@@ -85,7 +85,7 @@ function noticeDay(end: ScheduleEnd, { dates, intervalDays }: Area): Date {
  * now (the app was updated later, say) comes at the next evening reminder time.
  */
 export function planEndNotices(ends: OpenEnd[], settings: ReminderSettings, now: Date, told: ScheduleEnd[]): EndNotice[] {
-  const { hour, minute } = sortTimes(settings.times).find((time) => time.daysBefore === 1) ?? { hour: 19, minute: 0 };
+  const { hour, minute } = eveningTime(settings);
   const evening = (day: Date) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute);
   const next = evening(now);
   if (next <= now) next.setDate(next.getDate() + 1);
