@@ -41,6 +41,8 @@ _UPPER = "A-ZĄČĘĖĮŠŲŪŽ"
 _WORD = rf"[{_UPPER}][\wąčęėįšųūž-]*"
 # Up to three capitalised words before a settlement type: "Aukštųjų Rusokų k.", "Visalaukės I k."
 _MENTION = re.compile(rf"((?:{_WORD}\s+){{0,2}}{_WORD}(?:\s+I{{1,3}})?)\s*(k|vs|mstl|m)\s*\.", re.U)
+# The initial of a settlement's first word, before a mention: "D. Riešės mstl.", "D.Gulbinų k.".
+_INITIAL = re.compile(rf"(?<![\w.])([{_UPPER}])\.\s*$")
 _DISTRICT = re.compile(rf"({_WORD})\s+(?:sen|seniūnijos)\b\.?", re.U)
 _EXCEPT = re.compile(r"i[sš]+kyrus", re.I)
 
@@ -181,6 +183,20 @@ class Index:
             hits = in_district if strict else (in_district or hits)
         return list({s.code: s for s in hits}.values())
 
+    def initialled(self, initial: str, name: str, district: str | None) -> list[Settlement]:
+        """The settlements called `name` after a first word written as its initial, preferring
+        those in `district`: "D.", "Riešės" is Didžioji Riešė, "M.", "Riešės" Mažoji Riešė."""
+        letter, key = fold(initial), fold(name)
+        hits = [
+            s
+            for s in self.registry.settlements
+            if any(
+                first.startswith(letter) and rest == key
+                for first, _, rest in (fold(form).partition(" ") for form in (s.name, s.genitive))
+            )
+        ]
+        return [s for s in hits if s.district == district] or hits
+
     def find(self, name: str, district: str | None) -> Settlement | None:
         hits = self.candidates(name, district)
         return hits[0] if len(hits) == 1 else None
@@ -307,6 +323,23 @@ def not_inside_longer(text: str, streets: set[str], settlement: Settlement) -> s
     return result
 
 
+def namesakes(
+    hits: list[Settlement], district: str | None, text: str, named: set[str | None]
+) -> list[Settlement]:
+    """`hits` (Index.candidates) without the places that only share the name of one the row means.
+
+    A row can put a village in an eldership the register doesn't ("Sudervės sen. kaimai: ...
+    Švedų k.", of Avižienių sen.), but a name the row's eldership (`district`) doesn't have can
+    also be a place the register doesn't know: Bezdonių sen.'s Ąžuolynė is not Ąžuolynė of
+    Maišiagalos sen. So a settlement of another eldership is taken only if the row names that
+    eldership too (`named`), or streets of the settlement (`text`, what the row says about it).
+    Without an eldership, of several settlements of one name those whose streets the row names."""
+    if district is None:
+        by_street = [s for s in hits if len(hits) > 1 and streets_in(text, s)]
+        return by_street or hits
+    return [s for s in hits if s.district in {district, *named} or streets_in(text, s)]
+
+
 def household_clauses(
     index: Index, area: Area, variants: dict[int, dict[str, str]]
 ) -> list[tuple[Settlement, Clause]]:
@@ -324,6 +357,9 @@ def household_clauses(
         return []
     # `head` stops before any "(", so this keeps the whole street list.
     rest = name[name.index(head) + len(head) :].strip(" ,")
+    hits = namesakes(hits, district, rest, set())
+    if not hits:
+        return []
     if not rest:
         # Applies to every match: "Akmena" -> "Akmena I" and "Akmena II".
         return [(s, Clause(area.id, None)) for s in hits]
@@ -351,11 +387,16 @@ def listed_clauses(index: Index, area: Area) -> tuple[list[tuple[Settlement, Cla
     for i, m in enumerate(markers):
         end = markers[i + 1].start() if i + 1 < len(markers) else len(area.name)
         parts.append((index.district(m.group(1)), area.name[m.end() : end]))
+    named = {district for district, _ in parts}
 
     for district, text in parts:
         mentions = []
         for m in _MENTION.finditer(text):
             words = m.group(1).split()
+            initial = _INITIAL.search(text[: m.start()])
+            if initial and (hits := index.initialled(initial[1], m.group(1), district)):
+                mentions += [(m, settlement) for settlement in hits]
+                continue
             # Prefer the longest name: "Aukštųjų Rusokų" before "Rusokų".
             for k in range(len(words)):
                 hits = index.candidates(" ".join(words[k:]), district)
@@ -377,6 +418,9 @@ def listed_clauses(index: Index, area: Area) -> tuple[list[tuple[Settlement, Cla
         for m, settlement in mentions:
             end = next((s for s in starts if s > m.start()), len(text))
             tail = text[m.end() : end]
+            hits = [s for other, s in mentions if other is m]
+            if settlement not in namesakes(hits, district, tail, named):
+                continue
             streets = streets_in(tail, settlement)
             # "X k. tik <streets we don't recognise>" still covers only part of X: an empty set,
             # so it can't pass for the row of the whole settlement.
