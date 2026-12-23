@@ -5,8 +5,14 @@ import { daysAhead, doneKey, fireTime, type Pickup, type PlaceAreas, type Remind
 /** A pickup's reminder with its alarm's id. */
 export type HeldReminder = { id: string; fireAt: Date; pickup: Pickup };
 
-/** From this hour of the pickup day the bins are taken to be emptied; a later reminder is the user's own wish. */
-const OVER_BY = { hour: 12, minute: 0 };
+/**
+ * When a late reminder is over on the pickup day: at 6:30, as people leave for work. One the user set
+ * for after that is over at noon, and one for the afternoon with the day.
+ */
+const OVER_BY = [
+  { hour: 6, minute: 30 },
+  { hour: 12, minute: 0 },
+];
 
 const samePickup = (a: Pickup, b: Pickup) => a.date === b.date && a.place === b.place;
 
@@ -37,8 +43,8 @@ export function heldReminders(
   const changed: HeldReminder[] = [];
   for (const { id, fireAt, pickup } of held) {
     const { date, kinds, place } = pickup;
-    const over = fireTime(date, { daysBefore: 0, ...OVER_BY });
-    if (date < today || (now >= over && fireAt < over)) continue;
+    const over = OVER_BY.map((time) => fireTime(date, { daysBefore: 0, ...time })).find((at) => fireAt < at);
+    if (date < today || (over && now >= over)) continue;
     const day = daysAhead(fireAt, date);
     // The "Later" copies of the pickup's reminders.
     const copies = snoozed

@@ -101,9 +101,21 @@ it('is shown by the app, in words that hold, once "by 6:00" has passed', async (
 });
 
 it.each([
-  ['11:59', 1],
-  ['12:00', 0],
-])('is over by noon of the pickup day (%s)', async (time, count) => {
+  ['06:29', 1],
+  ['06:30', 0],
+])('is over at 6:30 on the pickup day (%s)', async (time, count) => {
+  await replan(`2026-12-29T${time}:00`);
+  expect(release('2026-12-29T14:00:00')).toHaveLength(count);
+});
+
+it.each([
+  [6, 30, '11:59', 1],
+  [6, 30, '12:00', 0],
+  [8, 0, '11:59', 1],
+  [8, 0, '12:00', 0],
+])('set for %i:%i that morning, it is over at noon (%s)', async (hour, minute, time, count) => {
+  remind({ daysBefore: 0, hour, minute });
+  await replan('2026-12-28T08:00:00');
   await replan(`2026-12-29T${time}:00`);
   expect(release('2026-12-29T14:00:00')).toHaveLength(count);
 });
@@ -118,11 +130,11 @@ it('set for the afternoon of the pickup day, it is over with the day', async () 
 });
 
 describe('shown by the app', () => {
-  const NOW = `12-29 7:00 ${TODAY} Put your bins out now.`;
+  const NOW = `12-29 6:10 ${TODAY} Put your bins out now.`;
 
   it('is not shown by the phone too while the rest is planned', async () => {
     phone.onSchedule = () => deliver(new Date());
-    await replan('2026-12-29T07:00:00');
+    await replan('2026-12-29T06:10:00');
     expect(phone.shown).toEqual([NOW]);
     expect([...phone.tray.keys()]).toEqual([`pickup-home-2026-12-29-${new Date('2026-12-28T19:00:00').getTime()}`]);
   });
@@ -131,7 +143,7 @@ describe('shown by the app', () => {
     phone.onSchedule = () => {
       throw new Error('no alarms');
     };
-    for (const minute of ['00', '10', '20']) await replan(`2026-12-29T07:${minute}:00`).catch(() => {});
+    for (const minute of ['10', '15', '20']) await replan(`2026-12-29T06:${minute}:00`).catch(() => {});
     expect(phone.shown).toEqual([NOW]);
   });
 });
@@ -141,7 +153,7 @@ describe('when a force stop deleted its alarm', () => {
     forceStop();
     await replan('2026-12-28T20:00:00');
     expect(release('2026-12-29T05:30:00')).toEqual([]);
-    await replan('2026-12-29T07:00:00');
+    await replan('2026-12-29T06:10:00');
     expect(phone.shown).toHaveLength(1);
   });
 
@@ -151,7 +163,7 @@ describe('when a force stop deleted its alarm', () => {
     forceStop();
     await replan('2026-12-28T20:00:00');
     release('2026-12-29T05:00:00');
-    await replan('2026-12-29T07:00:00');
+    await replan('2026-12-29T06:10:00');
     expect(phone.shown).toEqual([`12-29 5:00 ${TODAY} Put your bins out by 6:00.`]);
   });
 });
@@ -222,8 +234,8 @@ describe('with a reminder in the evening and one in the morning', () => {
   });
 
   it('the app shows one for both once "by 6:00" has passed', async () => {
-    await replan('2026-12-29T06:30:00');
-    expect(release('2026-12-29T09:00:00')).toEqual([`12-29 6:30 ${TODAY} Put your bins out now.`]);
+    await replan('2026-12-29T06:20:00');
+    expect(release('2026-12-29T09:00:00')).toEqual([`12-29 6:20 ${TODAY} Put your bins out now.`]);
   });
 
   it('the evening one still comes when its time was changed to one that has passed', async () => {
@@ -250,10 +262,10 @@ it('one of that morning that says "now" stays for the day, and says it for the e
 });
 
 it('one of that morning that says "now" is enough when the phone still holds both', async () => {
-  remind(EVENING, { daysBefore: 0, hour: 6, minute: 30 });
+  remind(EVENING, { daysBefore: 0, hour: 6, minute: 15 });
   await replan('2026-12-28T08:00:00');
-  await replan('2026-12-29T06:40:00');
-  expect(release('2026-12-29T10:00:00')).toEqual([`12-29 6:30 ${TODAY} Put your bins out now.`]);
+  await replan('2026-12-29T06:20:00');
+  expect(release('2026-12-29T10:00:00')).toEqual([`12-29 6:15 ${TODAY} Put your bins out now.`]);
 });
 
 it.each<[string, () => void]>([
@@ -376,17 +388,17 @@ describe('with "Later"', () => {
     release('2026-12-28T18:00:00');
     later('x', '2026-12-28T19:05:00');
     await replan('2026-12-28T18:05:00');
-    await replan('2026-12-29T07:00:00');
-    expect(phone.shown.slice(1)).toEqual([`12-29 7:00 ${TODAY} Put your bins out now.`]);
+    await replan('2026-12-29T06:10:00');
+    expect(phone.shown.slice(1)).toEqual([`12-29 6:10 ${TODAY} Put your bins out now.`]);
   });
 
   it('the app does not show a late copy when another one is about to come', async () => {
     release('2026-12-28T19:00:00');
     later('x', '2026-12-28T20:00:00');
     await replan('2026-12-28T19:01:00');
-    later('y', '2026-12-29T07:10:00');
-    await replan('2026-12-29T07:00:00');
-    expect(release('2026-12-29T07:10:00').slice(1)).toEqual([`12-29 7:10 ${TODAY} Put your bins out now.`]);
+    later('y', '2026-12-29T06:20:00');
+    await replan('2026-12-29T06:10:00');
+    expect(release('2026-12-29T06:20:00').slice(1)).toEqual([`12-29 6:20 ${TODAY} Put your bins out now.`]);
   });
 
   it('but not when the copy is of another waste type', async () => {
