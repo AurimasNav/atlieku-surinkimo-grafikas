@@ -388,8 +388,9 @@ _DAYS = re.compile(r"\d{1,2}(?:[;,]\d{1,2})*[;,]?")
 _PLACE_WORD = re.compile(rf"\b(?:k|vs|mstl|m|{_STREET_TYPES})\.|bendrij", re.I)
 # Titles above the blocks (folded): "Biologiškai skaidžių atliekų surinkimo grafikas 2027 m.".
 _TITLE = re.compile(r"\bgrafikas\b")
-# The word of an eldership's heading (folded): a line with it is a heading, never places.
-_HEADING = re.compile(r"\bseniunija\b")
+# The word of an eldership's heading (folded), in any form: "seniūnija", "seniūnijos", "sen.". A
+# line with it is a heading, never places or the label of a row.
+_HEADING = re.compile(r"\bsen(?:iunij\w*)?\b")
 # A row's waste type by the words of its label (folded).
 _ROW_WORDS: tuple[tuple[Kind, tuple[str, ...]], ...] = (
     ("glass", ("stikl",)),
@@ -544,11 +545,11 @@ def _blocks(pdf, name: str, year: int) -> list[_Block]:
     for page in pdf.pages:
         where = f"{name} page {page.page_number}"
         for line in _lines(page):
-            if block and block.add(line):
-                continue
-            block = None
             text = clean_text(line.text)
             heading, title = _HEADING.search(fold(text)), _TITLE.search(fold(text))
+            if block and not heading and block.add(line):
+                continue
+            block = None
             if (heading or title) and _years(text) - {year}:
                 raise ValueError(f"{where}: {text!r} in a file of {year}")
             if heading:

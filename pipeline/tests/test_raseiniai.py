@@ -6,6 +6,7 @@ import json
 from collections import defaultdict
 from dataclasses import replace
 from datetime import date
+from types import SimpleNamespace
 from urllib.parse import unquote
 
 import pytest
@@ -13,6 +14,7 @@ from pdfplumber.utils.exceptions import PdfminerException
 from test_parsers import FIXTURES, fixture
 
 from schedule_pipeline import build, raseiniai, regions, status, tratc
+from schedule_pipeline.aratc import MONTHS
 from schedule_pipeline.build import build_dataset, merge_parts
 from schedule_pipeline.locations import Index
 from schedule_pipeline.model import Area, ParseResult, SourceFile
@@ -253,6 +255,59 @@ def test_a_heading_we_dont_know_or_of_another_year_fails(monkeypatch):
     monkeypatch.setattr(raseiniai, "_eldership", lambda text: None)
     with pytest.raises(ValueError, match="a heading of no eldership we know: 'BETYGALOS SEN"):
         read("2027-betygalos-pak.pdf", "packaging", "Betygalos", 2027)
+
+
+class Page:
+    """A page of lines of words, each line a list of (x, text)."""
+
+    page_number = 1
+
+    def __init__(self, *lines):
+        self.lines = lines
+
+    def extract_words(self):
+        return [
+            {"text": text, "x0": x, "x1": x + 30, "top": 20 * i, "bottom": 20 * i + 10}
+            for i, line in enumerate(self.lines)
+            for x, text in line
+        ]
+
+
+def left(text):
+    """A line of words left of the months."""
+    return [(40 + i, word) for i, word in enumerate(text.split())]
+
+
+def test_headings_left_of_the_months_and_in_other_words():
+    columns = [132 + 50 * i for i in range(12)]
+    dates = [
+        [(40, "Mėnuo"), *zip(columns, MONTHS, strict=True)],
+        [(40, "Mišrios"), *((x, "14") for x in columns)],
+    ]
+
+    def blocks(*lines):
+        lines = [left(line) if isinstance(line, str) else line for line in lines]
+        found = raseiniai._blocks(SimpleNamespace(pages=[Page(*lines)]), "x", 2027)
+        return [(b.eldership, b.places, len(b.rows)) for b in found]
+
+    betygala = ["BETYGALOS SENIŪNIJA", "Armonų k.", *dates]
+    # Not a label of the row of dates above it.
+    assert blocks(*betygala, "GIRKALNIO SENIŪNIJA", "Biliūnų k.", *dates) == [
+        ("Betygalos", "Armonų k.", 1),
+        ("Girkalnio", "Biliūnų k.", 1),
+    ]
+    for heading in (
+        "GIRKALNIO SENIŪNIJOS 2027 m.",
+        "GIRKALNIO SENIŪNIJOJE 2027 m.",
+        "GIRKALNIO SENIŪNIJOS GRAFIKAS 2027 m.",
+        "GIRKALNIO SEN. 2027 m.",
+        "GIRKALNIO SEN.",
+    ):
+        with pytest.raises(ValueError, match="a heading of no eldership we know: 'GIRKALNIO"):
+            blocks(*betygala, heading, "Biliūnų k.", *dates)
+    # Places whose dates weren't read don't go to the next eldership.
+    with pytest.raises(ValueError, match="places without dates: 'Armonų k.'"):
+        blocks("BETYGALOS SENIŪNIJA", "Armonų k.", "GIRKALNIO SENIŪNIJA", "Biliūnų k.", *dates)
 
 
 def test_the_heading_of_another_eldership_fails():

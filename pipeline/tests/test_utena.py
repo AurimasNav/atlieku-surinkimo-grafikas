@@ -422,6 +422,9 @@ def test_a_table_in_another_shape_fails():
         table(streets, mixed, ["Pastaba: kitaip", *[None] * 12])
     with pytest.raises(ValueError, match="a row without places above it"):
         table(mixed)
+    # Two routes, had the streets of the second been missed.
+    with pytest.raises(ValueError, match="a row of household in 'Algirdo g., Lankų g.'"):
+        table(streets, mixed, mixed)
     with pytest.raises(ValueError, match=r"no dates in \['Algirdo g., Lankų g.'\]"):
         table(streets, streets, mixed)
     with pytest.raises(ValueError, match=r"no dates in \['Leliūnų seniūnija'\]"):
