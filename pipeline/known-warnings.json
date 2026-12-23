@@ -554,6 +554,10 @@
     "not a settlement or a street: packaging: Lūšė"
   ],
   "moletai": [
+    "#_ALANTOS_SEN_grafikas.pdf: household: pickups over two days, without which places have which day: shown as text, no dates ('Adomiškėlis, Avilčiai, Antaliežiai, Antakščiai, Galiniai, Ja')",
+    "#_ALANTOS_SEN_grafikas.pdf: household: pickups over two days, without which places have which day: shown as text, no dates ('Pagrindinės gyvenvietės: Alanta')",
+    "household: the # route 'Alantos sen.: Adomiškėlis, Avilčiai, Antaliežiai, Antakščiai' isn't joined to #'s (pickups without dates); left out until #",
+    "household: the # route 'Alantos sen.: Pagrindinės gyvenvietės: Alanta' isn't joined to #'s (pickups without dates); left out until #",
     "not a settlement or a street: glass: Dubingių sen.: Antapusnė",
     "not a settlement or a street: household: Dubingių sen.: Antapusnė",
     "not a settlement or a street: packaging: Dubingių sen.: Antapusnė"
