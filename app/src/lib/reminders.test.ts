@@ -97,6 +97,17 @@ describe('planReminders', () => {
     expect(plan[0].fireAt).toEqual(new Date(2026, 11, 31, 19, 0));
   });
 
+  it('ends with a refresh reminder only while there are more pickups to plan', () => {
+    const types = (areas: Area[], kinds = {}) =>
+      planReminders(areas, { times: [evening], kinds }, new Date(2026, 9, 11)).map((item) => item.type);
+    // Published dates that end have their own notice (schedule-end.ts).
+    expect(types([area('household', ['2026-10-14'])])).toEqual(['pickup']);
+    // An own schedule has dates for about a year, and a re-plan adds more.
+    const own = { ...area('glass', ['2026-10-14']), id: 'custom-glass' };
+    expect(types([own])).toEqual(['pickup', 'refresh']);
+    expect(types([own, area('household', ['2026-10-14'])], { glass: [] })).toEqual(['pickup']);
+  });
+
   it('plans nothing when no area is selected', () => {
     expect(planReminders([], settings, new Date())).toEqual([]);
   });
