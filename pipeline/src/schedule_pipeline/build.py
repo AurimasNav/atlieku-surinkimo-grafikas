@@ -397,7 +397,7 @@ class LastDates:
             for group in ahead
             if group not in gone
         ]
-        for group, rows in gone.items():
+        for group, rows in sorted(gone.items()):
             last = max((d for a in rows for d in a.dates if self.today <= d <= end), default=None)
             if last is None:
                 continue  # none of them has a pickup left this year

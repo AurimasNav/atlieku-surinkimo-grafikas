@@ -88,10 +88,10 @@ def test_the_page_without_this_years_files_gives_the_same_december_as_with_them(
     assert part["areas"] == both["areas"]
     assert part["locations"] == both["locations"]
     assert kept(warnings) == [
-        "household||town: next year's file has replaced 2026's; the pickups of its 15 rows until "
-        "2026-12-23 are kept from the data published before",
         "household||district: next year's file has replaced 2026's; the pickups of its 42 rows "
         "until 2026-12-29 are kept from the data published before",
+        "household||town: next year's file has replaced 2026's; the pickups of its 15 rows until "
+        "2026-12-23 are kept from the data published before",
     ]
     assert not any("no schedule of the" in w for w in warnings)
 
