@@ -14,7 +14,19 @@ import pytest
 from test_ukmerge import DISTRICT_2027, DISTRICT_H2, REGISTRY, TOWN_2027, TOWN_H2, content
 
 import schedule_pipeline
-from schedule_pipeline import build, http, status, ukmerge
+from schedule_pipeline import (
+    anyksciai,
+    build,
+    http,
+    ignalina,
+    jonava,
+    moletai,
+    raseiniai,
+    sirvintos,
+    status,
+    ukmerge,
+    utena,
+)
 from schedule_pipeline.build import LAST_DATES_KEPT, LastDates
 from schedule_pipeline.model import Area, ParseResult, Provider, SourceFile
 
@@ -108,7 +120,10 @@ def test_only_the_group_whose_file_is_gone():
     assert [w.split(":")[0] for w in kept(warnings)] == ["household||district"]
 
 
-def test_a_folder_keeps_them_from_the_site_even_where_a_failure_raises(monkeypatch, tmp_path):
+def test_a_folder_keeps_them_from_the_site_even_where_a_failure_raises(
+    monkeypatch, tmp_path, on_day
+):
+    on_day(TODAY)
     # raseiniai.run, without --published: the site's folder of the same name.
     published = json.dumps(as_published(with_both_years()[0])).encode()
     asked = []
@@ -245,6 +260,93 @@ def test_each_groups_rows_are_told_apart():
         ("glass", "2026-12-29"),
         ("packaging", "2026-12-28"),
     ]
+
+
+def test_a_waste_type_that_moved_to_another_file():
+    # Panevėžio r.: 2026's glass has a file of its own, 2027's is in the packaging file.
+    before = published(
+        area("glass", "Beržų k.", "2026-12-28", files="glass"),
+        area("packaging", "Beržų k.", "2026-12-29", files="packaging"),
+    )
+
+    def packaging(*glass):
+        file, result = next_year("packaging")
+        result.areas.append(area("glass", "Beržų k.", *glass))
+        return [(file, result)]
+
+    parsed = packaging("2027-01-20")
+    _, warnings, _ = stood_in(parsed, lambda: before)
+    kept_files = {
+        f.file_group: [(a.kind, *map(str, a.dates)) for a in r.areas] for f, r in parsed[:2]
+    }
+    assert kept_files == {
+        "glass": [("glass", "2026-12-28")],
+        "packaging": [("packaging", "2026-12-29")],
+    }
+    assert len(kept(warnings)) == len(warnings) == 2
+    # Its days of this year are in the file it moved to: those count.
+    rows, warnings, _ = stood_in(packaging("2026-12-30", "2027-01-20"), lambda: before)
+    assert (rows, warnings) == ({}, [])
+
+
+def test_a_type_of_another_place_doesnt_stand_for_it():
+    before = published(area("glass", "Beržų k.", "2026-12-28", files="glass|Biržų r."))
+    parsed = [next_year("glass", municipality="Pasvalio r.")]
+    rows, warnings, _ = stood_in(parsed, lambda: before)
+    assert rows == {}
+    assert warnings == ["glass|Pasvalio r.: no schedule for 2026, and none was published before"]
+
+
+def test_a_file_without_dates_is_no_file_of_next_year():
+    # Its rows are rules ("each Monday"): nothing says of which year.
+    file, result = next_year()
+    for row in result.areas:
+        row.dates = set()
+    before = published(area("household", "Beržų k.", "2026-12-28"))
+    assert stood_in([(file, result)], lambda: before)[:2] == ({}, [])
+
+
+@pytest.mark.parametrize("module", [sirvintos, ignalina])
+def test_the_file_that_stands_in_is_of_this_year(module):
+    """Širvintų r.'s and Ignalinos r.'s files are joined by the period each says it has."""
+    file = module.ScheduleFile("household", "https://acme.lt/2027.pdf", "2027.pdf")
+    file.start, file.end = date(2027, 1, 1), date(2027, 12, 31)
+    before = published(area("household", "Beržų k.", "2026-12-28"))
+    parsed = [(file, next_year()[1])]
+    stood_in(parsed, lambda: before)
+    (kept_file, _), (next_file, _) = parsed
+    assert (kept_file.start, kept_file.end) == (date(2026, 1, 1), date(2026, 12, 31))
+    assert (next_file.start, next_file.end) == (date(2027, 1, 1), date(2027, 12, 31))
+
+
+ELDERSHIP_FILES = [
+    (anyksciai, [("household", group) for group in anyksciai.KINDS]),
+    (jonava, [("household", group) for group in jonava.SECTIONS]),
+    (moletai, [("household", group) for group in moletai.ELDERSHIPS | {moletai.TOWN}]),
+    (
+        raseiniai,
+        [(kind, group) for group in raseiniai.ELDERSHIPS for kind in ("household", "packaging")]
+        + [("green", "")],
+    ),
+    (utena, [("household", group) for group in utena.GROUPS.values()]),
+]
+
+
+@pytest.mark.parametrize(("module", "files"), ELDERSHIP_FILES)
+def test_a_reader_says_a_schedule_is_missing_only_without_a_newer_one(module, files):
+    def warnings(year):
+        page = [
+            module.ScheduleFile(
+                kind, f"https://acme.lt/{kind}{n}", f"{n}.pdf", group=group, year=year
+            )
+            for n, (kind, group) in enumerate(files)
+        ]
+        found = module.select_files(page, TODAY)[1]
+        return [w for w in found if "schedule" in w and "for 2026 on the page" in w]
+
+    assert len(warnings(2025)) == len(files)  # last year's files alone: this year's is missing
+    assert warnings(2026) == []
+    assert warnings(2027) == []  # this year's pickups are kept (build.LastDates)
 
 
 def test_a_published_row_says_whose_it_is():
