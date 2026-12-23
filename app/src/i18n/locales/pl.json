@@ -200,7 +200,7 @@
     "bodyNow": "Wystaw pojemniki teraz.",
     "refreshTitle": "Twój harmonogram się kończy",
     "refreshBody": "Otwórz aplikację, aby wczytała nowy harmonogram.",
-    "endTitle": "Brak terminów odbioru po {{date}}",
+    "endTitle": "Nie ma jeszcze terminów odbioru po {{date}}",
     "endBody": "{{what}}: później nie będzie przypomnień, dopóki nie ukaże się nowy harmonogram. Otwórz aplikację, aby sprawdzić, czy już jest.",
     "done": "Już wystawione",
     "snoozeHour": "Za godzinę",

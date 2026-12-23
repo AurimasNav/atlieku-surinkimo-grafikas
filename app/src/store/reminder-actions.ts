@@ -2,15 +2,15 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
 import { doneKey, NO_ACTIONS, type Pickup, type PlannedReminder, pruneActions, type ReminderActions } from '@/lib/reminders';
-import { endKey, type EndNotice, type ToldEnd } from '@/lib/schedule-end';
+import { type EndNotice, type KnownEnd, sameEnd } from '@/lib/schedule-end';
 import { storage } from '@/lib/storage';
 
 type ReminderActionsState = ReminderActions & {
   /** The notices that a schedule ends, planned or shown (lib/schedule-end.ts). */
-  ends: ToldEnd[];
+  ends: KnownEnd[];
   planEnd: (notice: EndNotice) => void;
   /** Keeps only these. */
-  keepEnds: (ends: ToldEnd[]) => void;
+  keepEnds: (ends: KnownEnd[]) => void;
   /** "Bins are out": the pickup's remaining reminders are skipped. */
   markDone: (pickup: Pickup) => void;
   undoDone: (pickup: Pickup) => void;
@@ -30,11 +30,12 @@ export const useReminderActions = create<ReminderActionsState>()(
       ...NO_ACTIONS,
       ends: [],
       planEnd: ({ fireAt, ends }) =>
-        set((state) => {
-          const keys = new Set(ends.map(endKey));
-          const at = fireAt.toISOString();
-          return { ends: [...state.ends.filter(({ key }) => !keys.has(key)), ...[...keys].map((key) => ({ key, at }))] };
-        }),
+        set((state) => ({
+          ends: [
+            ...state.ends.filter((known) => !ends.some((end) => sameEnd(known, end))),
+            ...ends.map((end) => ({ ...end, at: fireAt.toISOString() })),
+          ],
+        })),
       keepEnds: (ends) => {
         if (ends.length !== get().ends.length) set({ ends });
       },

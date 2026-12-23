@@ -1,6 +1,6 @@
-import type { PlaceAreas, ReminderSettings } from './reminders';
+import type { ReminderSettings } from './reminders';
 import type { Area } from './schedule';
-import { endKey, planEndNotices } from './schedule-end';
+import { type EndSource, type KnownEnd, planEndNotices, scheduleEnds } from './schedule-end';
 
 const area = (kind: Area['kind'], dates: string[], intervalDays?: number, id: string = kind): Area => ({
   id,
@@ -11,12 +11,12 @@ const area = (kind: Area['kind'], dates: string[], intervalDays?: number, id: st
 });
 const evening = { daysBefore: 1 as const, hour: 19, minute: 0 };
 const settings: ReminderSettings = { times: [evening] };
-const home = (...areas: Area[]): PlaceAreas[] => [{ place: 'home', areas }];
+const home = (...areas: Area[]): EndSource[] => [{ place: 'home', where: 'village', areas }];
 const now = new Date(2026, 11, 1, 8);
 
 /** "<fire time> <kind until last date>…" of each notice. */
-const plan = (sources: PlaceAreas[], at = now, reminder = settings, told: string[] = []) =>
-  planEndNotices(sources, reminder, at, new Set(told)).map(({ fireAt, ends }) => [
+const plan = (sources: EndSource[], at = now, reminder = settings, told: KnownEnd[] = []) =>
+  planEndNotices(scheduleEnds(sources, told), reminder, at, told).map(({ fireAt, ends }) => [
     fireAt.toString().slice(4, 21),
     ...ends.map(({ kind, last }) => `${kind} ${last}`),
   ]);
@@ -65,7 +65,7 @@ describe('planEndNotices', () => {
   });
 
   it('leaves out what the user was told, own schedules, types without dates and those without reminders', () => {
-    const told = endKey({ place: 'home', kind: 'household', last: '2026-12-28' });
+    const told: KnownEnd = { place: 'home', where: 'village', kind: 'household', last: '2026-12-28', at: '' };
     const areas = [
       area('household', ['2026-12-28'], 7),
       area('packaging', ['2026-12-28'], 7, 'custom-packaging'),
@@ -73,9 +73,14 @@ describe('planEndNotices', () => {
       area('food', ['2026-12-28'], 7),
     ];
     expect(plan(home(...areas), now, { times: [evening], kinds: { food: [] } }, [told])).toEqual([]);
-    // The same type at another place, or with a later last date, is another end.
-    expect(plan([...home(...areas), { place: 'cottage', areas: [areas[0]] }], now, { times: [evening], kinds: { food: [] } }, [told])).toHaveLength(1);
-    expect(plan(home(area('household', ['2027-06-28'], 7)), now, settings, [told])).toHaveLength(1);
+    // Another saved place, another address of this one, a week more of dates: another end.
+    const household = (last: string) => area('household', [last], 7);
+    expect(plan([{ place: 'cottage', where: 'village', areas: [areas[0]] }], now, settings, [told])).toHaveLength(1);
+    expect(plan([{ place: 'home', where: 'town', areas: [areas[0]] }], now, settings, [told])).toHaveLength(1);
+    expect(plan(home(household('2027-01-04')), now, settings, [told])).toHaveLength(1);
+    // The last date moved by some days: the same one.
+    expect(plan(home(household('2027-01-03')), now, settings, [told])).toEqual([]);
+    expect(plan(home(household('2026-12-22')), now, settings, [told])).toEqual([]);
   });
 
   it('plans two notices at most, the first ones', () => {

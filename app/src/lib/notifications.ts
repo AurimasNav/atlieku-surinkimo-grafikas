@@ -11,12 +11,13 @@ import { updateWidgets } from '@/widget/update';
 import { describeChanges, type PickupChange } from './changes';
 import { toIsoDate } from './dates';
 import { dayMonth, formatTime, longDate, PUT_OUT_BY } from './format';
+import { kaunoKey } from './kauno';
 import { placeName } from './places';
 import { type PickupData, pickupFromContent } from './reminder-data';
 import { daysAhead, fireTime, MAX_PICKUP_REMINDERS, type Pickup, planReminders, snoozeMinutes } from './reminders';
 import { resolvePlace } from './resolve';
 import { WASTE_KINDS, type WasteKind } from './schedule';
-import { endKey, type EndNotice, planEndNotices, scheduleEnds, type ToldEnd } from './schedule-end';
+import { type EndNotice, type EndSource, type KnownEnd, planEndNotices, sameEnd, scheduleEnds } from './schedule-end';
 
 const CHANNEL_ID = 'pickup-reminders';
 const supported = Platform.OS !== 'web';
@@ -187,8 +188,11 @@ async function replanUntilCurrent(run: Replan): Promise<number> {
 
 const endId = (at: Date | string) => `schedule-end-${new Date(at).getTime()}`;
 
-/** An inexact alarm comes up to an hour late. One still waiting after this was lost (a force stop). */
-const LATE_ALARM_MS = 2 * 60 * 60_000;
+/**
+ * An inexact alarm comes up to an hour late, and a phone maker's battery saver can hold it until
+ * the next morning. One still waiting after this was lost (a force stop deletes the alarms).
+ */
+const LATE_ALARM_MS = 24 * 60 * 60_000;
 
 const pickupPrefix = (pickup: Pickup) => `pickup-${pickup.place ?? ''}-${pickup.date}-`;
 
@@ -205,7 +209,16 @@ async function replanReminders(now: Date): Promise<number> {
   const t = i18n.getFixedT(lang);
   // Every saved place gets reminders; with more than one, each says which place it's for.
   const places = allPlaces(settings).filter((saved) => saved.place);
-  const sources = places.map((saved) => ({ place: saved.id, areas: resolvePlace(data, saved.place, toIsoDate(now)).areas }));
+  const sources = places.map(({ id, place }): EndSource => {
+    const { areas, kinds } = resolvePlace(data, place, toIsoDate(now));
+    // Not one the user said they don't have.
+    const unknown = WASTE_KINDS.filter((kind) => {
+      const status = kinds[kind];
+      return status.status === 'ok' ? !status.area.dates.length : !(status.status === 'none' && status.skipped);
+    });
+    const where = place?.kauno ? kaunoKey(place.kauno) : [place?.locationId, place?.street].filter(Boolean).join('|');
+    return { place: id, where, areas, unknown };
+  });
   const names = new Map(places.map((saved) => [saved.id, placeName(saved, data, now) ?? t('custom.title')]));
   // A "Later" pressed on a reminder of a place removed since goes with the place.
   const kept = snoozed.filter((snooze) => !snooze.pickup.place || names.has(snooze.pickup.place));
@@ -216,17 +229,16 @@ async function replanReminders(now: Date): Promise<number> {
   const existing = new Set(pending.map((request) => request.identifier));
   // The notices whose time has passed have been shown, unless the phone still holds the alarm: one
   // a little late is left to come, one that was lost is planned again.
-  const waiting = ({ at }: ToldEnd) => existing.has(endId(at));
+  const waiting = ({ at }: KnownEnd) => existing.has(endId(at));
   const told = ends.filter((end) => {
     const passed = now.getTime() - new Date(end.at).getTime();
     return passed >= 0 && (!waiting(end) || passed <= LATE_ALARM_MS);
   });
-  // Without data there is no telling whether a schedule still ends then.
-  const standing = data && new Set(scheduleEnds(sources).map(endKey));
+  const standing = scheduleEnds(sources, ends);
   const [toldStill, toldBefore] = [true, false].map((still) =>
-    told.filter(({ key }) => (!standing || standing.has(key)) === still),
+    told.filter((known) => standing.some(({ end }) => sameEnd(known, end)) === still),
   );
-  const notices = planEndNotices(sources, reminder, now, new Set(told.map(({ key }) => key)));
+  const notices = planEndNotices(standing, reminder, now, told);
   const plan = [...reminders, ...notices];
   // The same identifier replaces an existing alarm, including when exact access changed.
   // Include the pickup date to distinguish a morning and the next day's evening reminder.
@@ -321,12 +333,14 @@ async function replanReminders(now: Date): Promise<number> {
         continue;
       }
     }
-    // Leave room under iOS's 64-request limit even with refresh and test alarms.
+    // Leave room under iOS's 64-request limit, whatever else is planned.
     if (obsolete.length && pendingCount > MAX_PICKUP_REMINDERS + 2) await retireOne();
   }
   while (obsolete.length) await retireOne();
-  const planned = new Set([...toldStill.map(({ key }) => key), ...notices.flatMap((notice) => notice.ends.map(endKey))]);
-  useReminderActions.getState().keepEnds(useReminderActions.getState().ends.filter(({ key }) => planned.has(key)));
+  const current = [...toldStill, ...notices.flatMap((notice) => notice.ends)];
+  useReminderActions.getState().keepEnds(
+    useReminderActions.getState().ends.filter((known) => current.some((end) => sameEnd(known, end))),
+  );
   // New dates arrived for all a shown notice was about: it's no longer true.
   for (const at of new Set(toldBefore.map((end) => end.at))) {
     if (!toldStill.some((end) => end.at === at)) await Notifications.dismissNotificationAsync(endId(at)).catch(() => {});

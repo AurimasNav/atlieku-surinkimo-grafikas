@@ -5,9 +5,10 @@ import { WASTE_KINDS } from './schedule';
 
 /**
  * iOS keeps at most 64 pending notifications per app and silently drops the rest.
- * Leave headroom for the final "open the app to refresh" reminder.
+ * Leave headroom for the final "open the app to refresh" reminder, two notices that the dates run
+ * out (lib/schedule-end.ts), a test reminder, and one being replaced.
  */
-export const MAX_PICKUP_REMINDERS = 60;
+export const MAX_PICKUP_REMINDERS = 59;
 
 /** How many reminders one pickup can have, e.g. the evening before and again that morning. */
 export const MAX_REMINDER_TIMES = 3;

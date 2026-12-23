@@ -447,24 +447,24 @@ const EVENING = { daysBefore: 1 as const, hour: 19, minute: 0 };
 
 /** What the phone showed, as "<month>-<day> <hour>:<minute> <title> | <body>". */
 let shown: string[] = [];
-/** The phone's clock reaches `now`: the alarms due by then are shown. */
-const deliver = (now: Date) => {
+/** The phone's clock reaches `now`: the alarms due by then are shown, `late` hours after their time. */
+const deliver = (now: Date, late = 0) => {
   for (const [id, { content, trigger }] of [...mockScheduled]) {
     const { date } = trigger as { date: Date };
-    if (date > now) continue;
+    if (date.getTime() + late * 3_600_000 > now.getTime()) continue;
     mockScheduled.delete(id);
     const at = `${toIsoDate(date).slice(5)} ${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
     shown.push(`${at} ${content.title} | ${(content as { body?: string }).body}`);
   }
 };
-/** Every 12 hours, as in the background, the app re-plans; alarms come on time in between. */
-const live = async (from: string, to: string) => {
+/** Every 12 hours, as in the background, the app re-plans; alarms come in between. */
+const live = async (from: string, to: string, late = 0) => {
   const end = new Date(to);
   for (const now = new Date(from); now <= end; now.setHours(now.getHours() + 12)) {
-    deliver(now);
+    deliver(now, late);
     await syncReminders(new Date(now));
   }
-  deliver(end);
+  deliver(end, late);
 };
 const isNotice = (line: string) => line.includes('No pickup dates');
 const notices = () => shown.filter(isNotice);
@@ -603,17 +603,92 @@ describe('when the published dates run out', () => {
     expect(notices()).toHaveLength(1);
   });
 
-  it('is left to come when the phone delivers it late, and planned again when the phone lost it', async () => {
-    const id = `schedule-end-${new Date('2027-01-06T19:00:00').getTime()}`;
+  // An inexact alarm, or a battery saver that holds it: the app re-plans before the phone gets to it.
+  it.each([0, 1, 3, 6, 10, 14])('comes once when the phone delivers it %i hours late', async (late) => {
+    for (const hour of ['07:30', '10:00', '11:30']) {
+      shown = [];
+      mockScheduled.clear();
+      useReminderActions.setState({ ends: [] });
+      await live(`2027-01-01T${hour}:00`, '2027-01-31T07:00:00', late);
+      expect(notices()).toEqual([notice('01-06 19:00', 'December 30', 'Mixed waste')]);
+    }
+  });
+
+  it('is planned again when the phone lost it', async () => {
     await syncReminders(new Date('2027-01-06T08:00:00'));
-    // An inexact alarm: the app re-plans before the phone gets to it.
-    await syncReminders(new Date('2027-01-06T19:40:00'));
-    expect([...mockScheduled.keys()]).toEqual([id]);
-    // Still not shown the next morning: a force stop deleted the alarm.
-    await syncReminders(new Date('2027-01-07T08:00:00'));
-    expect([...mockScheduled.keys()]).toEqual([`schedule-end-${new Date('2027-01-07T19:00:00').getTime()}`]);
-    await live('2027-01-07T20:00:00', '2027-01-31T07:00:00');
+    // A force stop deletes the alarm, and the request stays listed.
+    await syncReminders(new Date('2027-01-07T18:59:00'));
+    expect([...mockScheduled.keys()]).toEqual([`schedule-end-${new Date('2027-01-06T19:00:00').getTime()}`]);
+    await syncReminders(new Date('2027-01-07T19:01:00'));
+    expect([...mockScheduled.keys()]).toEqual([`schedule-end-${new Date('2027-01-08T19:00:00').getTime()}`]);
+    await live('2027-01-08T20:00:00', '2027-01-31T07:00:00');
     expect(notices()).toHaveLength(1);
+  });
+
+  describe('and the data no longer has a schedule of the type, without new dates for the user', () => {
+    const jan13 = ['2027-01-13', '2027-01-27'];
+    /** Next year's file words the rows anew: the user has to say again which one is theirs. */
+    const reworded: ScheduleData = {
+      ...settlement([row('household', jan13, 14, 'houses'), row('household', jan13, 14, 'flats')]),
+      locations: [
+        { id: 'village', name: 'Kaimas', type: 'k.', district: 'Kaimo', schedule: { household: { candidates: ['houses', 'flats'] } } },
+      ],
+    };
+
+    it.each([
+      ['before the notice', '2027-01-05T07:00:00'],
+      ['after it', '2027-01-07T07:00:00'],
+    ])('it comes once and stays until the user has dates again (%s)', async (_, until) => {
+      await live('2026-12-28T07:00:00', until);
+      useSchedule.setState({ data: reworded });
+      await live(until, '2027-01-12T07:00:00');
+      expect(notices()).toEqual([notice('01-06 19:00', 'December 30', 'Mixed waste')]);
+      expect(mocked.dismissNotificationAsync).not.toHaveBeenCalled();
+      useSettings.getState().choose('household', 'houses');
+      await syncReminders(new Date('2027-01-12T08:00:00'));
+      expect(mocked.dismissNotificationAsync).toHaveBeenCalledTimes(1);
+      expect([...mockScheduled.values()].map(({ content }) => content.title)).toEqual([
+        'Tomorrow, Wednesday, January 13',
+        'Tomorrow, Wednesday, January 27',
+        'No pickup dates after January 27 yet',
+      ]);
+    });
+
+    it('it goes away when the user says they have no such container, or picks another place', async () => {
+      for (const change of [
+        () => useSettings.getState().choose('household', null),
+        () => useSettings.getState().setLocation('elsewhere'),
+      ]) {
+        useSettings.setState({ place: { locationId: 'village', choices: {} } });
+        useSchedule.setState({ data: settlement([household]) });
+        await syncReminders(new Date('2027-01-05T07:00:00'));
+        useSchedule.setState({ data: reworded });
+        await syncReminders(new Date('2027-01-05T08:00:00'));
+        expect(mockScheduled.size).toBe(1);
+        change();
+        await syncReminders(new Date('2027-01-05T09:00:00'));
+        expect(mockScheduled.size).toBe(0);
+      }
+    });
+
+    it('it comes for a Kauno r. container the data leaves out after its last date', async () => {
+      const kauno = { eldership: 'ringaudu', eldershipName: 'Ringaudų sen.', town: 'Karkiškių k.', street: 'Ganyklų g.', house: '2' };
+      const personal = (areas: Area[]): ScheduleData => ({ ...settlement([]), personals: [{ key: kaunoKey(kauno), areas }] });
+      useSettings.setState({ place: { kauno, choices: {} } });
+      useSchedule.setState({ data: personal([row('packaging', ['2026-12-09', '2026-12-30'])]) });
+      await live('2026-12-28T07:00:00', '2026-12-30T19:00:00');
+      useSchedule.setState({ data: personal([]) });
+      await live('2026-12-31T07:00:00', '2027-02-28T07:00:00');
+      expect(notices()).toEqual([notice('01-13 19:00', 'December 30', 'Packaging')]);
+    });
+  });
+
+  it('is not repeated when the last date is corrected by a day', async () => {
+    await live('2026-12-28T07:00:00', '2027-01-07T07:00:00');
+    useSchedule.setState({ data: settlement([row('household', ['2026-12-16', '2026-12-31'], 14)]) });
+    await live('2027-01-07T08:00:00', '2027-02-28T07:00:00');
+    expect(notices()).toHaveLength(1);
+    expect(mocked.dismissNotificationAsync).not.toHaveBeenCalled();
   });
 
   it('waits for the permission', async () => {
@@ -630,7 +705,9 @@ describe('when the published dates run out', () => {
     await live('2026-12-28T07:00:00', '2027-01-07T07:00:00');
     const { partialize } = useReminderActions.persist.getOptions();
     expect(partialize?.(useReminderActions.getState())).toMatchObject({
-      ends: [{ key: 'home|household|2026-12-30', at: new Date('2027-01-06T19:00:00').toISOString() }],
+      ends: [
+        { place: 'home', where: 'village', kind: 'household', last: '2026-12-30', at: new Date('2027-01-06T19:00:00').toISOString() },
+      ],
     });
   });
 
@@ -638,7 +715,7 @@ describe('when the published dates run out', () => {
     await live('2026-12-28T07:00:00', '2027-01-07T07:00:00');
     useSchedule.setState({ data: settlement([row('household', ['2027-12-29'], 14)]) });
     await syncReminders(new Date('2027-01-07T08:00:00'));
-    expect(useReminderActions.getState().ends.map(({ key }) => key)).toEqual(['home|household|2027-12-29']);
+    expect(useReminderActions.getState().ends.map(({ last }) => last)).toEqual(['2027-12-29']);
   });
 });
 
@@ -674,8 +751,8 @@ describe('the text of a reminder', () => {
 
   it.each([
     ['en', 'No pickup dates after January 1 yet'],
-    ['lt', 'Po sausio 1 d. išvežimo datų dar nėra'],
-    ['pl', 'Brak terminów odbioru po 1 stycznia'],
+    ['lt', 'Dar nėra išvežimo datų po sausio 1 d.'],
+    ['pl', 'Nie ma jeszcze terminów odbioru po 1 stycznia'],
     ['ru', 'После 1 января дат вывоза пока нет'],
   ] as const)('names the last date when there are no more (%s)', async (language, title) => {
     useSettings.setState({ language });

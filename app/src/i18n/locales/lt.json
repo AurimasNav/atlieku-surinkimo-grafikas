@@ -200,7 +200,7 @@
     "bodyNow": "Konteinerius išstumkite dabar.",
     "refreshTitle": "Jūsų grafikas baigiasi",
     "refreshBody": "Atidarykite programėlę, kad ji įkeltų naują grafiką.",
-    "endTitle": "Po {{date}} išvežimo datų dar nėra",
+    "endTitle": "Dar nėra išvežimo datų po {{date}}",
     "endBody": "{{what}}: vėliau priminimų negausite, kol nebus paskelbtas naujas grafikas. Atidarykite programėlę ir patikrinkite, ar jis jau yra.",
     "done": "Jau išstūmiau",
     "snoozeHour": "Po valandos",
