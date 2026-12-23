@@ -711,6 +711,10 @@
     "not a settlement or a street: packaging: Šeduvos miesto sen.: Sausio 13-osios g."
   ],
   "raseiniai": [
+    "glass: the # route 'Raseinių miesto sen.: Aguonų g., Algirdo g., Alyvų g., Ančak' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'Raseinių miesto sen.: Aguonų g., Algirdo g., Alyvų g., Ančak' has no dates for #",
+    "glass: the # route 'Raseinių miesto sen.: Akacijų g., Aušros tak., Bažnyčios g. ' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'Raseinių miesto sen.: Akacijų g., Aušros tak., Bažnyčios g. ' has no dates for #",
     "not a settlement or a street: glass: Raseinių m.: Pašlaitės g. 0",
     "not a settlement or a street: glass: Raseinių miesto sen.: SB \"Dubysa\" ir \"Reizgupis\"",
     "not a settlement or a street: glass: Raseinių sen.: SB \"Prabauda\"",
@@ -723,7 +727,11 @@
     "not a settlement or a street: household: Raseinių sen.: SB \"Rakava\"",
     "not a settlement or a street: packaging: Raseinių m.: Pašlaitės g. 0",
     "not a settlement or a street: packaging: Raseinių miesto sen.: SB \"Dubysa\" ir \"Reizgupis\"",
-    "not a settlement or a street: packaging: Raseinių sen.: SB \"Prabauda\""
+    "not a settlement or a street: packaging: Raseinių sen.: SB \"Prabauda\"",
+    "packaging: the # route 'Raseinių miesto sen.: Aguonų g., Algirdo g., Alyvų g., Ančak' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'Raseinių miesto sen.: Aguonų g., Algirdo g., Alyvų g., Ančak' has no dates for #",
+    "packaging: the # route 'Raseinių miesto sen.: Akacijų g., Aušros tak., Bažnyčios g. ' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'Raseinių miesto sen.: Akacijų g., Aušros tak., Bažnyčios g. ' has no dates for #"
   ],
   "rietavas": [
     "<file> [Rietavas #] row #: shared containers; not read",

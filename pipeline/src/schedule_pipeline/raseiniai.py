@@ -6,11 +6,12 @@ Its page lists a PDF per eldership and kind under a heading of the kind ("Mišri
 atliekų surinkimas Raseinių rajono seniūnijose:", "Pakuočių atliekų surinkimas ..."), each
 linked by the eldership's name ("Betygalos seniūnija", "Raseinių miesto seniūnija"), and one
 green waste file for the municipality ("Biologiškai skaidžių atliekų surinkimo grafikas 2026
-metams"). The files are found by these texts. The PDFs say no year: a file's year is the one of
-its folder ("2026 metų atliekų surinkimo grafikai/") or, for a file put elsewhere ("Raseinių m.
-MKA.pdf"), of the workbook Excel printed it from, which is the PDF's title ("2026 metų UAB RKP
-atliekų surinkimo grafikas.xlsx"). Bulky and hazardous waste, collected by registration, isn't
-read. A new year's files are expected in December.
+metams"). The files are found by these texts. A file's year is the one of its folder ("2026 metų
+atliekų surinkimo grafikai/") or, for a file put elsewhere ("Raseinių m. MKA.pdf"), of the
+workbook Excel printed it from, which is the PDF's title ("2026 metų UAB RKP atliekų surinkimo
+grafikas.xlsx"). The 2026 files print no year; the 2027 ones do, in their headings ("BETYGALOS
+SENIŪNIJA 2027 m."), which must be the file's. Bulky and hazardous waste, collected by
+registration, isn't read. A new year's files are expected in December.
 
 A file is a block per route, printed from a spreadsheet:
 
@@ -236,9 +237,12 @@ def _years(text: str) -> set[int]:
 
 def _eldership(text: str) -> str | None:
     """The register's eldership a link or a heading names: "Betygalos seniūnija", "Raseinių
-    miesto seniūnija", "ARIOGALOS M. SENIŪNIJA", "RASEINIŲ MIESTO SENIŪNIJA:"."""
+    miesto seniūnija", "ARIOGALOS M. SENIŪNIJA 2027 m.", "RASEINIŲ MIESTO SENIŪNIJA:"."""
     match = re.fullmatch(
-        r"(?P<name>\w+)\s+(?:(?P<town>m\.|miesto)\s+)?seniūnija\s*:?", clean_text(text), re.I
+        r"(?P<name>\w+)\s+(?:(?P<town>m\.|miesto)\s+)?seniūnija"
+        r"(?:\s+20\d{2}(?:\s*m\.?|\s+met\w+)?)?\s*:?",
+        clean_text(text),
+        re.I,
     )
     if not match:
         return None
@@ -382,8 +386,11 @@ _DAYS = re.compile(r"\d{1,2}(?:[;,]\d{1,2})*[;,]?")
 # A place or a street with its type ("Armonų k.,", "Dvarviečių vs.", "Aguonų g.,"), or a garden
 # community: a line of places, never a label of a row of dates.
 _PLACE_WORD = re.compile(rf"\b(?:k|vs|mstl|m|{_STREET_TYPES})\.|bendrij", re.I)
-# Titles above the blocks (folded): "Biologiškai skaidžių atliekų surinkimo grafikas".
+# Titles above the blocks (folded): "Biologiškai skaidžių atliekų surinkimo grafikas 2027 m.".
 _TITLE = re.compile(r"\bgrafikas\b")
+# The word of an eldership's heading (folded), in any form: "seniūnija", "seniūnijos", "sen.". A
+# line with it is a heading, never places or the label of a row.
+_HEADING = re.compile(r"\bsen(?:iunij\w*)?\b")
 # A row's waste type by the words of its label (folded).
 _ROW_WORDS: tuple[tuple[Kind, tuple[str, ...]], ...] = (
     ("glass", ("stikl",)),
@@ -526,9 +533,11 @@ class _Block:
         return result
 
 
-def _blocks(pdf, name: str) -> list[_Block]:
-    """The routes of a file. Strict: months out of order, a cell of a month that isn't days,
-    places without dates, dates without places and a file without a block raise ValueError."""
+def _blocks(pdf, name: str, year: int) -> list[_Block]:
+    """The routes of a file of `year`. Strict: months out of order, a cell of a month that isn't
+    days, places without dates, dates without places, a heading that isn't an eldership's in the
+    words we know, a heading or a title of another year and a file without a block raise
+    ValueError."""
     blocks: list[_Block] = []
     block: _Block | None = None
     eldership: str | None = None  # of the last heading
@@ -536,13 +545,16 @@ def _blocks(pdf, name: str) -> list[_Block]:
     for page in pdf.pages:
         where = f"{name} page {page.page_number}"
         for line in _lines(page):
-            if block and block.add(line):
+            text = clean_text(line.text)
+            heading, title = _HEADING.search(fold(text)), _TITLE.search(fold(text))
+            if block and not heading and block.add(line):
                 continue
             block = None
-            text = clean_text(line.text)
-            if (found := _eldership(text)) or re.search(r"seniūnija\s*:?$", text, re.I):
-                if not found:
-                    raise ValueError(f"{where}: an eldership the register doesn't have: {text!r}")
+            if (heading or title) and _years(text) - {year}:
+                raise ValueError(f"{where}: {text!r} in a file of {year}")
+            if heading:
+                if not (found := _eldership(text)):
+                    raise ValueError(f"{where}: a heading of no eldership we know: {text!r}")
                 if pending:
                     raise ValueError(f"{where}: places without dates: {pending[0][:80]!r}")
                 eldership = found
@@ -554,7 +566,7 @@ def _blocks(pdf, name: str) -> list[_Block]:
                 block = _Block(eldership, clean_text(" ".join(pending)), where, columns)
                 blocks.append(block)
                 pending = []
-            elif not _TITLE.search(fold(text)):
+            elif not title:
                 pending.append(text)
     if pending:
         raise ValueError(f"{name}: places without dates: {pending[0][:80]!r}")
@@ -566,8 +578,9 @@ def _blocks(pdf, name: str) -> list[_Block]:
 def parse_file(source: SourceFile, content: bytes) -> ParseResult:
     """The schedules of a file's routes: one per waste type of a route, named after the route's
     eldership and places ("Betygalos sen.: Armonų k., ..."). The year is the file's (its folder),
-    which the title of the PDF, if it has one, must agree with. A heading of another eldership
-    than the link's, or a waste type the file's kind doesn't have, raises ValueError."""
+    which the title of the PDF, if it has one, and the years it prints (_blocks) must agree with.
+    A heading of another eldership than the link's, or a waste type the file's kind doesn't have,
+    raises ValueError."""
     if not content:
         raise ValueError(f"{source.file_name}: not downloaded")
     allowed = FILE_KINDS[source.kind]
@@ -581,7 +594,7 @@ def parse_file(source: SourceFile, content: bytes) -> ParseResult:
         year = year or title
         if not year:
             raise ValueError(f"{source.file_name}: no year")
-        blocks = _blocks(pdf, source.file_name)
+        blocks = _blocks(pdf, source.file_name, year)
     areas: dict[str, Area] = {}
     warnings: list[str] = []
     for block in blocks:
