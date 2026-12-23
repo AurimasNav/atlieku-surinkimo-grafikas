@@ -240,11 +240,8 @@
   ],
   "kazluruda": [],
   "kedainiai": [
-    "Vilainių seniūnija (#) row #: the file cuts off the packaging places after 'kūnai, Užvalkų k., Valkaičiai, Vilainiai'",
     "glass: the # route 'Akademija, Aušra, Ąžuolaičiai, Dotnuva, Gėlainiai, Ramėnai, ' doesn't match one # route; its dates are left out until #",
     "glass: the # route 'Akademija, Aušra, Ąžuolaičiai, Dotnuva, Gėlainiai, Ramėnai, ' has no dates for #",
-    "glass: the # route 'Apytalaukis, Aristava, Aristavėlė, Bičkai, Bubliai, Būdai, D' doesn't match one # route; its dates are left out until #",
-    "glass: the # route 'Apytalaukis, Aristava, Aristavėlė, Bičkai, Bubliai, Būdai, D' has no dates for #",
     "glass: the # route 'Beržai, Bokštai, Akademija (Geležinkelio stotis), Jaunakaimi' doesn't match one # route; its dates are left out until #",
     "glass: the # route 'Beržai, Bokštai, Akademija (Geležinkelio stotis), Jaunakaimi' has no dates for #",
     "household: the # route 'Akademija, Aušra, Ąžuolaičiai, Dotnuva, Gėlainiai, Ramėnai, ' doesn't match one # route; its dates are left out until #",
@@ -265,8 +262,6 @@
     "not a settlement or a street: packaging: Vilainių sen.: Užvalkų k.",
     "packaging: the # route 'Akademija, Aušra, Ąžuolaičiai, Dotnuva, Gėlainiai, Ramėnai, ' doesn't match one # route; its dates are left out until #",
     "packaging: the # route 'Akademija, Aušra, Ąžuolaičiai, Dotnuva, Gėlainiai, Ramėnai, ' has no dates for #",
-    "packaging: the # route 'Apytalaukis, Aristava, Aristavėlė, Bičkai, Bubliai, Būdai, D' doesn't match one # route; its dates are left out until #",
-    "packaging: the # route 'Apytalaukis, Aristava, Aristavėlė, Bičkai, Bubliai, Būdai, D' has no dates for #",
     "packaging: the # route 'Beržai, Bokštai, Akademija (Geležinkelio stotis), Jaunakaimi' doesn't match one # route; its dates are left out until #",
     "packaging: the # route 'Beržai, Bokštai, Akademija (Geležinkelio stotis), Jaunakaimi' has no dates for #"
   ],
