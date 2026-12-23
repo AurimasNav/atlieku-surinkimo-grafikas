@@ -805,7 +805,8 @@ def refused(url, timeout=0):
     raise OSError("HTTP Error 403: Forbidden")
 
 
-def test_main_writes_the_folder(tmp_path, monkeypatch):
+def test_main_writes_the_folder(tmp_path, monkeypatch, on_day):
+    on_day(TODAY)
     monkeypatch.setattr(sirvintos.http, "get", serve)
     assert sirvintos.main(["--out", str(tmp_path)]) == 0
     data = json.loads((tmp_path / "schedule.json").read_text(encoding="utf-8"))

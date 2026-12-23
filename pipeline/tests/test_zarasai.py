@@ -1647,7 +1647,8 @@ def test_published_folder_and_its_metrics(part, tmp_path):
     ]
 
 
-def test_main_writes_the_folder(scan, tmp_path, monkeypatch):
+def test_main_writes_the_folder(scan, tmp_path, monkeypatch, on_day):
+    on_day(TODAY)
     monkeypatch.setattr(zarasai.http, "get", serve)
     assert zarasai.main(["--out", str(tmp_path)]) == 0
     data = json.loads((tmp_path / "schedule.json").read_text(encoding="utf-8"))
