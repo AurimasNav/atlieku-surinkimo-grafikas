@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, IconButton, ListRow, ScreenHeader } from '@/components/ui';
 import { toIsoDate } from '@/lib/dates';
 import { placeLabel, resolvePlace } from '@/lib/resolve';
+import { locationArea } from '@/lib/schedule';
 import { useSchedule } from '@/store/schedule';
 import { allPlaces, type SavedPlace, useSettings } from '@/store/settings';
 import { fonts, radius, spacing, useTheme } from '@/theme';
@@ -25,12 +26,14 @@ export default function Places() {
   const today = toIsoDate(new Date());
 
   const describe = (saved: SavedPlace) => {
-    const label = placeLabel(saved.place, resolvePlace(data, saved.place, today));
+    const resolved = resolvePlace(data, saved.place, today);
+    const label = placeLabel(saved.place, resolved);
+    const municipality = resolved.location && locationArea(data?.providers, resolved.location)[1];
     const own = saved.place?.custom && Object.keys(saved.place.custom).length ? t('custom.title') : undefined;
     const official = label.name ?? own;
     return {
       title: saved.name ?? official ?? t('places.new'),
-      subtitle: [saved.name && official, label.detail].filter(Boolean).join(' · ') || undefined,
+      subtitle: [saved.name && official, label.detail, municipality].filter(Boolean).join(' · ') || undefined,
     };
   };
   const startEditing = (saved: SavedPlace) => {

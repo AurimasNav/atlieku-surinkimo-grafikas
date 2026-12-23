@@ -2,6 +2,8 @@
  * The setup screens together, with the real router: search a place, answer what it asks, and
  * finish. Network, notifications and native pickers are stubbed; the data is made up.
  */
+import Places from '@/app/places';
+import ChooseAddress from '@/app/setup/address';
 import ChooseRow from '@/app/setup/choose/[kind]';
 import SetupDone from '@/app/setup/done';
 import ChooseLocation from '@/app/setup/location';
@@ -76,6 +78,7 @@ const routes = {
   _layout: () => <Stack screenOptions={{ headerShown: false }} />,
   index: () => null,
   'setup/location': ChooseLocation,
+  'setup/address': ChooseAddress,
   'setup/street': ChooseStreet,
   'setup/choose/[kind]': ChooseRow,
   'setup/done': SetupDone,
@@ -134,6 +137,61 @@ it('asks for the street and the row when the place has several', async () => {
   expect(useSettings.getState().place).toMatchObject({ locationId: 'pikeliskes', street: 'lauko', choices: { packaging: 'p2' } });
 });
 
+it('takes the street typed with the place to the street step', async () => {
+  const router = await renderRouter(routes, { initialUrl: '/setup/location' });
+  await search('Pikeliškių k., Lauko g. 5');
+  await press('Pikeliškės');
+
+  expect(router.getPathname()).toBe('/setup/street');
+  expect(screen.getByDisplayValue('Lauko g.')).toBeOnTheScreen();
+  expect(screen.queryByText('Miško g.')).toBeNull();
+  await press('Lauko g.');
+  expect(useSettings.getState().place).toMatchObject({ locationId: 'pikeliskes', street: 'lauko' });
+});
+
+it('lists all streets when the one typed with the place is not one of them', async () => {
+  await renderRouter(routes, { initialUrl: '/setup/location' });
+  await search('Pikeliškės, Ganyklų g.');
+  await press('Pikeliškės');
+  expect(screen.getByText('Lauko g.')).toBeOnTheScreen();
+  expect(screen.getByText('Miško g.')).toBeOnTheScreen();
+});
+
+describe('two villages of the same name and eldership', () => {
+  const upyna = (id: string, provider: string, more = {}) => ({ id, name: 'Upyna', type: 'k.', district: 'Upynos', provider, ...more });
+  const providers = [
+    { id: 'silale', name: 'ŠK', url: '', municipality: 'Šilalės r.' },
+    { id: 'telsiai', name: 'TK', url: '' },
+    { id: 'older', name: 'OK', url: '' },
+  ];
+  beforeEach(() => {
+    const places = [upyna('u1', 'silale'), upyna('u2', 'telsiai', { municipality: 'Telšių r.' }), upyna('u3', 'older')];
+    useSchedule.setState({ data: { ...data, providers, locations: places } });
+  });
+
+  it('are told apart by their municipality, if the data says it', async () => {
+    await renderRouter(routes, { initialUrl: '/setup/location' });
+    await search('Upyna');
+    expect(await screen.findByText('Upynos sen. · Šilalės r. · k.')).toBeOnTheScreen();
+    expect(screen.getByText('Upynos sen. · Telšių r. · k.')).toBeOnTheScreen();
+    expect(screen.getByText('Upynos sen. · k.')).toBeOnTheScreen();
+  });
+
+  it('are told apart when found by location, and in the list of places', async () => {
+    mockLocateHome.mockResolvedValue({ ok: true, address: { locationId: 'u2', streetLabel: 'Sodų g.', number: '5' }, street: 'ok' });
+    await renderRouter(routes, { initialUrl: '/setup/location' });
+    await press(i18n.t('setup.useLocation'));
+    expect(await screen.findByText('Upyna, Upynos sen. · Telšių r.')).toBeOnTheScreen();
+
+    const saved = (id: string, locationId: string) => ({ id, name: undefined, place: { locationId, choices: {} } });
+    useSettings.setState({ place: { locationId: 'u1', choices: {} }, otherPlaces: [saved('b', 'u2'), saved('c', 'u3')] });
+    await renderRouter({ ...routes, places: Places }, { initialUrl: '/places' });
+    expect(screen.getByText('Upynos sen. · Šilalės r.')).toBeOnTheScreen();
+    expect(screen.getByText('Upynos sen. · Telšių r.')).toBeOnTheScreen();
+    expect(screen.getByText('Upynos sen.')).toBeOnTheScreen();
+  });
+});
+
 it('offers to ask for the area when nothing is found', async () => {
   await renderRouter(routes, { initialUrl: '/setup/location' });
   await search('Visaginas');
@@ -173,14 +231,12 @@ it('says that Panevėžys city is not covered, but not for the district', async 
   await search('Panevėžys');
   expect(await screen.findByText(i18n.t('setup.locationPanevezysCity'))).toBeOnTheScreen();
   expect(screen.queryByText(i18n.t('setup.locationNone', { areas: i18n.t('coverage.areas') }))).toBeNull();
-  // The district is covered: the villages of Panevėžio sen., without the hint, and for the
-  // district's name the list of covered areas.
-  await search('Panevėžio');
-  expect(await screen.findByText('Berniūnai')).toBeOnTheScreen();
-  expect(screen.queryByText(i18n.t('setup.locationPanevezysCity'))).toBeNull();
-  await search('Panevėžio r.');
-  expect(await screen.findByText(i18n.t('setup.locationNone', { areas: i18n.t('coverage.areas') }))).toBeOnTheScreen();
-  expect(screen.queryByText(i18n.t('setup.locationPanevezysCity'))).toBeNull();
+  // The district is covered: its villages, without the hint.
+  for (const district of ['Panevėžio', 'Panevėžio r.']) {
+    await search(district);
+    expect(await screen.findByText('Berniūnai')).toBeOnTheScreen();
+    expect(screen.queryByText(i18n.t('setup.locationPanevezysCity'))).toBeNull();
+  }
 });
 
 describe('a town of the Kauno švara data', () => {
@@ -229,5 +285,26 @@ describe('a town of the Kauno švara data', () => {
     await screen.findByText('Žiežmariai · Žiežmarių sen. · Kaišiadorių r.');
     await press(i18n.t('setup.useLocation'));
     expect(await screen.findByText('Žiežmarių mstl., Žiežmarių sen. · Kaišiadorių r.')).toBeOnTheScreen();
+  });
+
+  it('takes the street typed with the town to the address step, once', async () => {
+    const addresses = { schemaVersion: 1, eldership: 'ringaudu', towns: { 'Ringaudų k.': { 'Ganyklų g.': { '2': [], '4': [] }, 'Sodų g.': { '1': [] } } } };
+    const headers = { get: (): null => null };
+    globalThis.fetch = jest.fn(async (url: string) => ({
+      ok: true,
+      status: 200,
+      json: async () => (String(url).endsWith('kauno-r/schedule.json') ? index : addresses),
+      headers,
+    })) as unknown as typeof fetch;
+    const router = await renderRouter(routes, { initialUrl: '/setup/location' });
+    await search('Ringaudai, Ganyklų g. 2');
+    await press('Ringaudų k.');
+    expect(router.getPathname()).toBe('/setup/address');
+    expect(await screen.findByDisplayValue('Ganyklų g.')).toBeOnTheScreen();
+    expect(screen.queryByText('Sodų g.')).toBeNull();
+    await press('Ganyklų g.');
+    // The house step starts empty: every house of the street.
+    expect(screen.queryByDisplayValue('Ganyklų g.')).toBeNull();
+    expect(screen.getByText('4')).toBeOnTheScreen();
   });
 });

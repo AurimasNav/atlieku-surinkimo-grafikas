@@ -12,7 +12,6 @@ import {
   kaunoTowns,
   loadKaunoAddress,
   municipalityOf,
-  searchKaunoTowns,
 } from './kauno';
 import { ekonovusLinkKinds, type Place, placeLabel, resolvePlace, sourcePages, sourcePageUrl, visibleKinds } from './resolve';
 import type { ScheduleData } from './schedule';
@@ -51,49 +50,7 @@ describe('Kauno r. addresses', () => {
     expect(kaunoPersonal({ ...index, areas }, addresses, address)).toBeUndefined();
   });
 
-  it('finds towns without diacritics, by town or eldership', () => {
-    const towns = kaunoTowns(index);
-    expect(searchKaunoTowns(towns, 'karkisk').map((t) => t.town)).toEqual(['Karkiškių k.']);
-    expect(searchKaunoTowns(towns, 'ringaud').map((t) => t.town)).toEqual(['Ringaudų k.', 'Karkiškių k.']);
-    expect(searchKaunoTowns(towns, '')).toEqual([]);
-  });
-
-  it('finds towns by their name in the Address Register', () => {
-    // As kauno-r/schedule.json writes them: genitive and type, and the register's name.
-    const towns = kaunoTowns({
-      ...index,
-      elderships: [
-        { id: 'akademijos', name: 'Akademijos sen.', towns: ['Akademijos mstl.'], registerNames: { 'Akademijos mstl.': 'Akademija' } },
-        {
-          id: 'babtu',
-          name: 'Babtų sen.',
-          towns: ['Babtų k.', 'Babtų mstl.', 'Muniškių k.'],
-          registerNames: { 'Babtų k.': 'Babtai', 'Babtų mstl.': 'Babtai', 'Muniškių k.': 'Muniškiai' },
-        },
-        { id: 'uzliedziu', name: 'Užliedžių sen.', towns: ['Kauno raj.', 'Romainių k.'], registerNames: { 'Romainių k.': 'Romainiai' } },
-      ],
-    });
-    const search = (query: string) => searchKaunoTowns(towns, query).map((t) => t.town);
-    expect(search('Akademija')).toEqual(['Akademijos mstl.']);
-    expect(search('akademij')).toEqual(['Akademijos mstl.']);
-    expect(search('Babtai')).toEqual(['Babtų k.', 'Babtų mstl.']);
-    expect(search('muniskiai babtu')).toEqual(['Muniškių k.']);
-    // A match on the register's name counts as the start of the name: Babtai before the
-    // villages of Babtų sen.
-    expect(search('babt')).toEqual(['Babtų k.', 'Babtų mstl.', 'Muniškių k.']);
-    expect(search('romainiai')).toEqual(['Romainių k.']);
-    // The town is still the name the address files use.
-    expect(searchKaunoTowns(towns, 'Akademija')).toEqual([
-      { eldership: 'akademijos', eldershipName: 'Akademijos sen.', town: 'Akademijos mstl.', registerName: 'Akademija' },
-    ]);
-  });
-
-  it('works with data that has no register names', () => {
-    expect(kaunoTowns(index)[0]).toEqual({ eldership: 'ringaudu', eldershipName: 'Ringaudų sen.', town: 'Karkiškių k.' });
-    expect(searchKaunoTowns(kaunoTowns(index), 'Karkiškės')).toEqual([]);
-  });
-
-  it('tells the municipality of a town: Kaišiadorių r., or Kauno r. when the data names none', () => {
+  it('lists the towns with their names in the Address Register and their municipality, if the data has them', () => {
     const towns = kaunoTowns({
       ...index,
       elderships: [
@@ -107,16 +64,16 @@ describe('Kauno r. addresses', () => {
         },
       ],
     });
-    const [ziezmariai] = searchKaunoTowns(towns, 'Žiežmariai');
-    expect(ziezmariai).toEqual({
+    expect(towns[0]).toEqual({ eldership: 'ringaudu', eldershipName: 'Ringaudų sen.', town: 'Karkiškių k.' });
+    expect(municipalityOf(towns[0])).toBe('Kauno r.');
+    expect(towns.at(-1)).toEqual({
       eldership: 'ziezmariu',
       eldershipName: 'Žiežmarių sen.',
       town: 'Žiežmarių mstl.',
       registerName: 'Žiežmariai',
       municipality: 'Kaišiadorių r.',
     });
-    expect(municipalityOf(ziezmariai)).toBe('Kaišiadorių r.');
-    expect(municipalityOf(searchKaunoTowns(towns, 'Karkiškių')[0])).toBe('Kauno r.');
+    expect(municipalityOf(towns.at(-1)!)).toBe('Kaišiadorių r.');
   });
 
   it('gives one schedule per waste type', () => {

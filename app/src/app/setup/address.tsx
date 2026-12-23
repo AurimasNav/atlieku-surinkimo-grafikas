@@ -12,7 +12,7 @@ import {
   type KaunoIndex,
   kaunoPersonal,
 } from '@/lib/kauno';
-import { normalizeForSearch } from '@/lib/schedule';
+import { searchLabels } from '@/lib/words';
 import { useSchedule } from '@/store/schedule';
 import { useSettings } from '@/store/settings';
 import { spacing, useTheme } from '@/theme';
@@ -24,12 +24,11 @@ import { spacing, useTheme } from '@/theme';
 export default function ChooseAddress() {
   const { t } = useTranslation();
   const theme = useTheme();
-  const params = useLocalSearchParams<{ eldership: string; eldershipName: string; town: string }>();
+  const params = useLocalSearchParams<{ eldership: string; eldershipName: string; town: string; street?: string }>();
   const [files, setFiles] = useState<{ index: KaunoIndex; addresses: KaunoAddresses } | null>(null);
   const [failed, setFailed] = useState(false);
   const [street, setStreet] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const deferred = useDeferredValue(query);
+  const [edited, setEdited] = useState<string | null>(null);
 
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -51,11 +50,18 @@ export default function ChooseAddress() {
   const onlyStreet = streets && Object.keys(streets).length === 1 ? Object.keys(streets)[0] : null;
   const chosenStreet = street ?? onlyStreet;
 
-  const options = useMemo(() => {
-    const all = chosenStreet === null ? Object.keys(streets ?? {}) : Object.keys(streets?.[chosenStreet] ?? {});
-    const words = normalizeForSearch(deferred).split(/\s+/).filter(Boolean);
-    return all.filter((option) => words.every((word) => normalizeForSearch(option).includes(word)));
-  }, [streets, chosenStreet, deferred]);
+  // The street typed with the town ("Ringaudai, Ganyklų g."), if it is one of these; once.
+  const typed = useMemo(
+    () => (params.street && chosenStreet === null && searchLabels(Object.keys(streets ?? {}), params.street).length ? params.street : ''),
+    [params.street, chosenStreet, streets],
+  );
+  const query = edited ?? typed;
+  const deferred = useDeferredValue(query);
+
+  const options = useMemo(
+    () => searchLabels(Object.keys((chosenStreet === null ? streets : streets?.[chosenStreet]) ?? {}), deferred),
+    [streets, chosenStreet, deferred],
+  );
 
   const pickHouse = (house: string) => {
     if (!files || chosenStreet === null) return;
@@ -80,7 +86,7 @@ export default function ChooseAddress() {
   const pick = (option: string) => {
     if (chosenStreet === null) {
       setStreet(option);
-      setQuery('');
+      setEdited('');
     } else pickHouse(option);
   };
 
@@ -110,7 +116,7 @@ export default function ChooseAddress() {
           <View style={styles.search}>
             <SearchField
               value={query}
-              onChangeText={setQuery}
+              onChangeText={setEdited}
               placeholder={asksHouse ? t('setup.housePlaceholder') : t('setup.streetPlaceholder')}
             />
           </View>

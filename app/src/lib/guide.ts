@@ -1,6 +1,7 @@
 import { GUIDE_ITEMS } from './guide-items';
 import { isCustomArea, type Place, placeLabel, type Resolved } from './resolve';
-import { normalizeForSearch, WASTE_KINDS, type WasteKind } from './schedule';
+import { WASTE_KINDS, type WasteKind } from './schedule';
+import { normalizeForSearch } from './words';
 
 /**
  * The "Which bin?" sorting guide: where an item goes, for the user's place.

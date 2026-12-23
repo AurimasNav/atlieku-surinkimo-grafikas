@@ -1,0 +1,210 @@
+import { type KaunoIndex, kaunoTowns, municipalityOf } from './kauno';
+import { type FoundPlace, searchPlaces } from './place-search';
+import type { Location, Provider } from './schedule';
+
+const place = (id: string, name: string, type: string, district: string, more: Partial<Location> = {}): Location => ({
+  id,
+  name,
+  type,
+  district,
+  ...more,
+});
+
+// As the data names them: the municipality on the company, or on the place of one with several.
+const providers: Provider[] = [
+  { id: 'nemencine', name: 'NK', url: '', municipality: 'Vilniaus r.' },
+  { id: 'silale', name: 'ŠK', url: '', municipality: 'Šilalės r.' },
+  { id: 'telsiai', name: 'TK', url: '', municipality: 'Telšių r.' },
+  { id: 'alytus', name: 'ARATC', url: '' },
+  { id: 'kazluruda', name: 'KRK', url: '', municipality: 'Kazlų Rūdos sav.' },
+];
+const locations: Location[] = [
+  place('riese', 'Riešė', 'k.', 'Avižienių'),
+  place('riese-vs', 'Riešė', 'vs.', 'Sudervės'),
+  place('didzioji', 'Didžioji Riešė', 'mstl.', 'Riešės'),
+  place('gulbinai', 'Didieji Gulbinai', 'k.', 'Riešės'),
+  place('bajorai', 'Bajorai', 'k.', 'Avižienių'),
+  place('bajoriskes', 'Bajoriškės', 'k.', 'Avižienių'),
+  place('airenai', 'Airėnai', 'k.', 'Dūkštų'),
+  place('airenai-1', 'Airėnai I', 'k.', 'Dūkštų'),
+  place('kelias', 'Ašmenos Kelias', 'k.', 'Medininkų'),
+  place('upyna-s', 'Upyna', 'k.', 'Upynos', { provider: 'silale' }),
+  place('upyna-m', 'Upyna', 'mstl.', 'Upynos', { provider: 'silale' }),
+  place('silale', 'Šilalė', 'm.', 'Šilalės miesto', { provider: 'silale' }),
+  place('kiaukai', 'Kiaukai', 'k.', 'Upynos', { provider: 'silale' }),
+  place('upyna-t', 'Upyna', 'k.', 'Upynos', { provider: 'telsiai' }),
+  place('telsiai', 'Telšiai', 'm.', 'Telšių miesto', { provider: 'telsiai' }),
+  place('gudeliai-a', 'Gudeliai', 'k.', 'Krokialaukio', { provider: 'alytus', municipality: 'Alytaus r.' }),
+  place('gudeliai-v', 'Gudeliai', 'k.', 'Merkinės', { provider: 'alytus', municipality: 'Varėnos r.' }),
+  place('bagotoji', 'Bagotoji', 'k.', 'Kazlų Rūdos', { provider: 'kazluruda' }),
+];
+const data = { locations, providers };
+
+const key = ({ location, kauno }: FoundPlace) => location?.id ?? kauno?.town;
+const search = (query: string, towns = kaunoTowns({ elderships: [] } as unknown as KaunoIndex)) => searchPlaces(data, towns, query);
+const ids = (query: string) => search(query).places.map(key);
+
+describe('a place written as in an address', () => {
+  it('is found by another form of its name', () => {
+    expect(ids('Bajorų k.')[0]).toBe('bajorai');
+    expect(ids('Bajorai')).toEqual(['bajorai']);
+    expect(ids('bajoruose')).toEqual(['bajorai']);
+    expect(ids('Didžiosios Riešės mstl.')[0]).toBe('didzioji');
+    // The name itself first, then the places of the eldership named after it.
+    expect(ids('Riešės k.')).toEqual(['riese', 'riese-vs', 'gulbinai', 'didzioji']);
+  });
+
+  it('is found with its municipality, which narrows the list', () => {
+    expect(ids('Upyna')).toEqual(['upyna-s', 'upyna-m', 'upyna-t']);
+    expect(ids('Upyna, Šilalės r.')).toEqual(['upyna-s', 'upyna-m']);
+    expect(ids('Upynos k., Šilalės r.')).toEqual(['upyna-s', 'upyna-m', 'kiaukai']);
+    expect(ids('Upyna, Telšių r.')).toEqual(['upyna-t']);
+    expect(ids('Upynos k., Upynos sen., Telšių r. sav.')).toEqual(['upyna-t']);
+    expect(ids('Upyna Telšiai')).toEqual(['upyna-t']);
+    expect(ids('Gudeliai, Varėnos rajonas')).toEqual(['gudeliai-v']);
+    expect(ids('Kazlų Rūdos sav., Bagotoji')).toEqual(['bagotoji']);
+  });
+
+  it('is found with its eldership', () => {
+    expect(ids('Gudeliai, Krokialaukio sen.')).toEqual(['gudeliai-a']);
+    expect(ids('Gudeliai Merkinės seniūnija')).toEqual(['gudeliai-v']);
+  });
+
+  it('is not lost because of a municipality or an eldership it is not in', () => {
+    // One no place is in, one it isn't in, and data that doesn't say yet.
+    expect(ids('Gudeliai, Klaipėdos r.')).toEqual(['gudeliai-a', 'gudeliai-v']);
+    expect(ids('Gudeliai, Telšių r.')).toEqual(['gudeliai-a', 'gudeliai-v']);
+    expect(ids('Gudeliai, Upynos sen., Alytaus r.')).toEqual(['gudeliai-a']);
+    const older = { locations: locations.map(({ municipality: _, ...rest }) => rest) };
+    expect(searchPlaces(older, [], 'Upyna, Šilalės r.').places.map(key)).toEqual(['upyna-s', 'upyna-m', 'upyna-t']);
+  });
+
+  it('lists the places of a municipality or an eldership, the one it is named after first', () => {
+    expect(ids('Šilalės r.')).toEqual(['silale', 'kiaukai', 'upyna-s', 'upyna-m']);
+    expect(ids('Riešės sen.')).toEqual(['gulbinai', 'didzioji']);
+  });
+
+  it('puts the type typed first among the places of that name', () => {
+    expect(ids('Upynos mstl., Šilalės r.')).toEqual(['upyna-m', 'upyna-s', 'kiaukai']);
+    expect(ids('Riešė vs.').slice(0, 2)).toEqual(['riese-vs', 'riese']);
+  });
+
+  it('can have a name with a word that otherwise names a street', () => {
+    expect(search('Ašmenos Kelias')).toEqual({ places: [{ location: locations[8] }], street: undefined });
+    expect(ids('Ašmenos kelio k.')).toEqual(['kelias']);
+  });
+});
+
+describe('a street typed with the place', () => {
+  it.each([
+    ['Riešė, Sodų g.', 'Sodų g.'],
+    ['Riešė, Sodų g. 5-12', 'Sodų g.'],
+    ['Sodų g. 5, Riešė', 'Sodų g.'],
+    ['Riešės k., Avižienių sen., Vilniaus r., Sodų g. 5', 'Sodų g.'],
+    ['Sodų gatvė 5, Riešės k., LT-14265 Vilniaus r. sav.', 'Sodų gatvė'],
+    ['Riešė Sodų g.', 'Sodų g.'],
+    ['Riešė, Sodų 5', 'Sodų'],
+    ['Riešė Sodų', 'Sodų'],
+    ['Riešė J. Basanavičiaus g. 5', 'J. Basanavičiaus g.'],
+    ['Riešė Vytauto Didžiojo g. 3', 'Vytauto Didžiojo g.'],
+    ['Riešė, Laisvės a.', 'Laisvės a.'],
+  ])('%s: the place, and %s for the street step', (query, street) => {
+    const found = search(query);
+    expect(key(found.places[0])).toBe('riese');
+    expect(found.street).toBe(street);
+    // Only places of that name, not the others of Riešės sen.
+    expect(found.places.map(key)).not.toContain('gulbinai');
+  });
+
+  it('is not the number of a village', () => {
+    expect(search('Airėnai I Sodų g. 5')).toEqual({ places: [{ location: locations[7] }, { location: locations[6] }], street: 'Sodų g.' });
+    expect(search('Telšiai V. Kudirkos g.')).toMatchObject({ street: 'V. Kudirkos g.' });
+    expect(ids('Telšiai V Kudirkos g.')).toEqual(['telsiai']);
+  });
+
+  it('is not one for a house number or a letter still being typed', () => {
+    expect(search('Riešė 5').street).toBeUndefined();
+    expect(search('Riešė g').street).toBeUndefined();
+    expect(ids('Riešė g')).toEqual(['gulbinai']);
+  });
+
+  it('finds nothing without a place', () => {
+    expect(search('Sodų g. 5')).toEqual({ places: [] });
+    expect(search(' , ')).toEqual({ places: [] });
+  });
+});
+
+describe('a name being typed', () => {
+  it('finds names without diacritics, those that start with it first', () => {
+    expect(ids('ries')).toEqual(['riese', 'riese-vs', 'gulbinai', 'didzioji']);
+    expect(ids('')).toEqual([]);
+  });
+
+  it('puts the names that start with it before another form of it', () => {
+    // "Kala" is also a form of "Kalai", but more likely the start of "Kaladė".
+    const kala = [place('1', 'Kalai', 'k.', 'Upynos'), place('2', 'Kaladė', 'k.', 'Upynos')];
+    const found = (query: string) => searchPlaces({ locations: kala }, [], query).places.map(key);
+    expect(found('kala')).toEqual(['2', '1']);
+    expect(found('kala ')).toEqual(['1', '2']);
+  });
+
+  it('finds a town by its eldership and type, as in "Marijampolės m."', () => {
+    const towns = [
+      place('m1', 'Marijampolė', 'm.', 'Marijampolės miesto'),
+      place('m2', 'Marijampolė', 'k.', 'Viekšnių'),
+      place('m3', 'Mokolai', 'k.', 'Marijampolės miesto'),
+    ];
+    const found = (query: string) => searchPlaces({ locations: towns }, [], query).places.map(key);
+    expect(found('Marijampolės m.')).toEqual(['m1', 'm2', 'm3']);
+    expect(found('Marijampolė')).toEqual(['m1', 'm2', 'm3']);
+  });
+
+  it('searches the places and the municipalities of newer data, not the ones it sorted before', () => {
+    expect(ids('Upyna, Telšių r.')).toEqual(['upyna-t']);
+    const newer = [...locations, place('new', 'Upynėlė', 'k.', 'Upynos', { provider: 'telsiai' })];
+    expect(searchPlaces({ locations: newer, providers }, [], 'upyn').places.map(key)).toContain('new');
+    const renamed = providers.map((p) => (p.id === 'telsiai' ? { ...p, municipality: 'Plungės r.' } : p));
+    expect(searchPlaces({ locations, providers: renamed }, [], 'Upyna, Plungės r.').places.map(key)).toEqual(['upyna-t']);
+  });
+});
+
+describe('the towns of the Kauno švara data', () => {
+  // As kauno-r/schedule.json writes them: genitive and type, and the register's name.
+  const towns = kaunoTowns({
+    elderships: [
+      { id: 'akademijos', name: 'Akademijos sen.', towns: ['Akademijos mstl.'], registerNames: { 'Akademijos mstl.': 'Akademija' } },
+      {
+        id: 'babtu',
+        name: 'Babtų sen.',
+        towns: ['Babtų k.', 'Babtų mstl.', 'Muniškių k.'],
+        registerNames: { 'Babtų k.': 'Babtai', 'Babtų mstl.': 'Babtai', 'Muniškių k.': 'Muniškiai' },
+      },
+      { id: 'uzliedziu', name: 'Užliedžių sen.', towns: ['Kauno raj.', 'Romainių k.'], registerNames: { 'Romainių k.': 'Romainiai' } },
+      { id: 'ringaudu', name: 'Ringaudų sen.', towns: ['Karkiškių k.', 'Ringaudų k.'] },
+      { id: 'ziezmariu', name: 'Žiežmarių sen.', municipality: 'Kaišiadorių r.', towns: ['Žiežmarių mstl.'] },
+    ],
+  } as unknown as KaunoIndex);
+  const found = (query: string) => search(query, towns).places.map(key);
+
+  it('are found by town or eldership, without diacritics', () => {
+    expect(found('karkisk')).toEqual(['Karkiškių k.']);
+    expect(found('ringaud')).toEqual(['Ringaudų k.', 'Karkiškių k.']);
+    expect(found('muniskiai babtu')).toEqual(['Muniškių k.']);
+  });
+
+  it('are found by their name in the Address Register, or without it by another form', () => {
+    expect(found('Akademija')).toEqual(['Akademijos mstl.']);
+    expect(found('akademij')).toEqual(['Akademijos mstl.']);
+    expect(found('babt')).toEqual(['Babtų k.', 'Babtų mstl.', 'Muniškių k.']);
+    expect(found('Babtų mstl.')[0]).toBe('Babtų mstl.');
+    expect(found('romainiai')).toEqual(['Romainių k.']);
+    expect(found('Karkiškės')).toEqual(['Karkiškių k.']);
+  });
+
+  it('are found with their municipality and a street, after the other places', () => {
+    expect(found('Akademija, Kauno r.')).toEqual(['Akademijos mstl.']);
+    expect(found('Žiežmariai, Kaišiadorių r.')).toEqual(['Žiežmarių mstl.']);
+    expect(search('Ringaudai, Ganyklų g. 2', towns)).toMatchObject({ places: [{ kauno: { town: 'Ringaudų k.' } }], street: 'Ganyklų g.' });
+    expect(municipalityOf(search('Žiežmariai', towns).places[0].kauno!)).toBe('Kaišiadorių r.');
+  });
+});
