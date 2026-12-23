@@ -57,7 +57,7 @@ import re
 import sys
 import zipfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from functools import cache, partial
 from html.parser import HTMLParser
@@ -69,8 +69,8 @@ from xml.etree import ElementTree
 import pdfplumber
 
 from . import addresses as address_points
-from . import aratc, build, failure, http, snapshot, tratc
-from .dates import WEEKDAY_NAMES
+from . import aratc, build, emf, failure, http, snapshot, tratc
+from .dates import MONTHS_OF, WEEKDAY_NAMES
 from .locations import _STREET_TYPE, Clause, Index, _section_parts
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
 from .registry import Registry, Settlement, fold
@@ -444,7 +444,8 @@ def _docx_rows(content: bytes) -> list[list[_Cell]]:
         document = ElementTree.fromstring(archive.read("word/document.xml"))
         names = set(archive.namelist())
         styles = _Styles(archive.read("word/styles.xml") if "word/styles.xml" in names else None)
-    rows: list[list[_Cell]] = []
+        pictures = _pictures(archive, document)
+    rows: list[list[_Cell]] = [row for picture in pictures for row in _emf_rows(picture)]
     for table in document.findall(f"{_W}body/{_W}tbl"):
         above: dict[int, _Cell] = {}  # the last cell starting at each column
         for tr in table.findall(f"{_W}tr"):
@@ -468,6 +469,43 @@ def _docx_rows(content: bytes) -> list[list[_Cell]]:
                 column += span
             rows.append(row)
     return rows
+
+
+_R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+
+
+def _pictures(archive: zipfile.ZipFile, document: ElementTree.Element) -> list[bytes]:
+    """The EMF pictures of a Word document, in its order: a table pasted "as a picture", with the
+    notes below it. A document of tables has none."""
+    relations = "word/_rels/document.xml.rels"
+    if relations not in archive.namelist():
+        return []
+    targets = {
+        relation.get("Id"): relation.get("Target") or ""
+        for relation in ElementTree.fromstring(archive.read(relations))
+        if (relation.get("Type") or "").endswith("/image")
+    }
+    used: dict[str, None] = {}  # each once: a drawing may come with an older form of itself
+    for element in document.iter():
+        for name in ("embed", "id"):
+            if (target := targets.get(element.get(f"{_R}{name}"))) is not None:
+                used[target] = None
+    contents = [archive.read(f"word/{target}") for target in used]
+    return [content for content in contents if emf.is_emf(content)]
+
+
+def _emf_rows(content: bytes) -> list[list[_Cell]]:
+    """The rows of the table in a picture (emf.cells). A cell that spans several rows is in each
+    of them, `continued` in all but the first."""
+    cells = emf.cells(content)
+    return [
+        [
+            _Cell(c.left, c.right, c.text, [_red_hex(color) for color in c.colors], c.top < top)
+            for c in sorted(cells, key=lambda c: c.left)
+            if c.top <= top < c.bottom
+        ]
+        for top in sorted({c.top for c in cells})
+    ]
 
 
 def _pdf_rows(content: bytes) -> list[list[_Cell]]:
@@ -513,7 +551,7 @@ def _pdf_cell_text(page, bbox: tuple[float, float, float, float]) -> tuple[str, 
     return "".join(text), red
 
 
-_TITLE = re.compile(r"\b(20\d{2}) m (.+?) seniunijos atlieku surinkimo grafik")
+_TITLE = re.compile(r"\b(20\d{2}) ?m (.+?) seniunijos atlieku surinkimo grafik")
 # "(PIRMĄ MĖNESIO TREČIADIENĮ)", "(TREČIA MĖNESIO SEKMADIENĮ)", "(KAS ANTRĄ ANTRADIENĮ)",
 # folded (without the brackets): when the route is driven.
 _RULE = re.compile(
@@ -524,12 +562,20 @@ _ORDINALS = {"pirma": 1, "antra": 2, "trecia": 3, "ketvirta": 4, "penkta": 5}
 _WEEKDAYS = {"pirm": 0, "antr": 1, "trec": 2, "ketv": 3, "penk": 4, "sest": 5, "sekm": 6}
 # The same in the text as written, to take it off the places.
 _RULE_TEXT = re.compile(r"\(\s*(?:kas\s+)?\w+\s+(?:mėnesio\s+)?\w+dienį\s*\)", re.I)
+_MONTH_OF = {fold(name): number for number, name in enumerate(MONTHS_OF, start=1)}
 _DAYS = re.compile(r"\d{1,2}(?:\s*[,;]\s*\d{1,2})*")
+# A day moved from another, a holiday: "30 (perkelta iš kovo 28)", "29(perke lta iš 25)" (the cell
+# breaks the word), of the same month where none is named.
+_MOVED = re.compile(
+    r"(?P<day>\d{1,2})\s*(?P<note>\(\s*p\s*e\s*r\s*k\s*e\s*l\s*t\s*a\s+iš\s+(?:(?P<month>[^\W\d]+)\s+)?"
+    r"(?P<from>\d{1,2})\s*\))",
+    re.I,
+)
 # The heading of a waste type (folded): "SURENKAMOS MIŠRIOS KOMUNALINĖS ATLIEKOS", "...
 # PAKUOČIŲ ATLIEKOS (* RAUDONAI PAŽYMĖTOMIS DIENOMIS TUŠTINAMI IR STIKLO PAKUOČIŲ ...)", "(PIRMĄ
 # MĖNESIO PIRMADIENĮ) SURENKAMOS ..."; not the notes ("... bus surenkamos kito aptarnavimo
-# metu").
-_HEADING = re.compile(r"^(?:(?:kas antra|\w+ menesio) \w+dieni )?surenkamos\b")
+# metu"). Josvainių sen. writes "SURENAKMOS".
+_HEADING = re.compile(r"^(?:(?:kas antra|\w+ menesio) \w+dieni )?suren(?:ka|ak)mos\b")
 BULKY = "bulky"
 
 
@@ -559,6 +605,8 @@ class _Route:
     dates: set[date]
     red: set[date]
     where: str
+    # Days moved from the rule's: {the day: the one it was moved from}.
+    moved: dict[date, date] = field(default_factory=dict)
 
 
 def _months(row: list[_Cell], where: str) -> list[tuple[float, float, int]] | None:
@@ -573,16 +621,38 @@ def _months(row: list[_Cell], where: str) -> list[tuple[float, float, int]] | No
     return found
 
 
-def _day_cell(cell: _Cell, month: date, where: str) -> tuple[set[date], set[date]]:
-    """The days of a month's cell, and those of them printed in red."""
-    text = cell.text.strip()
-    if not text:
-        return set(), set()
-    if not _DAYS.fullmatch(text):
-        raise ValueError(f"{where}: not days: {text!r}")
+def _moved(text: str, month: date, where: str) -> tuple[str, dict[date, date]]:
+    """A month's cell without the notes of moved days ("30 (perkelta iš kovo 28)"), blank in their
+    place, and those days: {30 March: 28 March}. A day moved further than a week raises."""
+    moved: dict[date, date] = {}
+    for found in _MOVED.finditer(text):
+        named = found["month"]
+        number = _MONTH_OF.get(fold(named)) if named else month.month
+        try:
+            day = month.replace(day=int(found["day"]))
+            first = date(month.year, number or 0, int(found["from"]))
+        except ValueError as error:
+            raise ValueError(f"{where}: a moved day we don't read: {text!r}") from error
+        if not 0 < abs((day - first).days) <= 7:
+            raise ValueError(f"{where}: a day moved from {first} to {day}")
+        moved[day] = first
+        start, end = found.span("note")
+        text = text[:start] + " " * (end - start) + text[end:]
+    return text, moved
+
+
+def _day_cell(
+    cell: _Cell, month: date, where: str
+) -> tuple[set[date], set[date], dict[date, date]]:
+    """The days of a month's cell, those of them printed in red, and those moved (_moved)."""
+    text, moved = _moved(cell.text, month, where)
+    if not text.strip():
+        return set(), set(), {}
+    if not _DAYS.fullmatch(text.strip()):
+        raise ValueError(f"{where}: not days: {cell.text.strip()!r}")
     dates: set[date] = set()
     red: set[date] = set()
-    for match in re.finditer(r"\d+", cell.text):
+    for match in re.finditer(r"\d+", text):
         try:
             day = month.replace(day=int(match.group()))
         except ValueError as error:
@@ -593,7 +663,7 @@ def _day_cell(cell: _Cell, month: date, where: str) -> tuple[set[date], set[date
         dates.add(day)
         if colours == {True}:
             red.add(day)
-    return dates, red
+    return dates, red, moved
 
 
 def _routes(source: SourceFile, rows: list[list[_Cell]], slack: float = 0) -> list[_Route]:
@@ -659,6 +729,7 @@ def _routes(source: SourceFile, rows: list[list[_Cell]], slack: float = 0) -> li
             raise ValueError(f"{where}: dates without places")
         dates: set[date] = set()
         red: set[date] = set()
+        moved: dict[date, date] = {}
         for cell in days:
             month = next(
                 (
@@ -670,9 +741,10 @@ def _routes(source: SourceFile, rows: list[list[_Cell]], slack: float = 0) -> li
             )
             if month is None or year is None:
                 raise ValueError(f"{where}: {cell.text!r} isn't in a month's column")
-            more, more_red = _day_cell(cell, date(year, month, 1), where)
+            more, more_red, more_moved = _day_cell(cell, date(year, month, 1), where)
             dates |= more
             red |= more_red
+            moved |= more_moved
         if not dates:
             raise ValueError(f"{where}: places without dates: {places[:60]!r}")
         if red and section != "packaging":
@@ -680,7 +752,8 @@ def _routes(source: SourceFile, rows: list[list[_Cell]], slack: float = 0) -> li
         if red and not note:
             raise ValueError(f"{where}: red days without the note that they are glass days")
         rule = _RULE.search(fold(written))
-        routes.append(_Route(section, places, clean_text(written), rule, dates, red, where))
+        written = clean_text(written)
+        routes.append(_Route(section, places, written, rule, dates, red, where, moved))
     if year is None:
         raise ValueError(f"{source.file_name}: no title with the year and the eldership")
     if not routes:
@@ -690,19 +763,21 @@ def _routes(source: SourceFile, rows: list[list[_Cell]], slack: float = 0) -> li
 
 def _rule_warnings(route: _Route) -> list[str]:
     """Days that aren't the ones the route's heading says ("PIRMĄ MĖNESIO TREČIADIENĮ"): the
-    table's days are read, but a mistake in either is worth a look."""
+    table's days are read, but a mistake in either is worth a look. Of a day the table says was
+    moved, the one it was moved from."""
     rule = route.rule
     if rule is None:
         return [f"{route.where}: no weekday we know: {route.written!r}"] if route.written else []
     weekday = next((d for word, d in _WEEKDAYS.items() if rule["day"].startswith(word)), None)
     if weekday is None:
         return [f"{route.where}: no weekday we know: {route.written!r}"]
-    wrong = sorted(d for d in route.dates if d.weekday() != weekday)
+    ruled = {route.moved.get(d, d) for d in route.dates}
+    wrong = sorted(d for d in ruled if d.weekday() != weekday)
     if rule["nth"]:
         nth = _ORDINALS[rule["nth"]]
-        wrong += sorted(d for d in route.dates if (d.day - 1) // 7 + 1 != nth and d not in wrong)
+        wrong += sorted(d for d in ruled if (d.day - 1) // 7 + 1 != nth and d not in wrong)
     else:
-        ordered = sorted(route.dates)
+        ordered = sorted(ruled)
         pairs = zip(ordered, ordered[1:], strict=False)
         wrong += [b for a, b in pairs if (b - a).days != 14 and b not in wrong]
     if not wrong:

@@ -42,6 +42,11 @@ WEEKDAY_NAMES = [
     "Šeštadienis",
     "Sekmadienis",
 ]
+# The months as a date has them: "sausio 11".
+MONTHS_OF = (
+    "sausio vasario kovo balandžio gegužės birželio liepos rugpjūčio rugsėjo spalio lapkričio "
+    "gruodžio"
+).split()
 
 
 def parse_month(text: str) -> int | None:
