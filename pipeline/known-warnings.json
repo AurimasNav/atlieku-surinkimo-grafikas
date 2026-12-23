@@ -566,6 +566,7 @@
     "<file> row #: kept as text, no exact dates: 'kas antras mėnesio antradienis'",
     "<file> row #: kept as text, no exact dates: 'kas antras mėnesio ketvirtadienis'",
     "<file> row #: kept as text, no exact dates: 'kas antras mėnesio trečiadienis'",
+    "not linked to any settlement: glass: Ąžuolynės k. (Bezdonių sen.)",
     "not linked to any settlement: household: Dambliškės",
     "not linked to any settlement: household: Jakubonys",
     "not linked to any settlement: household: Margutiškės",
@@ -587,7 +588,8 @@
     "not linked to any settlement: household: Valasaniškės",
     "not linked to any settlement: household: Zatišius",
     "not linked to any settlement: household: Ąžuolynė",
-    "not linked to any settlement: household: Žudiškės"
+    "not linked to any settlement: household: Žudiškės",
+    "not linked to any settlement: packaging: Ąžuolynės k. (Bezdonių sen.)"
   ],
   "nemezio": [
     "<file> page # row #: 'Akmeniškės' is listed twice; the dates of both are kept",
