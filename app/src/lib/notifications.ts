@@ -11,7 +11,7 @@ import { updateWidgets } from '@/widget/update';
 import { describeChanges, type PickupChange } from './changes';
 import { toIsoDate } from './dates';
 import { dayMonth, formatTime, longDate, PUT_OUT_BY } from './format';
-import { heldReminders } from './held-reminders';
+import { type HeldReminder, heldReminders } from './held-reminders';
 import { isNews, openQuestions, type Question, sameLoss, stillLost, toldAs } from './lost-schedule';
 import { placeName } from './places';
 import { type PickupData, pickupFromContent } from './reminder-data';
@@ -255,62 +255,6 @@ async function replanReminders(now: Date): Promise<number> {
   const kept = snoozed.filter((snooze) => !snooze.pickup.place || names.has(snooze.pickup.place));
   const reminders = planReminders(remembered, reminder, now, { done, snoozed: kept });
 
-  const pending = await Notifications.getAllScheduledNotificationsAsync();
-  const allowed = await hasNotificationPermission();
-  const existing = new Set(pending.map((request) => request.identifier));
-  // The notices whose time has passed have been shown, unless the phone still holds the alarm: one
-  // a little late is left to come, one that was lost is planned again.
-  const waiting = ({ at }: KnownEnd) => existing.has(endId(at));
-  const held = pending.flatMap(({ identifier: id, content }) => {
-    const fireAt = plannedFor(id);
-    const pickup = pickupFromContent(content);
-    return pickup && fireAt <= now ? [{ id, fireAt, pickup }] : [];
-  });
-  const upcoming = reminders.flatMap((item) => (item.type === 'pickup' ? [item] : []));
-  const { keep: stillHeld, renew } = heldReminders(held, remembered, reminder, upcoming, now, { done, snoozed: kept });
-  const told = ends.filter((end) => {
-    const passed = now.getTime() - new Date(end.at).getTime();
-    return passed >= 0 && (!waiting(end) || passed <= LATE_ALARM_MS);
-  });
-  const standing = scheduleEnds(sources, ends);
-  const [toldStill, toldBefore] = [true, false].map((still) =>
-    told.filter((known) => standing.some(({ end }) => sameEnd(known, end)) === still),
-  );
-  const notices = planEndNotices(standing, reminder, now, told);
-  const reminds = places.length > 0 && WASTE_KINDS.some((kind) => timesFor(reminder, kind).length);
-  const unused = reminds ? unusedTimes(reminder, now) : [];
-  const nextUnused = unused.find((at) => at > now);
-  const plan: (PlannedReminder | EndNotice | UnusedReminder)[] = [
-    ...reminders,
-    ...notices,
-    ...(nextUnused ? [{ type: 'unused' as const, fireAt: nextUnused }] : []),
-  ];
-  // The same identifier replaces an existing alarm, including when exact access changed.
-  // Include the pickup date to distinguish a morning and the next day's evening reminder.
-  const ids = allowed ? plan.map((item) => item.type === 'pickup'
-    ? `${pickupPrefix(item.pickup)}${item.fireAt.getTime()}`
-    : item.type === 'end' ? endId(item.fireAt) : item.type === 'unused' ? unusedId(item.fireAt) : 'schedule-refresh') : [];
-  const late = [
-    ...stillHeld.map(({ id }) => id),
-    ...toldStill.map(({ at }) => endId(at)),
-    ...unused.filter((at) => at <= now).map(unusedId),
-  ];
-  const keep = new Set([TEST_REMINDER_ID, ...ids, ...(allowed ? late : [])]);
-  const obsolete = pending.filter(({ identifier }) => !keep.has(identifier));
-  let pendingCount = existing.size;
-  const retireOne = async (index = obsolete.length - 1) => {
-    const [old] = obsolete.splice(index, 1);
-    await Notifications.cancelScheduledNotificationAsync(old.identifier);
-    pendingCount--;
-  };
-  if (!allowed) {
-    while (obsolete.length) await retireOne();
-    useReminderActions.getState().keepEnds(toldStill.filter((end) => !waiting(end)));
-    useReminderStatus.setState({ failed: false, alarms: [] });
-    return 0;
-  }
-  await registerCategories(t).catch(() => {});
-
   const kindNames = (kinds: WasteKind[]) => kinds.map((kind) => t(`kinds.${kind}`)).join(', ');
   const pickupContent = ({ pickup, fireAt }: { pickup: Pickup; fireAt: Date }): Notifications.NotificationContentInput => {
     const ahead = daysAhead(fireAt, pickup.date);
@@ -334,6 +278,70 @@ async function replanReminders(now: Date): Promise<number> {
       } satisfies PickupData,
     };
   };
+
+  const pending = await Notifications.getAllScheduledNotificationsAsync();
+  const allowed = await hasNotificationPermission();
+  const existing = new Set(pending.map((request) => request.identifier));
+  // The notices whose time has passed have been shown, unless the phone still holds the alarm: one
+  // a little late is left to come, one that was lost is planned again.
+  const waiting = ({ at }: KnownEnd) => existing.has(endId(at));
+  const held = pending.flatMap(({ identifier: id, content }) => {
+    const fireAt = plannedFor(id);
+    const pickup = pickupFromContent(content);
+    return pickup && fireAt <= now ? [{ id, fireAt, pickup }] : [];
+  });
+  const upcoming = reminders.flatMap((item) => (item.type === 'pickup' ? [item] : []));
+  const late = heldReminders(held, remembered, reminder, upcoming, now, { done, snoozed: kept });
+  // The place was renamed or moved, or the language changed: shown right away in today's words too.
+  const isCurrent = (item: HeldReminder) => {
+    const { body } = pickupContent(item);
+    return pending.some(({ identifier, content }) => identifier === item.id && content.body === body);
+  };
+  const stillHeld = late.keep.filter(isCurrent);
+  const renew = [...late.renew, ...late.keep.filter((item) => !isCurrent(item))];
+  const told = ends.filter((end) => {
+    const passed = now.getTime() - new Date(end.at).getTime();
+    return passed >= 0 && (!waiting(end) || passed <= LATE_ALARM_MS);
+  });
+  const standing = scheduleEnds(sources, ends);
+  const [toldStill, toldBefore] = [true, false].map((still) =>
+    told.filter((known) => standing.some(({ end }) => sameEnd(known, end)) === still),
+  );
+  const notices = planEndNotices(standing, reminder, now, told);
+  const reminds = places.length > 0 && WASTE_KINDS.some((kind) => timesFor(reminder, kind).length);
+  const unused = reminds ? unusedTimes(reminder, now) : [];
+  const nextUnused = unused.find((at) => at > now);
+  const plan: (PlannedReminder | EndNotice | UnusedReminder)[] = [
+    ...reminders,
+    ...notices,
+    ...(nextUnused ? [{ type: 'unused' as const, fireAt: nextUnused }] : []),
+  ];
+  // The same identifier replaces an existing alarm, including when exact access changed.
+  // Include the pickup date to distinguish a morning and the next day's evening reminder.
+  const ids = allowed ? plan.map((item) => item.type === 'pickup'
+    ? `${pickupPrefix(item.pickup)}${item.fireAt.getTime()}`
+    : item.type === 'end' ? endId(item.fireAt) : item.type === 'unused' ? unusedId(item.fireAt) : 'schedule-refresh') : [];
+  const lateIds = [
+    ...stillHeld.map(({ id }) => id),
+    ...toldStill.map(({ at }) => endId(at)),
+    ...unused.filter((at) => at <= now).map(unusedId),
+  ];
+  const keep = new Set([TEST_REMINDER_ID, ...ids, ...(allowed ? lateIds : [])]);
+  const obsolete = pending.filter(({ identifier }) => !keep.has(identifier));
+  let pendingCount = existing.size;
+  const retireOne = async (index = obsolete.length - 1) => {
+    const [old] = obsolete.splice(index, 1);
+    await Notifications.cancelScheduledNotificationAsync(old.identifier);
+    pendingCount--;
+  };
+  if (!allowed) {
+    while (obsolete.length) await retireOne();
+    useReminderActions.getState().keepEnds(toldStill.filter((end) => !waiting(end)));
+    useReminderStatus.setState({ failed: false, alarms: [] });
+    return 0;
+  }
+  await registerCategories(t).catch(() => {});
+
   /** "Mixed waste, Glass", or with several places "Home (Mixed waste), Summer house (Glass)". */
   const describe = (items: { place?: string; kind: WasteKind }[]) => {
     const kindsAt = (place?: string) =>
@@ -365,13 +373,15 @@ async function replanReminders(now: Date): Promise<number> {
     };
   };
 
-  // Shown under the id of the alarm they replace, which is cancelled below with the obsolete ones.
+  // Shown under the id of the alarm they replace, which goes at once: the phone could show it too
+  // while the rest is planned, and a plan that then fails would leave it to be shown again.
   for (const { id, pickup } of renew) {
     await Notifications.scheduleNotificationAsync({
       identifier: id,
       content: pickupContent({ pickup, fireAt: now }),
       trigger: { channelId: CHANNEL_ID },
     });
+    await retireOne(obsolete.findIndex(({ identifier }) => identifier === id));
   }
   for (const [index, item] of plan.entries()) {
     await Notifications.scheduleNotificationAsync({

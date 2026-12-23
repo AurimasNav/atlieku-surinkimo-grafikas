@@ -16,6 +16,10 @@ export const phone = {
   tray: new Map<string, Content>(),
   /** The tap the app was started with. */
   opened: null as unknown,
+  /** Alarms a force stop deleted: still listed, but never shown. */
+  lost: new Set<string>(),
+  /** Something else happens while the app sets an alarm. */
+  onSchedule: undefined as (() => void) | undefined,
   /** Something else happens in the app while it shows a notification. */
   onShow: undefined as (() => void) | undefined,
   /** A tap while the app is open. */
@@ -31,14 +35,23 @@ const show = ({ identifier, content }: Request, at: Date) => {
 
 /** The clock reaches `now`: the alarms due by then are shown, `late` hours after their time. */
 export function deliver(now: Date, late = 0): void {
-  const due = [...phone.scheduled.values()].filter(({ trigger }) => trigger!.date!.getTime() + late * 3_600_000 <= now.getTime());
+  const due = [...phone.scheduled.values()].filter(
+    ({ identifier, trigger }) => !phone.lost.has(identifier) && trigger!.date!.getTime() + late * 3_600_000 <= now.getTime(),
+  );
   for (const request of due.sort((a, b) => a.trigger!.date!.getTime() - b.trigger!.date!.getTime())) {
     phone.scheduled.delete(request.identifier);
     show(request, request.trigger!.date!);
   }
 }
 
+/** The user stops the app in the phone's settings. */
+export function forceStop(): void {
+  for (const id of phone.scheduled.keys()) phone.lost.add(id);
+}
+
 export function resetPhone(): void {
+  phone.lost.clear();
+  phone.onSchedule = undefined;
   phone.allowed = true;
   phone.scheduled.clear();
   phone.shown = [];
@@ -58,8 +71,11 @@ export const notifications = {
   },
   scheduleNotificationAsync: async (request: Request) => {
     // Without a date it's shown right away, and isn't among the scheduled ones.
-    if (request.trigger?.date) phone.scheduled.set(request.identifier, request);
-    else show(request, new Date());
+    if (request.trigger?.date) {
+      phone.onSchedule?.();
+      phone.lost.delete(request.identifier);
+      phone.scheduled.set(request.identifier, request);
+    } else show(request, new Date());
     return request.identifier;
   },
   dismissNotificationAsync: async (id: string) => {
