@@ -6,7 +6,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { is, logcat, screenText, screenshot, shell, waitFor } from './adb.mjs';
+import { is, logcat, screenText, screenshot, shell, sleep, waitFor } from './adb.mjs';
 import { app, capture, pauseIfUnused, setUp, tearDown } from './capture.mjs';
 import { crashes } from './crashes.mjs';
 import { languages, rawShots, strings } from './shared.mjs';
@@ -44,6 +44,9 @@ function noticesPause(lang) {
   shell(`appops set ${app} ${pauseIfUnused} allow`);
   shell(`am force-stop ${app}`);
   shell(`monkey -p ${app} -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1`);
+  // As in capture.mjs. uiautomator itself crashed when it read the screen of the starting app, and
+  // its crash names no process, so it counts as the app's.
+  sleep(5000);
   const notice = waitFor((all) => all.find(is(strings(lang).home.unusedApp)), 60000);
   screenshot(join(rawShots, 'unused-app.png'));
   if (!notice) throw new Error('Home does not say that Android pauses the app when it is not opened');
