@@ -546,7 +546,7 @@ def test_alytaus_ratc_municipalities_are_never_read(monkeypatch):
         assert place not in text
 
 
-def test_a_municipality_that_cant_be_read_fails_the_build(monkeypatch, tmp_path, capsys):
+def test_a_municipality_that_cant_be_read_fails_the_build(monkeypatch, tmp_path, capsys, on_day):
     # Not published without it: the daily job keeps yesterday's files, its addresses with them,
     # so a municipality published yesterday never silently vanishes from the site.
     relax(monkeypatch, max_skipped=0.5)
@@ -557,6 +557,7 @@ def test_a_municipality_that_cant_be_read_fails_the_build(monkeypatch, tmp_path,
     source = tmp_path / "svara.csv"
     source.write_text(CSV + KAISIADORYS, encoding="utf-8")
     out = tmp_path / "kauno-r"
+    on_day(NOVEMBER_21)  # months later the file's next dates are long past: no addresses
     assert svara.main(["--out", str(out), "--csv", str(source)]) == 1
     assert not out.exists()
     assert "only 8 rows for Kaišiadorių r." in capsys.readouterr().err

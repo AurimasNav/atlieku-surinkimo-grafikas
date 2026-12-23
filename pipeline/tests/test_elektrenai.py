@@ -749,12 +749,13 @@ def test_which_answers_read_the_copy(tmp_path, monkeypatch):
     assert len(files) == 2 and not any("used the copy" in w for w in warnings)
 
 
-def test_the_committed_copy_can_be_built(monkeypatch):
+def test_the_committed_copy_can_be_built(monkeypatch, copy_day):
     """The copy in pipeline/data, as the daily job reads it when the site answers without its
     page (it is refreshed, so only that it builds: build_dataset checks the counts)."""
     monkeypatch.setattr(elektrenai.http, "get", lambda url, timeout=0: NOT_THE_PAGE)
-    files, warnings = elektrenai.download(date.today(), 31)
+    today = copy_day(elektrenai.COPY_DIR)
+    files, warnings = elektrenai.download(today, 31)
     assert "used the copy from" in warnings[0]
     assert {f.kind for f, _ in files} == {"household", "packaging"}
     registry = Registry.load(FIXTURES / REGISTRY)
-    build_dataset(files, registry, date.today(), 31, elektrenai.SOURCE)
+    build_dataset(files, registry, today, 31, elektrenai.SOURCE)

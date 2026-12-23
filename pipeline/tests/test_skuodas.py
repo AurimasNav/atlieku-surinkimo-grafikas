@@ -219,14 +219,15 @@ def test_a_copy_of_a_page_the_job_cant_read_isnt_saved(tmp_path, monkeypatch):
     assert not (tmp_path / "copy").exists()
 
 
-def test_the_committed_copy_can_be_built(monkeypatch):
+def test_the_committed_copy_can_be_built(monkeypatch, copy_day):
     """The copy in pipeline/data, as the daily job reads it when the site answers without the
     page (it is refreshed, so only that it builds: build_dataset checks the counts)."""
     monkeypatch.setattr(skuodas.http, "get", lambda url, timeout=0: NOT_THE_PAGE)
-    files, warnings = skuodas.download(date.today(), 31)
+    today = copy_day(skuodas.COPY_DIR)
+    files, warnings = skuodas.download(today, 31)
     assert "used the copy from" in warnings[0]
     assert {f.kind for f, _ in files} == {"household", "packaging", "glass"}
-    build_dataset(files, registry(), date.today(), 31, skuodas.SOURCE)
+    build_dataset(files, registry(), today, 31, skuodas.SOURCE)
 
 
 def refused(url, timeout=0):

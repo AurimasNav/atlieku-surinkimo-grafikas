@@ -1647,7 +1647,8 @@ def test_published_folder_and_its_metrics(part, tmp_path):
     ]
 
 
-def test_main_writes_the_folder(scan, tmp_path, monkeypatch):
+def test_main_writes_the_folder(scan, tmp_path, monkeypatch, on_day):
+    on_day(TODAY)
     monkeypatch.setattr(zarasai.http, "get", serve)
     assert zarasai.main(["--out", str(tmp_path)]) == 0
     data = json.loads((tmp_path / "schedule.json").read_text(encoding="utf-8"))
@@ -1755,11 +1756,11 @@ def test_a_new_scan_in_the_copy_stops_the_build(scan, tmp_path, monkeypatch):
         zarasai.parse_file(*files[0])
 
 
-def test_the_committed_copy_can_be_read(monkeypatch):
+def test_the_committed_copy_can_be_read(monkeypatch, copy_day):
     """The copy in pipeline/data, as the daily job reads it on GitHub's runners. It is
     refreshed daily, so only that it is read: a new scan in it is the build's to report."""
     monkeypatch.setattr(zarasai.http, "get", refused)
-    files, warnings = zarasai.download(date.today(), 31)
+    files, warnings = zarasai.download(copy_day(zarasai.COPY_DIR), 31)
     assert "used the copy from" in warnings[0]
     assert [f.kind for f, _ in files][0] == "household"
     assert {f.kind for f, _ in files} == {"household", "packaging", "food"}

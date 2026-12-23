@@ -637,15 +637,16 @@ def test_the_copy_when_the_site_refuses_the_job(tmp_path, monkeypatch):
         svencionys.download(TODAY, 31)
 
 
-def test_the_committed_copy_can_be_built(monkeypatch):
+def test_the_committed_copy_can_be_built(monkeypatch, copy_day):
     """The copy in pipeline/data, as the daily job reads it on GitHub's runners (it is
     refreshed, so only that it builds: build_dataset checks the counts)."""
     monkeypatch.setattr(svencionys.http, "get", refused)
-    files, warnings = svencionys.download(date.today(), 31)
+    today = copy_day(svencionys.COPY_DIR)
+    files, warnings = svencionys.download(today, 31)
     assert "used the copy from" in warnings[0]
     assert [f.kind for f, _ in files][0] == "household"
     registry = Registry.load(FIXTURES / REGISTRY)
-    build_dataset(files, registry, date.today(), 31, svencionys.source())
+    build_dataset(files, registry, today, 31, svencionys.source())
 
 
 def test_the_folder(tmp_path, monkeypatch):

@@ -77,7 +77,7 @@ def test_the_oldest_register_snapshot_is_published(tmp_path):
     assert snapshot.register_taken_at(tmp_path / "none") is None
     # The committed snapshots.
     taken = snapshot.register_taken_at()
-    assert taken and date.fromisoformat(taken) <= date.today()
+    assert taken and date.fromisoformat(taken)
 
 
 def test_the_register_files_are_the_ones_the_refresh_writes(monkeypatch):

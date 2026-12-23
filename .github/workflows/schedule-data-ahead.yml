@@ -1,0 +1,59 @@
+name: Schedule data tests ahead
+
+# The pipeline's tests with the clock 14 days ahead of the calendar. In schedule-data.yml, which
+# publishes nothing while a test fails, the suite's day is fixed (pipeline/tests/conftest.py), so
+# a test can't start failing with the calendar there. This run shows, a week or two early, what
+# won't hold on a coming day: code that breaks then, or a test whose stored files belong to
+# another day (it takes its day with the `on_day` fixture). It doesn't show a committed site copy
+# (pipeline/data) that can't be read on a coming day: the copies' tests run on the day each copy
+# was taken. It publishes nothing and isn't a required check, but on a pull request that changes
+# this file it holds Renovate's merge, which waits for every check. When the weekly run fails,
+# GitHub emails the maintainer.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      day:
+        description: "The clock's day, YYYY-MM-DD (empty: 14 days ahead)"
+        default: ""
+  pull_request:
+    paths: [".github/workflows/schedule-data-ahead.yml", "pipeline/tests/conftest.py"]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A run by hand for a day doesn't cancel the weekly one, nor one for another day.
+  group: schedule-data-ahead-${{ github.event_name }}-${{ github.ref }}-${{ inputs.day }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: pipeline
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2 # publishes exact version tags only
+        with:
+          enable-cache: true
+          save-cache: false
+      - run: uv sync --locked
+      - name: Run the tests 14 days ahead
+        env:
+          DAY: ${{ inputs.day }}
+        run: |
+          TESTS_TODAY=${DAY:-$(date -u -d "+14 days" +%F)}
+          if [ "$(date -u -d "$TESTS_TODAY" +%F 2>/dev/null)" != "$TESTS_TODAY" ]; then
+            echo "::error::Not a day as YYYY-MM-DD: $TESTS_TODAY"
+            exit 1
+          fi
+          export TESTS_TODAY
+          echo "The tests' clock: $TESTS_TODAY." | tee -a "$GITHUB_STEP_SUMMARY"
+          uv run pytest -n auto --dist loadfile || {
+            echo "::error::Tests fail with the clock at $TESTS_TODAY: code that breaks by then, or a test that needs its own day (on_day in pipeline/tests/conftest.py)."
+            exit 1
+          }
