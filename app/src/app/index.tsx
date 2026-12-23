@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EkonovusLink } from '@/components/ekonovus-link';
 import { ExactAlarmsNotice } from '@/components/exact-alarms';
-import { hasOldDates, LostScheduleNotice, useLostSchedules } from '@/components/lost-schedule';
+import { LostScheduleNotice, useQuestions } from '@/components/lost-schedule';
 import { UnusedAppNotice } from '@/components/unused-app';
 import { KindFilter } from '@/components/kind-filter';
 import { MonthCalendar } from '@/components/month-calendar';
@@ -97,7 +97,7 @@ export default function Home() {
   );
   const pickups = filtered.slice(0, UPCOMING_LIMIT);
   const { alarms, failed } = useReminderStatus();
-  const lost = useLostSchedules();
+  const questions = useQuestions();
   const nextAlarm = useNextAlarm(placeId, pickups[0]);
   const retryReminders = () => syncReminders().catch(() => {});
 
@@ -105,6 +105,11 @@ export default function Home() {
 
   const [next, ...rest] = pickups;
   const pending = pendingKinds(resolved);
+  const placeMissing = pending.length > 0 && resolved.kinds[pending[0]].status === 'missing';
+  // What the notice below asks about: the place, so every type of it, or the first type.
+  const keepsOldDates = questions.some(
+    ({ place: id, kind, dates }) => id === placeId && dates.length > 0 && (placeMissing || kind === pending[0]),
+  );
   const placeName =
     placeNickname ??
     label.name ??
@@ -285,24 +290,23 @@ export default function Home() {
                     variant="secondary"
                     title={t('common.continue')}
                     onPress={() =>
-                      resolved.kinds[pending[0]].status === 'missing'
+                      placeMissing
                         ? router.push('/setup/location')
                         : router.push({ pathname: '/setup/choose/[kind]', params: { kind: pending[0] } })
                     }
                   />
                 }>
                 {[
-                  resolved.kinds[pending[0]].status === 'missing'
+                  placeMissing
                     ? t('home.placeMissing')
                     : t('home.choosePending', { kind: t(`kinds.${pending[0]}`).toLowerCase() }),
-                  hasOldDates(lost.filter((loss) => loss.place === placeId && pending.includes(loss.kind)), today) &&
-                    t('notifications.oldDates'),
+                  keepsOldDates && t('notifications.oldDates'),
                 ]
                   .filter(Boolean)
                   .join(' ')}
               </Notice>
             )}
-            <LostScheduleNotice lost={lost} />
+            <LostScheduleNotice questions={questions} placeMissing={placeMissing} />
             {notes.map((area) => (
               <Notice key={area.id} tone="info">
                 {t('home.noteOnly', { kind: t(`kinds.${area.kind}`), note: area.note })}

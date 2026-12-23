@@ -12,12 +12,12 @@ import { useSchedule } from '@/store/schedule';
 import { useSettings } from '@/store/settings';
 import { Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
-import { AppState, type AppStateStatus, Linking } from 'react-native';
+import { AppState, type AppStateStatus, Linking, Platform } from 'react-native';
 
 jest.mock('@/lib/storage', () => ({
   storage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
 }));
-jest.mock('@/lib/unused-app', () => ({ isPausedIfUnused: jest.fn() }));
+jest.mock('@/lib/unused-app', () => ({ ...jest.requireActual('@/lib/unused-app'), isPausedIfUnused: jest.fn() }));
 jest.mock('@/lib/notifications', () => ({
   TEST_REMINDER_WITHIN_MINUTES: 4,
   exactAlarmState: jest.fn(),
@@ -55,6 +55,7 @@ beforeEach(async () => {
   paused.mockReturnValue(true);
   exact.mockResolvedValue('on');
   openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+  jest.spyOn(Platform, 'Version', 'get').mockReturnValue(36);
   useSchedule.setState({ data, error: null, refreshing: false, lastChecked: new Date().toISOString(), changes: [] });
   useSettings.setState({
     onboarded: true,
@@ -73,7 +74,17 @@ afterEach(async () => {
 });
 
 describe('Home', () => {
-  const notice = () => screen.queryByText(i18n.t('home.unusedApp'));
+  const notice = () => screen.queryByText(i18n.t('home.unusedApp', { switch: i18n.t('settings.unusedSwitch') }));
+
+  it.each([
+    [32, 'unusedSwitch12'],
+    [33, 'unusedSwitch'],
+  ] as const)('names the switch as the phone does (API %i)', async (version, name) => {
+    const versions = jest.spyOn(Platform, 'Version', 'get').mockReturnValue(version);
+    await open('/');
+    expect(screen.getByText(i18n.t('home.unusedApp', { switch: i18n.t(`settings.${name}`) }))).toBeOnTheScreen();
+    versions.mockRestore();
+  });
 
   it.each<Language>(['en', 'lt', 'pl', 'ru'])('says it once, and "Not now" puts it away for good (%s)', async (lang) => {
     await i18n.changeLanguage(lang);
@@ -129,7 +140,7 @@ describe('Settings', () => {
       return { remove: () => {} };
     });
     await open('/settings');
-    expect(screen.getByText(i18n.t('settings.unusedAppHint'))).toBeOnTheScreen();
+    expect(screen.getByText(i18n.t('settings.unusedAppHint', { switch: i18n.t('settings.unusedSwitch') }))).toBeOnTheScreen();
     await act(async () => fireEvent.press(row()!));
     expect(openSettings).toHaveBeenCalledTimes(1);
     expect(row()).toBeOnTheScreen();

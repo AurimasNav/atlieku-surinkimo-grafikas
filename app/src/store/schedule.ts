@@ -219,8 +219,11 @@ export const useSchedule = create<ScheduleState>()(
           // refresh ended, and none at all if it then failed.
           const current = personalsOf(get().data);
           const edits = current.filter((p) => original.get(p.key) !== p);
+          const respelled = new Map<string, string>();
           for (const [key, address] of merged) {
-            if (!edits.some((p) => p.key === key)) useSettings.getState().moveKaunoAddress(key, address);
+            if (edits.some((p) => p.key === key)) continue;
+            useSettings.getState().moveKaunoAddress(key, address);
+            respelled.set(key, kaunoKey(address));
           }
           // Setup can save a new schedule while the regional files are downloading.
           // Prefer the user's edits and never restore dates for a removed address.
@@ -236,8 +239,16 @@ export const useSchedule = create<ScheduleState>()(
           // What the new schedule no longer tells about a saved place, saved in the same step: the
           // re-plan the new data starts finds it, also if the app is closed before that.
           const actions = useReminderActions.getState();
-          const today = toIsoDate(new Date());
-          const { lost, carried } = compareSchedules(allPlaces(useSettings.getState()), get().data, next, actions.lost, today);
+          // An address moved to its new spelling above is still the same place.
+          const spelling = (key: string) => respelled.get(key) ?? key;
+          const old = get().data;
+          const { lost, carried } = compareSchedules(
+            allPlaces(useSettings.getState()),
+            old && withPersonals(old, personalsOf(old).map((personal) => ({ ...personal, key: spelling(personal.key) }))),
+            next,
+            actions.lost.map((loss) => ({ ...loss, where: spelling(loss.where) })),
+            toIsoDate(new Date()),
+          );
           for (const { place, kind, area } of carried) useSettings.getState().carryChoice(place, kind, area);
           actions.setLost(lost);
           set({

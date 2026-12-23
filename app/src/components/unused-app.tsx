@@ -5,7 +5,7 @@ import { AppState, Linking, StyleSheet, View } from 'react-native';
 
 import { useExactAlarms } from '@/components/exact-alarms';
 import { Button, ListRow, Notice } from '@/components/ui';
-import { isPausedIfUnused } from '@/lib/unused-app';
+import { isPausedIfUnused, switchName } from '@/lib/unused-app';
 import { useSettings } from '@/store/settings';
 import { spacing, useTheme } from '@/theme';
 
@@ -33,7 +33,7 @@ export function UnusedAppRow() {
     <ListRow
       icon={<Ionicons name="moon" size={22} color={theme.primary} />}
       title={t('settings.unusedApp')}
-      subtitle={t('settings.unusedAppHint')}
+      subtitle={t('settings.unusedAppHint', { switch: t(switchName()) })}
       onPress={openSwitch}
     />
   );
@@ -67,7 +67,7 @@ export function UnusedAppNotice() {
           <Button variant="ghost" title={t('home.exactAlarmsLater')} onPress={setAsked} />
         </View>
       }>
-      {t('home.unusedApp')}
+      {t('home.unusedApp', { switch: t(switchName()) })}
     </Notice>
   );
 }

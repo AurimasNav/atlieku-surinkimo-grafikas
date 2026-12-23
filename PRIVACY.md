@@ -23,8 +23,8 @@ To work, the app saves the following **only on your device**:
 - the areas you selected for each waste type,
 - your reminder settings and language,
 - a copy of the downloaded collection schedule,
-- on Android, when you last opened the app or pressed a reminder's button, to remind you before
-  Android pauses an app that isn't used.
+- when you last opened the app or pressed a reminder's button, to remind you before Android
+  pauses an app that isn't used.
 
 This data never leaves your phone, except as part of device backups you enable yourself
 (for example iCloud or Google backup), which are governed by Apple's or Google's terms. It is
@@ -144,8 +144,8 @@ Kad veiktų, programėlė **tik jūsų įrenginyje** išsaugo:
 - kiekvienai atliekų rūšiai pasirinktas vietoves,
 - priminimų nustatymus ir kalbą,
 - atsisiųsto išvežimo grafiko kopiją,
-- „Android“ telefone – kada paskutinį kartą atidarėte programėlę ar paspaudėte priminimo mygtuką,
-  kad primintų prieš „Android“ pristabdant nenaudojamą programėlę.
+- kada paskutinį kartą atidarėte programėlę ar paspaudėte priminimo mygtuką, kad primintų prieš
+  „Android“ pristabdant nenaudojamą programėlę.
 
 Šie duomenys iš telefono neišeina, nebent į jūsų pačių įjungtas atsargines kopijas (pvz.,
 „iCloud“ ar „Google“), kurioms taikomos „Apple“ ar „Google“ sąlygos. Ištrinus programėlę ar jos

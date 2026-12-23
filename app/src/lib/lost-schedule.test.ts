@@ -161,6 +161,15 @@ describe('when the new schedule words the rows differently', () => {
     expect(asked()).toHaveLength(1);
   });
 
+  it('keeps a reminder of the old dates that the phone is late with', async () => {
+    publish(village([row('houses 2027', OTHER_DAY), row('flats 2027', ['2027-01-13'])]));
+    await live('2027-01-06T07:00:00');
+    jest.setSystemTime(new Date('2027-01-06T19:01:00'));
+    await syncReminders();
+    deliver(new Date());
+    expect(reminders()).toEqual(['01-06']);
+  });
+
   it('goes on by itself later, once one row has the same dates', async () => {
     publish(village([row('houses 2027', OTHER_DAY), row('flats 2027', ['2027-01-13'])]));
     await live('2027-01-02T07:00:00');
@@ -170,6 +179,25 @@ describe('when the new schedule words the rows differently', () => {
     expect(useSettings.getState().place?.choices.household).toBe('houses 2027');
     expect(phone.tray.has('schedule-lost')).toBe(false);
     expect(planned()).toEqual(MONTHLY);
+  });
+
+  it('does so too when one of the dates has passed since', async () => {
+    publish(village([row('houses 2027', OTHER_DAY), row('flats 2027', ['2027-01-13'])]));
+    await live('2027-01-10T07:00:00');
+    publish(village([row('houses 2027', MONTHLY), row('flats 2027', ['2027-01-13'])]));
+    await live('2027-01-11T07:00:00');
+    expect(useSettings.getState().place?.choices.household).toBe('houses 2027');
+    expect(planned()).toEqual(MONTHLY.slice(1));
+  });
+
+  it('does not answer for another place the user is just choosing', async () => {
+    publish(village([row('houses 2027', OTHER_DAY), row('flats 2027', ['2027-01-13'])]));
+    await live('2027-01-02T07:00:00');
+    // The data comes before the app has re-planned for the new place.
+    useSettings.getState().setLocation('elsewhere');
+    publish(village([row('north', MONTHLY), row('south', OTHER_DAY)], 'elsewhere'));
+    await refreshSchedule();
+    expect(useSettings.getState().place?.choices).toEqual({});
   });
 
   it('still tells about a pickup of another type that moved in the same refresh', async () => {
@@ -199,6 +227,39 @@ describe('when the new schedule words the rows differently', () => {
     useSettings.getState().setLocation('elsewhere');
     await syncReminders();
     expect(planned()).toEqual([]);
+  });
+
+  it('does not take a row for the same once only the few dates left agree', async () => {
+    publish(village([row('houses 2027', [...OTHER_DAY.slice(0, 2), MONTHLY[2]]), row('flats 2027', ['2027-01-13'])]));
+    await live('2027-02-20T07:00:00');
+    expect(useSettings.getState().place?.choices.household).toBe('houses 2026');
+    expect(planned()).toEqual(MONTHLY.slice(2));
+  });
+
+  it('goes on with the row that has the same coming dates, whatever its past ones', async () => {
+    publish(village([row('houses 2027', ['2026-12-10', ...MONTHLY]), row('flats 2027', OTHER_DAY)]));
+    await live('2027-01-01T07:00:00');
+    expect(useSettings.getState().place?.choices.household).toBe('houses 2027');
+    expect(asked()).toEqual([]);
+  });
+
+  it('keeps the old dates only for the street and the address they are of', async () => {
+    const rows = [row('houses 2027', OTHER_DAY), row('flats 2027', ['2027-01-13'])];
+    useSettings.setState({ place: { locationId: 'village', street: 'a', choices: { household: 'houses 2026' } } });
+    publish(village(rows));
+    await live('2027-01-01T07:00:00');
+    expect(planned()).toEqual(MONTHLY);
+    useSettings.getState().setLocation('village', 'b');
+    await syncReminders();
+    expect(planned()).toEqual([]);
+  });
+
+  it('does not fail when a place is added during the refresh', async () => {
+    publish(village([row('houses 2026', ['2027-01-08'])]));
+    const running = refreshSchedule();
+    useSettings.setState({ otherPlaces: [{ id: 'new', place: { locationId: 'village', choices: {} } }] });
+    expect(await running).toBe(true);
+    expect(useSchedule.getState().changes.map(({ placeId }) => placeId)).toEqual(expect.not.arrayContaining(['new']));
   });
 
   it('does not announce the dates of a place picked during the refresh as changed', async () => {
@@ -256,6 +317,49 @@ describe('when the new schedule has no such waste type for the place', () => {
     expect(phone.tray.has('schedule-lost')).toBe(false);
   });
 
+  it('asks again once it is back as several rows', async () => {
+    publish(village([]));
+    await live('2027-01-02T07:00:00');
+    expect(asked().map(text)).toEqual([GONE('Mixed waste')]);
+    publish(village([row('north', OTHER_DAY), row('south', ['2027-01-13'])]));
+    await live('2027-01-05T07:00:00');
+    expect(asked().map(text)).toEqual([GONE('Mixed waste'), CHOOSE('Mixed waste')]);
+    expect(planned()).toEqual(MONTHLY);
+    // Gone and back again: the user knows.
+    publish(village([]));
+    await live('2027-01-06T07:00:00');
+    publish(village([row('north', OTHER_DAY), row('south', ['2027-01-13'])]));
+    await live('2027-01-08T07:00:00');
+    expect(asked()).toHaveLength(2);
+  });
+
+  it('says nothing once its old dates have passed too, when it could not say it before', async () => {
+    phone.allowed = false;
+    publish(village([]));
+    await live('2027-03-05T07:00:00');
+    phone.allowed = true;
+    await live('2027-03-10T07:00:00');
+    expect(asked()).toEqual([]);
+  });
+
+  it('does not talk about new dates there are not, when only one of the types gone has old ones left', async () => {
+    const glass = row('glass', ['2027-01-02', '2027-03-20'], 'glass');
+    publish(village([row('houses 2026', MONTHLY), row('flats 2026', OTHER_DAY), glass]));
+    await check('2026-12-31T08:00:00');
+    phone.shown = [];
+    publish(village([row('houses 2026', MONTHLY), row('flats 2026', OTHER_DAY)]));
+    await live('2027-03-21T07:00:00');
+    expect(asked().map(text)).toEqual([GONE('Glass')]);
+    // Told about the glass, whose dates have passed since, the mixed waste goes too.
+    const { data } = useSchedule.getState();
+    useSchedule.setState({ data: { ...data!, areas: [row('houses 2026', ['2027-04-01'])] } });
+    publish(village([]));
+    await live('2027-03-23T07:00:00');
+    expect(text(asked()[1])).toBe(
+      'Check your pickup schedule | Mixed waste, Glass: the new schedule no longer has these pickups for your place. Open the app and check.',
+    );
+  });
+
   it('asks for the place when the whole place is gone', async () => {
     publish(village([row('x', MONTHLY)], 'elsewhere'));
     await live('2027-01-02T07:00:00');
@@ -280,7 +384,7 @@ describe('when the new schedule has no such waste type for the place', () => {
 
   it('keeps those of a Kauno r. address too', async () => {
     const kauno = { eldership: 'ringaudu', eldershipName: 'Ringaudų sen.', town: 'Karkiškių k.', street: 'Ganyklų g.', house: '2' };
-    const containers = (positions: number[]) => {
+    const containers = (positions: number[], aliases = {}) => {
       const files: Record<string, unknown> = {
         'kauno-r/schedule.json': {
           schemaVersion: 1,
@@ -288,10 +392,11 @@ describe('when the new schedule has no such waste type for the place', () => {
           areas: [
             { id: 'kh', kind: 'household', rule: 'kas 28 dienas', dates: MONTHLY },
             { id: 'kf', kind: 'food', rule: 'kas 28 dienas', dates: OTHER_DAY },
+            { id: 'kg', kind: 'green', rule: 'kas 28 dienas', dates: ['2027-04-12'] },
           ],
           elderships: [{ id: 'ringaudu', name: 'Ringaudų sen.', towns: ['Karkiškių k.'] }],
         },
-        'kauno-r/addresses/ringaudu.json': { eldership: 'Ringaudų sen.', towns: { 'Karkiškių k.': { 'Ganyklų g.': { '2': positions } } } },
+        'kauno-r/addresses/ringaudu.json': { eldership: 'Ringaudų sen.', towns: { 'Karkiškių k.': { 'Ganyklų g.': { '2': positions } } }, aliases },
         'schedule.json': site,
       };
       globalThis.fetch = jest.fn(async (url: string) => {
@@ -301,13 +406,34 @@ describe('when the new schedule has no such waste type for the place', () => {
     };
     useSettings.setState({ place: { kauno, choices: {} } });
     useSchedule.setState({ data: { ...site, personals: [{ key: kaunoKey(kauno), areas: [] }] } });
-    containers([0, 1]);
+    containers([0, 1, 2]);
     await check('2026-12-31T08:00:00');
-    expect(planned()).toHaveLength(6);
-    containers([1]);
+    expect(planned()).toHaveLength(7);
+    containers([1, 2]);
     await live('2027-01-02T07:00:00');
     expect(asked().map(text)).toEqual([GONE('Mixed waste')]);
-    expect(planned()).toHaveLength(6);
+    expect(planned()).toHaveLength(7);
+
+    // The data writes the address in another way now: the same place, whose question stands.
+    const alias = { 'Karkiškės': { 'Ganyklų g.': { '2': ['ringaudu', 'Karkiškių k.', 'Ganyklų g.', '2'] } } };
+    useSettings.setState({ place: { kauno: { ...kauno, town: 'Karkiškės' }, choices: {} } });
+    const { data } = useSchedule.getState();
+    const respell = (key: string) => key.replace('Karkiškių k.', 'Karkiškės');
+    useSchedule.setState({ data: { ...data!, personals: data!.personals!.map((p) => ({ ...p, key: respell(p.key) })) } });
+    const { lost } = useReminderActions.getState();
+    useReminderActions.setState({ lost: lost.map((loss) => ({ ...loss, where: respell(loss.where) })) });
+    containers([2], alias);
+    await live('2027-01-03T07:00:00');
+    expect(useSettings.getState().place?.kauno?.town).toBe('Karkiškių k.');
+    expect(asked()).toHaveLength(2);
+    expect(text(asked()[1])).toBe(GONE('Mixed waste, Food waste'));
+    expect(planned()).toHaveLength(7);
+
+    // Another address is another place.
+    useSettings.getState().setKaunoAddress({ ...kauno, house: '4' });
+    await syncReminders();
+    expect(planned()).toEqual([]);
+    expect(phone.tray.has('schedule-lost')).toBe(false);
   });
 });
 
@@ -351,12 +477,57 @@ describe('with two saved places', () => {
     publish(village([row('houses 2027', ['2027-01-14']), row('flats 2027', OTHER_DAY)]), cottage(twoRows));
     await live('2027-01-02T07:00:00');
     expect(asked().map(text)).toEqual([CHOOSE('Kaimas (Mixed waste), Summer house (Glass)')]);
+    const tap = { notification: { request: { content: phone.tray.get('schedule-lost') } } } as never;
+    showPlaceAskedAbout(tap);
+    expect(useSettings.getState().placeId).toBe('home');
+    // Already at one of the two: a tap doesn't take the user away from it.
+    useSettings.getState().switchPlace('p1');
+    showPlaceAskedAbout(tap);
+    expect(useSettings.getState().placeId).toBe('p1');
+    useSettings.getState().switchPlace('home');
     // One answered: the other's question and reminders stay, without another notification.
     useSettings.getState().choose('household', 'houses 2027');
+    showPlaceAskedAbout(tap);
+    expect(useSettings.getState().placeId).toBe('p1');
+    useSettings.getState().switchPlace('home');
     await live('2027-01-03T07:00:00');
     expect(phone.tray.has('schedule-lost')).toBe(true);
     expect(planned().sort()).toEqual([MONTHLY[0], '2027-01-14', ...MONTHLY.slice(1)]);
     expect(asked()).toHaveLength(1);
+  });
+
+  it('a tap after everything was answered changes nothing', async () => {
+    publish(village([row('houses 2027', ['2027-01-14']), row('flats 2027', OTHER_DAY)]), cottage([row('glass', MONTHLY, 'glass')]));
+    await live('2027-01-02T07:00:00');
+    const tap = { notification: { request: { content: phone.tray.get('schedule-lost') } } } as never;
+    useSettings.getState().choose('household', 'houses 2027');
+    showPlaceAskedAbout(tap);
+    expect(useSettings.getState().placeId).toBe('home');
+  });
+
+  it('names both when the second is lost later', async () => {
+    const home = [row('houses 2026', MONTHLY), row('flats 2026', OTHER_DAY)];
+    publish(village(home), cottage(twoRows));
+    await live('2027-01-02T07:00:00');
+    publish(village([row('houses 2027', ['2027-01-14']), row('flats 2027', OTHER_DAY)]), cottage(twoRows));
+    await live('2027-01-03T07:00:00');
+    expect(asked().map(text)).toEqual([
+      CHOOSE('Summer house (Glass)'),
+      CHOOSE('Kaimas (Mixed waste), Summer house (Glass)'),
+    ]);
+  });
+
+  it('keeps what a refresh found while the question was shown', async () => {
+    publish(village([row('houses 2026', MONTHLY), row('flats 2026', OTHER_DAY)]), cottage(twoRows));
+    const found = { place: 'home', where: 'village', kind: 'food' as const, since: '2026-12-31', dates: MONTHLY };
+    phone.onShow = () => {
+      phone.onShow = undefined;
+      const { lost, setLost } = useReminderActions.getState();
+      setLost([...lost, found]);
+    };
+    await check('2026-12-31T19:00:00');
+    expect(asked()).toHaveLength(1);
+    expect(useReminderActions.getState().lost).toEqual([expect.objectContaining({ kind: 'glass', told: 'choose' }), found]);
   });
 
   it('keeps the question of one when the other, in the same settlement, is answered', async () => {
@@ -416,6 +587,19 @@ describe('when the app is closed in between', () => {
     expect(planned()).toEqual(MONTHLY);
   });
 
+  it('asks for a place that was gone before this version of the app', async () => {
+    useSettings.setState({ place: { locationId: 'gone', choices: {} } });
+    await live('2027-01-02T07:00:00');
+    expect(asked().map(text)).toEqual([CHOOSE('Mixed waste, Packaging, Glass', false)]);
+  });
+
+  it('asks nothing about a restored backup until the data is there', async () => {
+    useSchedule.setState({ data: null });
+    publish(village([row('x', MONTHLY)], 'elsewhere'));
+    await check('2026-12-31T08:00:00');
+    expect(asked()).toEqual([]);
+  });
+
   it('asks an answer that was lost before this version of the app, without dates to keep', async () => {
     const { data } = useSchedule.getState();
     reworded();
@@ -454,6 +638,56 @@ describe('and the notice that the dates run out', () => {
     await live('2027-01-22T07:00:00');
     expect([...phone.tray.keys()]).toEqual(['schedule-lost']);
     expect(ends()).toHaveLength(1);
+  });
+
+  it('gives way when only one of the new rows has dates', async () => {
+    publish(village([row('houses 2027', []), row('flats 2027', OTHER_DAY)]));
+    await live('2027-01-31T07:00:00');
+    expect(useSettings.getState().place?.choices.household).toBe('houses 2026');
+    expect(asked().map(text)).toEqual([CHOOSE('Mixed waste', false)]);
+    expect(ends()).toEqual([]);
+  });
+
+  it('is followed by the question when the type was gone in between', async () => {
+    publish(village([]));
+    await live('2027-01-21T07:00:00');
+    expect(asked()).toEqual([]);
+    expect(ends()).toHaveLength(1);
+    publish(village([row('north', ['2027-01-27']), row('south', ['2027-01-28'])]));
+    await live('2027-02-28T07:00:00');
+    expect(asked().map(text)).toEqual([CHOOSE('Mixed waste', false)]);
+    expect(ends()).toHaveLength(1);
+  });
+
+  it.each<[string, Area[], Area[], string]>([
+    ['another type of the place', [row('glass', ended, 'glass')], [], 'Kaimas (Glass)'],
+    ['the same type of another place', [], [row('cottage', ended)], 'Summer house (Mixed waste)'],
+  ])('stays when it is about %s than the question', async (_, here, there, what) => {
+    const cottage = (rows: Area[]) => village(rows, 'cottage', 'Sodas');
+    const home = [row('houses 2026', MONTHLY), row('flats 2026', OTHER_DAY)];
+    useSettings.setState({ otherPlaces: [{ id: 'p1', name: 'Summer house', place: { locationId: 'cottage', choices: {} } }] });
+    publish(village([...home, ...here]), cottage(there));
+    await check('2026-12-31T09:00:00');
+    await live('2027-01-21T07:00:00');
+    const shown = () => [...phone.tray].filter(([id]) => id.startsWith('schedule-end')).map(([, { body }]) => body);
+    expect(shown()).toEqual([expect.stringContaining(what)]);
+    // Those are out of the data now, and the home's mixed waste has to be chosen.
+    publish(village([row('houses 2027', ['2027-02-05']), row('flats 2027', OTHER_DAY)]), cottage([]));
+    await live('2027-01-22T07:00:00');
+    expect(asked().map(text)).toEqual([CHOOSE('Kaimas (Mixed waste)')]);
+    expect(shown()).toEqual([expect.stringContaining(what)]);
+  });
+
+  it('is not repeated when the place was missing from the data for a day', async () => {
+    const before = site;
+    await live('2027-01-21T07:00:00');
+    expect(ends()).toHaveLength(1);
+    publish(village([row('x', MONTHLY)], 'elsewhere'));
+    await live('2027-01-22T07:00:00');
+    site = before;
+    await live('2027-02-28T07:00:00');
+    expect(ends()).toHaveLength(1);
+    expect(phone.tray.size).toBe(0);
   });
 
   it('gives way when the whole place is gone from the data', async () => {

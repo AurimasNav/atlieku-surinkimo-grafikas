@@ -16,6 +16,8 @@ export const phone = {
   tray: new Map<string, Content>(),
   /** The tap the app was started with. */
   opened: null as unknown,
+  /** Something else happens in the app while it shows a notification. */
+  onShow: undefined as (() => void) | undefined,
   /** A tap while the app is open. */
   tap: (_response: unknown): void => {},
 };
@@ -24,6 +26,7 @@ const show = ({ identifier, content }: Request, at: Date) => {
   const time = `${toIsoDate(at).slice(5)} ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`;
   phone.shown.push(`${time} ${content.title} | ${content.body}`);
   phone.tray.set(identifier, content);
+  phone.onShow?.();
 };
 
 /** The clock reaches `now`: the alarms due by then are shown, `late` hours after their time. */
@@ -41,6 +44,7 @@ export function resetPhone(): void {
   phone.shown = [];
   phone.tray.clear();
   phone.opened = null;
+  phone.onShow = undefined;
 }
 
 export const notifications = {

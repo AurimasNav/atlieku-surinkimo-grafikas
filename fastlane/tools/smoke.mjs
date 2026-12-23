@@ -47,7 +47,9 @@ function noticesPause(lang) {
   // As in capture.mjs. uiautomator itself crashed when it read the screen of the starting app, and
   // its crash names no process, so it counts as the app's.
   sleep(5000);
-  const notice = waitFor((all) => all.find(is(strings(lang).home.unusedApp)), 60000);
+  const { home, settings } = strings(lang);
+  const text = home.unusedApp.replace('{{switch}}', settings.unusedSwitch);
+  const notice = waitFor((all) => all.find(is(text)), 60000);
   screenshot(join(rawShots, 'unused-app.png'));
   if (!notice) throw new Error('Home does not say that Android pauses the app when it is not opened');
 }

@@ -38,8 +38,9 @@ const lost = (place: string, where: string, kind: LostSchedule['kind'], dates = 
   place,
   where,
   kind,
+  since: '2026-01-01',
   dates,
-  told: true,
+  told: kind === 'household' ? 'choose' : 'gone',
 });
 const routes = {
   _layout: () => <Stack screenOptions={{ headerShown: false }} />,
@@ -118,6 +119,34 @@ it.each<[string, LostSchedule[]]>([
   useReminderActions.setState({ lost: items });
   await open();
   expect(screen.getByText(i18n.t('home.kindGone', { kinds: 'Glass' }))).toBeOnTheScreen();
+});
+
+it('promises the old dates only for the type it asks about', async () => {
+  // Both have to be chosen; only the glass has old dates to come.
+  const [riese, sodas] = data.locations!;
+  const glass = ['g1', 'g2'].map((id) => ({ id, kind: 'glass' as const, name: id, dates: ['2099-01-02'] }));
+  const both = { ...sodas, schedule: { ...sodas.schedule, glass: { candidates: ['g1', 'g2'] } } };
+  useSchedule.setState({ data: { ...data, areas: [...data.areas, ...glass], locations: [riese, both] } });
+  useSettings.setState({ place: { locationId: 'sodas', choices: {} }, otherPlaces: [] });
+  useReminderActions.setState({ lost: [lost('home', 'sodas', 'household', []), lost('home', 'sodas', 'glass')] });
+  await open();
+  expect(screen.getByText('Tell us which mixed waste schedule is yours.')).toBeOnTheScreen();
+});
+
+it('asks only for the place when all of it is gone', async () => {
+  useSettings.setState({ place: { locationId: 'nowhere', choices: {} }, otherPlaces: [] });
+  // Food waste has no container everywhere, so its row is gone rather than missing.
+  useReminderActions.setState({ lost: [lost('home', 'nowhere', 'household'), lost('home', 'nowhere', 'food')] });
+  await open();
+  expect(screen.getByText(`${i18n.t('home.placeMissing')} ${i18n.t('notifications.oldDates')}`)).toBeOnTheScreen();
+  expect(screen.queryByText(/no longer has these pickups/)).toBeNull();
+});
+
+it('promises the old dates of any type while the place itself is missing', async () => {
+  useSettings.setState({ place: { locationId: 'nowhere', choices: {} }, otherPlaces: [] });
+  useReminderActions.setState({ lost: [lost('home', 'nowhere', 'household', []), lost('home', 'nowhere', 'glass')] });
+  await open();
+  expect(screen.getByText(`${i18n.t('home.placeMissing')} ${i18n.t('notifications.oldDates')}`)).toBeOnTheScreen();
 });
 
 it.each<[string, () => void]>([

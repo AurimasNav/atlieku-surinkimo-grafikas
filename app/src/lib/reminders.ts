@@ -151,12 +151,15 @@ export function planReminders(
   return planned;
 }
 
-/** Drops what can no longer matter: pickups before today and snoozes that went off. */
+/**
+ * Drops what can no longer matter: pickups before today. A "Later" whose time has passed stays
+ * until then, as the phone may not have shown it yet (lib/held-reminders.ts).
+ */
 export function pruneActions(actions: ReminderActions, now: Date): ReminderActions {
   const today = toIsoDate(now);
   return {
     done: actions.done.filter((key) => key.slice(0, 10) >= today),
-    snoozed: actions.snoozed.filter((snooze) => new Date(snooze.fireAt) > now),
+    snoozed: actions.snoozed.filter((snooze) => snooze.pickup.date >= today),
   };
 }
 

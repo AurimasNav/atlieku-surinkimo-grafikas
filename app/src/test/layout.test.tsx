@@ -20,7 +20,7 @@ jest.mock('react-native-reanimated', () => require('./reanimated-mock'));
 jest.mock('@/widget/update', () => ({ updateWidgets: jest.fn(async () => undefined) }));
 
 const usedAt = () => useReminderActions.getState().usedAt;
-const tap = { notification: { request: { content: { data: { type: 'lost', place: 'p1' } } } } };
+const tap = { notification: { request: { content: { data: { type: 'lost' } } } } };
 let comeBack: () => Promise<void>;
 
 const start = async () => {
@@ -54,6 +54,9 @@ it("remembers when it was last opened: Android's pause is counted from then", as
 });
 
 it('shows the place a notification asks about, started by the tap or open already', async () => {
+  // Its glass has to be chosen again.
+  const dates = ['2098-12-31'];
+  useReminderActions.setState({ lost: [{ place: 'p1', where: 'b', kind: 'glass', since: '2026-01-01', dates }] });
   phone.opened = tap;
   await start();
   expect(useSettings.getState().placeId).toBe('p1');

@@ -19,6 +19,9 @@ export function isPausedIfUnused(): boolean {
   return requireOptionalNativeModule<UnusedAppModule>('UnusedApp')?.isPausedIfUnused() ?? false;
 }
 
+/** The switch's name on the phone (locales): Android 13 renamed it, and Android 15 has two names. */
+export const switchName = () => (Number(Platform.Version) < 33 ? 'settings.unusedSwitch12' : 'settings.unusedSwitch');
+
 /** The notification that asks for a tap, so Android doesn't pause the app. */
 export type UnusedReminder = { type: 'unused'; fireAt: Date };
 

@@ -368,7 +368,7 @@ describe('syncReminders', () => {
     });
 
     it('plans a "Later" pressed meanwhile at the time it was pressed', async () => {
-      const content = { data: { type: 'pickup', date: '2026-12-01', kinds: ['household'] } };
+      const content = { data: { type: 'pickup', date: '2026-12-01', kinds: ['household'], place: 'home' } };
       const response = {
         actionIdentifier: 'snooze',
         notification: { request: { identifier: 'evening', content } },
