@@ -20,7 +20,7 @@ describe('buildIcs', () => {
       kind === 'glass'
         ? [{ daysBefore: 1, hour: 19, minute: 0 }, { daysBefore: 0, hour: 6, minute: 0 }]
         : [{ daysBefore: 1, hour: 19, minute: 0 }],
-    description: 'Konteinerius išstumkite iki 7:00; ačiū',
+    description: 'Konteinerius išstumkite iki 6:00; ačiū',
     now: new Date('2026-11-21T10:00:00Z'),
   });
   const lines = ics.split('\r\n');
@@ -42,7 +42,7 @@ describe('buildIcs', () => {
   });
 
   it('escapes text and ends every line with CRLF', () => {
-    expect(ics).toContain('DESCRIPTION:Konteinerius išstumkite iki 7:00\\; ačiū');
+    expect(ics).toContain('DESCRIPTION:Konteinerius išstumkite iki 6:00\\; ačiū');
     expect(ics.endsWith('END:VCALENDAR\r\n')).toBe(true);
     expect(ics.replace(/\r\n/g, '')).not.toMatch(/\n/);
   });

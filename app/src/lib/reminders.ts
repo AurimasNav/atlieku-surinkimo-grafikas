@@ -1,4 +1,5 @@
 import { daysBetween, parseIsoDate, toIsoDate } from './dates';
+import { isCustomArea } from './resolve';
 import type { Area, WasteKind } from './schedule';
 import { WASTE_KINDS } from './schedule';
 
@@ -130,10 +131,14 @@ export function planReminders(
     .slice(0, MAX_PICKUP_REMINDERS)
     .map(({ fireAt, pickup }) => ({ type: 'pickup', fireAt, pickup }));
 
-  // After the last known pickup, nudge the user to open the app so it can fetch the next
-  // schedule period, in case background refresh never ran.
+  // Every re-plan moves the window of planned reminders and the user's own schedules forward. In
+  // case the app never gets to one, nudge the user to open it after the last planned reminder.
+  // Published dates that run out are another matter: lib/schedule-end.ts.
+  const more =
+    byMoment.size > MAX_PICKUP_REMINDERS ||
+    sources.some(({ areas }) => areas.some((area) => isCustomArea(area) && timesFor(settings, area.kind).length));
   const last = planned.at(-1);
-  if (last) {
+  if (last && more) {
     const fireAt = new Date(last.fireAt);
     fireAt.setDate(fireAt.getDate() + 1);
     planned.push({ type: 'refresh', fireAt });

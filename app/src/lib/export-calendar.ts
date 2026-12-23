@@ -7,6 +7,7 @@ import { useSchedule } from '@/store/schedule';
 import { useSettings } from '@/store/settings';
 
 import { toIsoDate } from './dates';
+import { formatTime, PUT_OUT_BY } from './format';
 import { buildIcs } from './ics';
 import { timesFor, upcomingPickups } from './reminders';
 import { resolvePlace } from './resolve';
@@ -28,7 +29,7 @@ export async function exportCalendar(now = new Date()): Promise<boolean> {
     pickups,
     kindName: (kind) => t(`kinds.${kind}`),
     timesFor: (kind) => timesFor(reminder, kind),
-    description: t('notifications.body'),
+    description: t('notifications.body', { time: formatTime(PUT_OUT_BY.hour, PUT_OUT_BY.minute) }),
     now,
   });
   const file = new File(Paths.cache, 'siuksliaveze.ics');

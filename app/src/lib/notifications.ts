@@ -10,10 +10,13 @@ import { updateWidgets } from '@/widget/update';
 
 import { describeChanges, type PickupChange } from './changes';
 import { toIsoDate } from './dates';
+import { dayMonth, formatTime, longDate, PUT_OUT_BY } from './format';
 import { placeName } from './places';
 import { type PickupData, pickupFromContent } from './reminder-data';
-import { daysAhead, MAX_PICKUP_REMINDERS, type Pickup, planReminders, snoozeMinutes } from './reminders';
+import { daysAhead, fireTime, MAX_PICKUP_REMINDERS, type Pickup, planReminders, snoozeMinutes } from './reminders';
 import { resolvePlace } from './resolve';
+import { WASTE_KINDS, type WasteKind } from './schedule';
+import { endKey, type EndNotice, planEndNotices, scheduleEnds, type ToldEnd } from './schedule-end';
 
 const CHANNEL_ID = 'pickup-reminders';
 const supported = Platform.OS !== 'web';
@@ -182,6 +185,11 @@ async function replanUntilCurrent(run: Replan): Promise<number> {
   }
 }
 
+const endId = (at: Date | string) => `schedule-end-${new Date(at).getTime()}`;
+
+/** An inexact alarm comes up to an hour late. One still waiting after this was lost (a force stop). */
+const LATE_ALARM_MS = 2 * 60 * 60_000;
+
 const pickupPrefix = (pickup: Pickup) => `pickup-${pickup.place ?? ''}-${pickup.date}-`;
 
 async function replanReminders(now: Date): Promise<number> {
@@ -192,25 +200,41 @@ async function replanReminders(now: Date): Promise<number> {
   const settings: PlanSettings = useSettings.getState();
   const { reminder, language } = settings;
   useReminderActions.getState().prune(now);
-  const { done, snoozed } = useReminderActions.getState();
-  const t = i18n.getFixedT(resolveLanguage(language));
+  const { done, snoozed, ends } = useReminderActions.getState();
+  const lang = resolveLanguage(language);
+  const t = i18n.getFixedT(lang);
   // Every saved place gets reminders; with more than one, each says which place it's for.
   const places = allPlaces(settings).filter((saved) => saved.place);
   const sources = places.map((saved) => ({ place: saved.id, areas: resolvePlace(data, saved.place, toIsoDate(now)).areas }));
   const names = new Map(places.map((saved) => [saved.id, placeName(saved, data, now) ?? t('custom.title')]));
   // A "Later" pressed on a reminder of a place removed since goes with the place.
   const kept = snoozed.filter((snooze) => !snooze.pickup.place || names.has(snooze.pickup.place));
-  const plan = planReminders(sources, reminder, now, { done, snoozed: kept });
+  const reminders = planReminders(sources, reminder, now, { done, snoozed: kept });
 
   const pending = await Notifications.getAllScheduledNotificationsAsync();
   const allowed = await hasNotificationPermission();
+  const existing = new Set(pending.map((request) => request.identifier));
+  // The notices whose time has passed have been shown, unless the phone still holds the alarm: one
+  // a little late is left to come, one that was lost is planned again.
+  const waiting = ({ at }: ToldEnd) => existing.has(endId(at));
+  const told = ends.filter((end) => {
+    const passed = now.getTime() - new Date(end.at).getTime();
+    return passed >= 0 && (!waiting(end) || passed <= LATE_ALARM_MS);
+  });
+  // Without data there is no telling whether a schedule still ends then.
+  const standing = data && new Set(scheduleEnds(sources).map(endKey));
+  const [toldStill, toldBefore] = [true, false].map((still) =>
+    told.filter(({ key }) => (!standing || standing.has(key)) === still),
+  );
+  const notices = planEndNotices(sources, reminder, now, new Set(told.map(({ key }) => key)));
+  const plan = [...reminders, ...notices];
   // The same identifier replaces an existing alarm, including when exact access changed.
   // Include the pickup date to distinguish a morning and the next day's evening reminder.
   const ids = allowed ? plan.map((item) => item.type === 'pickup'
     ? `${pickupPrefix(item.pickup)}${item.fireAt.getTime()}`
-    : 'schedule-refresh') : [];
-  const existing = new Set(pending.map((request) => request.identifier));
-  const obsolete = pending.filter(({ identifier }) => identifier !== TEST_REMINDER_ID && !ids.includes(identifier));
+    : item.type === 'end' ? endId(item.fireAt) : 'schedule-refresh') : [];
+  const keep = new Set([TEST_REMINDER_ID, ...ids, ...(allowed ? toldStill.map(({ at }) => endId(at)) : [])]);
+  const obsolete = pending.filter(({ identifier }) => !keep.has(identifier));
   let pendingCount = existing.size;
   const retireOne = async (index = obsolete.length - 1) => {
     const [old] = obsolete.splice(index, 1);
@@ -219,42 +243,68 @@ async function replanReminders(now: Date): Promise<number> {
   };
   if (!allowed) {
     while (obsolete.length) await retireOne();
+    useReminderActions.getState().keepEnds(toldStill.filter((end) => !waiting(end)));
     useReminderStatus.setState({ failed: false, alarms: [] });
     return 0;
   }
   await registerCategories(t).catch(() => {});
 
-  for (const [index, item] of plan.entries()) {
-    const ahead = item.type === 'pickup' ? daysAhead(item.fireAt, item.pickup.date) : 0;
-    const content: Notifications.NotificationContentInput =
-      item.type === 'pickup'
-        ? {
-            title: t(ahead >= 1 ? 'notifications.titleTomorrow' : 'notifications.titleToday', {
-              kinds: item.pickup.kinds.map((kind) => t(`kinds.${kind}`)).join(', '),
-            }),
-            body:
-              places.length > 1 && item.pickup.place
-                ? t('notifications.bodyAtPlace', { place: names.get(item.pickup.place) ?? '' })
-                : t('notifications.body'),
-            categoryIdentifier: ahead >= 1 ? CATEGORY.evening : CATEGORY.morning,
-            data: {
-              type: 'pickup',
-              date: item.pickup.date,
-              kinds: item.pickup.kinds,
-              ...(item.pickup.place ? { place: item.pickup.place } : {}),
-            } satisfies PickupData,
-          }
-        : { title: t('notifications.refreshTitle'), body: t('notifications.refreshBody') };
+  const kindNames = (kinds: WasteKind[]) => kinds.map((kind) => t(`kinds.${kind}`)).join(', ');
+  const pickupContent = ({ pickup, fireAt }: { pickup: Pickup; fireAt: Date }): Notifications.NotificationContentInput => {
+    const ahead = daysAhead(fireAt, pickup.date);
+    const place = places.length > 1 && pickup.place ? `${names.get(pickup.place) ?? ''}: ` : '';
+    // The user can set a later reminder, and "Later" can move one past the hour.
+    const late = fireAt >= fireTime(pickup.date, { daysBefore: 0, ...PUT_OUT_BY });
+    const putOut = late
+      ? t('notifications.bodyNow')
+      : t('notifications.body', { time: formatTime(PUT_OUT_BY.hour, PUT_OUT_BY.minute) });
+    return {
+      // The date too: a phone can deliver it hours late, when "Tomorrow" is no longer true. The
+      // waste types start the body, as next to the date they would be cut off in the title.
+      title: t(ahead >= 1 ? 'notifications.titleTomorrow' : 'notifications.titleToday', { date: longDate(lang, pickup.date) }),
+      body: `${place}${kindNames(pickup.kinds)}. ${putOut}`,
+      categoryIdentifier: ahead >= 1 ? CATEGORY.evening : CATEGORY.morning,
+      data: {
+        type: 'pickup',
+        date: pickup.date,
+        kinds: pickup.kinds,
+        ...(pickup.place ? { place: pickup.place } : {}),
+      } satisfies PickupData,
+    };
+  };
+  const endContent = ({ ends }: EndNotice): Notifications.NotificationContentInput => {
+    const kindsAt = (place?: string) =>
+      kindNames(WASTE_KINDS.filter((kind) => ends.some((end) => end.kind === kind && end.place === place)));
+    const placeIds = [...new Set(ends.map(({ place }) => place))];
+    const what =
+      places.length > 1
+        ? placeIds.map((place) => `${(place && names.get(place)) ?? ''} (${kindsAt(place)})`).join(', ')
+        : kindsAt(placeIds[0]);
+    // One date that is true for all of them: the latest.
+    const last = ends.map((end) => end.last).sort().at(-1)!;
+    return {
+      title: t('notifications.endTitle', { date: dayMonth(lang, last) }),
+      body: t('notifications.endBody', { what }),
+      data: { type: 'end' },
+    };
+  };
 
+  for (const [index, item] of plan.entries()) {
     await Notifications.scheduleNotificationAsync({
       identifier: ids[index],
-      content,
+      content:
+        item.type === 'pickup'
+          ? pickupContent(item)
+          : item.type === 'end'
+            ? endContent(item)
+            : { title: t('notifications.refreshTitle'), body: t('notifications.refreshBody') },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: item.fireAt,
         channelId: CHANNEL_ID,
       },
     });
+    if (item.type === 'end') useReminderActions.getState().planEnd(item);
     if (existing.has(ids[index])) continue;
     pendingCount++;
     // Retire the alarm we actually replaced. Pending requests have no guaranteed
@@ -275,6 +325,12 @@ async function replanReminders(now: Date): Promise<number> {
     if (obsolete.length && pendingCount > MAX_PICKUP_REMINDERS + 2) await retireOne();
   }
   while (obsolete.length) await retireOne();
+  const planned = new Set([...toldStill.map(({ key }) => key), ...notices.flatMap((notice) => notice.ends.map(endKey))]);
+  useReminderActions.getState().keepEnds(useReminderActions.getState().ends.filter(({ key }) => planned.has(key)));
+  // New dates arrived for all a shown notice was about: it's no longer true.
+  for (const at of new Set(toldBefore.map((end) => end.at))) {
+    if (!toldStill.some((end) => end.at === at)) await Notifications.dismissNotificationAsync(endId(at)).catch(() => {});
+  }
   useReminderStatus.setState({ failed: false, alarms: plan });
   return plan.length;
 }
