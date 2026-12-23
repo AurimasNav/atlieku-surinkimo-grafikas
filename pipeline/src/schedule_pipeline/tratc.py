@@ -431,7 +431,7 @@ def select_files(files: list[SourceFile], today: date) -> tuple[list[SourceFile]
         if not running and mine:
             newest = max(years[f.url] for f in mine)
             running = [f for f in mine if years[f.url] == newest]
-        if mine and today.year not in {years[f.url] for f in running}:
+        if mine and max(years[f.url] for f in running) < today.year:
             warnings.append(f"no {kind} schedule for {today.year} on the page")
         for year in sorted({years[f.url] for f in running}):
             same = [f for f in running if years[f.url] == year]
@@ -1083,6 +1083,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     loader = None if args.strict else cache(build.load_published(args.published))
+    before = build.published_before(args.published)
     results: list[build.PartResult] = []
     registries: list[tuple[Municipality, Registry]] = []
     points: list[address_points.AddressPoint] = []
@@ -1101,7 +1102,7 @@ def main(argv: list[str] | None = None) -> int:
             registries.append((municipality, registry))
             points += found
             results += build.build_parts(
-                (source(municipality),), registry, date.today(), args.keep_days, loader
+                (source(municipality),), registry, date.today(), args.keep_days, loader, before
             )
         dataset = build.merge_parts([(r.provider, r.part) for r in results if r.part], PAGES)
         served = {loc["id"] for loc in dataset["locations"]}

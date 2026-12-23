@@ -280,7 +280,7 @@ def select_files(files: list[ScheduleFile], today: date) -> tuple[list[ScheduleF
         if not mine:
             raise build.ValidationError(f"no {label} schedule on the page")
         years = [y for y in mine if y >= today.year] or [max(mine)]
-        if today.year not in years:
+        if max(years) < today.year:
             warnings.append(f"no {label} schedule for {today.year} on the page")
         selected += [mine[y] for y in sorted(years)]
     return selected, warnings

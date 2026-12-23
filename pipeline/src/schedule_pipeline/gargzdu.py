@@ -140,7 +140,7 @@ def select_files(files: list[SourceFile], today: date) -> tuple[list[SourceFile]
         if year := file_year(file.url):
             by_year[year].append(file)
     years = [year for year in by_year if year >= today.year] or sorted(by_year)[-1:]
-    if by_year and today.year not in years:
+    if by_year and max(years) < today.year:
         warnings.append(f"no schedule for {today.year} on the page")
     selected: list[SourceFile] = []
     for year in sorted(years):
@@ -368,7 +368,8 @@ def main(argv: list[str] | None = None) -> int:
         partial(snapshot.load_points, snapshot.KLAIPEDOS_ADDRESSES_FILE),
     )
     try:
-        results = build.build_parts((SOURCE,), registry, date.today(), args.keep_days, None)
+        before = build.published_before(f"{build.PUBLISHED_URL}/{args.out.name}")
+        results = build.build_parts((SOURCE,), registry, date.today(), args.keep_days, None, before)
         dataset = build.merge_parts([(r.provider, r.part) for r in results], PAGE_URL)
         served = {loc["id"] for loc in dataset["locations"]}
         addresses = address_points.build_addresses(points, registry, served, dataset["generatedAt"])

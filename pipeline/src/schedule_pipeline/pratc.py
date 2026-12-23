@@ -1069,7 +1069,7 @@ def select_files(
         if not running and dated:
             newest = max(y for _, y in dated)
             running = [(f, y) for f, y in dated if y == newest]
-        if dated and today.year not in {y for _, y in running}:
+        if dated and max(y for _, y in running) < today.year:
             warnings.append(f"{where}: no {kind} schedule for {today.year} on the page")
         for year in sorted({y for _, y in running}):
             same = [f for f, y in running if y == year]
@@ -1654,6 +1654,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     loader = None if args.strict else cache(build.load_published(args.published))
+    before = build.published_before(args.published)
     page = cache(fetch_page)  # one page for the four
     results: list[build.PartResult] = []
     registries: list[tuple[Municipality, Registry]] = []
@@ -1678,6 +1679,7 @@ def main(argv: list[str] | None = None) -> int:
                 date.today(),
                 args.keep_days,
                 loader,
+                before,
             )
             for result in built:
                 if result.part is None or result.error:

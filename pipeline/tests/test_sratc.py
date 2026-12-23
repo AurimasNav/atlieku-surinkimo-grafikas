@@ -184,7 +184,7 @@ def test_bulky_and_hazardous_waste_files_are_left_out():
     ]
     chosen, warnings = sratc.select_files(found, sratc.SIAULIU_R, date(2026, 12, 16))
     assert [f.file_name for f in chosen] == ["2027 m individualios valdos Siauliu r.pdf"]
-    assert warnings == ["Šiaulių r.: no schedule for 2026 on the page"]
+    assert warnings == []  # this year's last pickups are build.LastDates'
     # By the file's name alone too (a link without text), or the link's text alone.
     assert sratc._not_read("", "2027 m DG ir pavojingų Siauliu r.pdf")
     assert sratc._not_read("Didelių gabaritų atliekų surinkimas 2027 m.", "2027 m.pdf")

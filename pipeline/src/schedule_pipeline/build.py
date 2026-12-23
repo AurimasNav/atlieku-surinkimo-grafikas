@@ -10,12 +10,15 @@ published yesterday, so one company's problem doesn't hold back the other's data
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import sys
+import urllib.error
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from functools import cache
 from pathlib import Path
 
 from . import addresses as address_points
@@ -189,15 +192,23 @@ def build_dataset(
     today: date,
     keep_days: int,
     source: Source = NEMENCINE,
+    before: Callable[[], dict | None] | None = None,
 ) -> tuple[dict, list[str]]:
-    """One provider's part: the same shape as schedule.json, with only its rows and places."""
+    """One provider's part: the same shape as schedule.json, with only its rows and places.
+    `before`: the data published before, for the last dates of this year when next year's file
+    has replaced this year's already (LastDates; None: they aren't kept)."""
     provider = source.provider
     parsed = [(file, source.parse(file, content)) for file, content in sources]
-    areas = [area for _, result in parsed for area in result.areas]
     warnings = [warning for _, result in parsed for warning in result.warnings]
+    kept = LastDates(provider, today, before)
+    warnings += kept.stand_in(parsed)
     if source.combine:
         warnings += source.combine(parsed, registry, today)
-        areas = [area for _, result in parsed for area in result.areas]
+    kept.finish()
+    for file, result in parsed:
+        for area in result.areas:
+            area.files = file.file_group
+    areas = [area for _, result in parsed for area in result.areas]
 
     current_ids = current_rows(parsed, today)
     areas = drop_old_dates(merge_areas(areas), today - timedelta(days=keep_days), current_ids)
@@ -305,11 +316,98 @@ def published_rows(published: dict, provider: Provider, keep: Callable[[dict], b
             dates={date.fromisoformat(d) for d in row["dates"]},
             provider=row.get("provider"),
             interval_days=row.get("intervalDays"),
+            files=row.get("files", row["kind"]),
+            from_document=row.get("fromDocument", False),
         )
         # The same id, or it isn't the same row.
         if keep(row) and area.id == row["id"]:
             rows.append(area)
     return rows
+
+
+# --- the last dates of a year whose file is gone -----------------------------------
+
+
+@dataclass
+class LastDates:
+    """The last pickups of a year whose file the provider has replaced with next year's before
+    31 December: the page has next year's schedule only, and the dates until then would be gone.
+
+    The rows published before stand in for the file (stand_in), with their dates of this year,
+    before the files' rows are joined (Source.combine): everything after works as in any December
+    with both files on the page, and next year's rows continue them. They are published again, so
+    they are there the next day too, until the year ends and next year's file is the one in force.
+
+    Only when no file of the group (SourceFile.file_group) has a date in this year or before: a
+    file of this year that changed is a correction, whose dates count and not yesterday's. And
+    only this year's dates: next year's are the new file's, whatever an older version of it said."""
+
+    provider: Provider
+    today: date
+    before: Callable[[], dict | None] | None
+    # Rows whose published dates are all of next year (glass, collected last in October): a day of
+    # this year, taken off again (finish), tells the joining which year they are of.
+    marked: list[tuple[Area, date]] = field(default_factory=list)
+
+    def stand_in(self, parsed: list[tuple[SourceFile, ParseResult]]) -> list[str]:
+        """Adds a file of the rows to keep before each next year's one that needs it; returns a
+        warning for each. Data published before that can't be downloaded raises: without it we
+        can't tell whether pickups are lost, and the part published yesterday has them."""
+        if self.before is None:
+            return []
+        warnings: list[str] = []
+        dates: dict[str, set[date]] = {}
+        for file, result in parsed:
+            found = dates.setdefault(file.file_group, set())
+            found.update(d for area in result.areas for d in area.dates)
+        for group, found in dates.items():
+            if not found or min(found).year <= self.today.year:
+                continue
+            published = self.before()
+            if published is None:
+                continue
+            year = self.today.year
+            start, end = date(year, 1, 1), date(year, 12, 31)
+            rows = published_rows(
+                published,
+                self.provider,
+                lambda row, group=group: (
+                    row.get("current", False) and row.get("files", row["kind"]) == group
+                ),
+            )
+            if not rows:
+                warnings.append(f"{group}: no schedule for {year}, and none was published before")
+                continue
+            last = max((d for a in rows for d in a.dates if self.today <= d <= end), default=None)
+            if last is None:
+                continue  # none of them has a pickup left this year
+            for area in rows:
+                recent = {d for d in area.dates if d <= end}
+                if area.dates and not recent:
+                    recent = {end}
+                    self.marked.append((area, end))
+                area.dates = recent
+            at = next(i for i, (file, _) in enumerate(parsed) if file.file_group == group)
+            file = copy.copy(parsed[at][0])
+            file.file_name = f"{group} {year}"
+            # Of the whole year, as each provider's own SourceFile says it, where it does.
+            period = {"year": year, "months": None, "start": start, "end": end, "until": end}
+            for name in period.keys() & vars(file).keys():
+                setattr(file, name, period[name])
+            parsed.insert(at, (file, ParseResult(rows)))
+            warnings.append(
+                f"{group}: next year's file has replaced {year}'s; the pickups of its {len(rows)} "
+                f"rows until {last} {LAST_DATES_KEPT}"
+            )
+        return warnings
+
+    def finish(self) -> None:
+        for area, day in self.marked:
+            area.dates.discard(day)
+
+
+# The end of the warning about them. Nobody has to act on it: never new (status.new_warnings).
+LAST_DATES_KEPT = "are kept from the data published before"
 
 
 def merge_parts(parts: list[tuple[Provider, dict]], source: str = PAGE_URL) -> dict:
@@ -370,17 +468,20 @@ def build_parts(
     today: date,
     keep_days: int,
     load_published: Callable[[], dict] | None,
+    before: Callable[[], dict | None] | None = None,
 ) -> list[PartResult]:
     """Builds each provider's part. One that fails is replaced with its part of the published
     data (`load_published`; None: fail instead). Raises if a part can't be built or replaced
-    and dropping it would take published data away from users."""
+    and dropping it would take published data away from users. `before`: the published data
+    for the last dates of a year whose file is gone (LastDates), also where a failure
+    isn't replaced (published_before)."""
     results: list[PartResult] = []
     published: dict | None = None
     for source in sources:
         provider = source.provider
         try:
             files, download_warnings = source.download(today, keep_days)
-            part, warnings = build_dataset(files, registry, today, keep_days, source)
+            part, warnings = build_dataset(files, registry, today, keep_days, source, before)
             warnings = download_warnings + warnings
             part["warnings"] = len(warnings)
             part["warningTexts"] = list(warnings)
@@ -405,6 +506,22 @@ def build_parts(
 def load_published(base_url: str) -> Callable[[], dict]:
     def load() -> dict:
         return json.loads(http.get(f"{base_url}/schedule.json", timeout=60))
+
+    return load
+
+
+def published_before(base_url: str) -> Callable[[], dict | None]:
+    """load_published for LastDates: downloaded once, when it is needed; None for a folder
+    that isn't published yet."""
+
+    @cache
+    def load() -> dict | None:
+        try:
+            return load_published(base_url)()
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                return None
+            raise
 
     return load
 
@@ -485,7 +602,8 @@ def main(argv: list[str] | None = None) -> int:
     points, points_note = from_snapshot("Address points", snapshot.load_points)
     loader = None if args.strict else load_published(args.published)
     try:
-        results = build_parts(SOURCES, registry, date.today(), args.keep_days, loader)
+        before = published_before(args.published)
+        results = build_parts(SOURCES, registry, date.today(), args.keep_days, loader, before)
         parts = [(r.provider, r.part) for r in results if r.part]
         dataset = merge_parts(parts)
         served = {loc["id"] for loc in dataset["locations"]}

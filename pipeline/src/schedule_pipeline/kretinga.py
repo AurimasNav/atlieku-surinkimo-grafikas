@@ -961,7 +961,8 @@ def main(argv: list[str] | None = None) -> int:
         partial(snapshot.load_points, snapshot.KRETINGOS_ADDRESSES_FILE),
     )
     try:
-        results = build.build_parts((SOURCE,), registry, date.today(), args.keep_days, None)
+        before = build.published_before(f"{build.PUBLISHED_URL}/{args.out.name}")
+        results = build.build_parts((SOURCE,), registry, date.today(), args.keep_days, None, before)
         dataset = build.merge_parts([(r.provider, r.part) for r in results], PAGE_URL)
         served = {loc["id"] for loc in dataset["locations"]}
         addresses = address_points.build_addresses(points, registry, served, dataset["generatedAt"])

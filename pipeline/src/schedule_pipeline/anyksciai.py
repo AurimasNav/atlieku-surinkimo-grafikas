@@ -437,7 +437,7 @@ def select_files(files: list[ScheduleFile], today: date) -> tuple[list[ScheduleF
         running = [f for f in mine if f.year >= today.year] or [
             f for f in mine if f.year == max(g.year for g in mine)
         ]
-        if today.year not in {f.year for f in running}:
+        if max(f.year for f in running) < today.year:
             warnings.append(f"{group or 'the villages'}: no schedule for {today.year} on the page")
         for year in sorted({f.year for f in running}):
             same = [f for f in running if f.year == year]
