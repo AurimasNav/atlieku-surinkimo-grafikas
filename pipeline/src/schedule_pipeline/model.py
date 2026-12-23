@@ -126,9 +126,24 @@ class Provider:
     # The first provider, published before there were several: its rows, places and files carry
     # no `provider` field, and its row ids stay as they were.
     legacy: bool = False
+    # The municipality of all its places, as the app shows it next to them: "Šilalės r.",
+    # "Rietavo sav.".
+    municipality: str = ""
+    # Or, for one with places in several (sratc, aratc), each one's name and elderships: then
+    # the places say themselves which they are in (municipality_of).
+    municipalities: tuple[tuple[str, frozenset[str]], ...] = ()
+
+    def municipality_of(self, eldership: str) -> str | None:
+        """The one of `municipalities` with a place's eldership. None where no one or more than
+        one has it: a place says nothing rather than another municipality's name."""
+        names = [name for name, elderships in self.municipalities if eldership in elderships]
+        return names[0] if len(names) == 1 else None
 
     def to_json(self) -> dict:
-        return {"id": self.id, "name": self.name, "url": self.url}
+        data = {"id": self.id, "name": self.name, "url": self.url}
+        if self.municipality:
+            data["municipality"] = self.municipality
+        return data
 
 
 @dataclass

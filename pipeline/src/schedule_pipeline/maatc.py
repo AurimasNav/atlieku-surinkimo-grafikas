@@ -350,12 +350,17 @@ class Routes(aratc.Routes):
 
 
 def _provider(
-    id: str, page: str, elderships: set[str], aliases: tuple[tuple[str, str], ...] = ()
+    id: str,
+    municipality: str,
+    page: str,
+    elderships: set[str],
+    aliases: tuple[tuple[str, str], ...] = (),
 ) -> Provider:
     return Provider(
         id=id,
         name=COMPANY,
         url=f"{PAGES}{page}/",
+        municipality=municipality,
         elderships=frozenset(elderships),
         aliases=aliases,
         kinds=("household", "food", "packaging", "glass"),
@@ -369,6 +374,7 @@ ALL_IN_ONE: dict[Kind, tuple[Kind, ...]] = {"household": ("household", "packagin
 MARIJAMPOLE = Municipality(
     _provider(
         "marijampole",
+        "Marijampolės sav.",
         "marijampoles-sav",
         {"Igliaukos", "Liudvinavo", "Marijampolės miesto", "Mokolų", "Patašinės", "Sasnavos"},
         aliases=(
@@ -387,12 +393,12 @@ MARIJAMPOLE = Municipality(
     min_household_places=220,
     # About 21,800 addresses in 2026.
     min_address_points=15_000,
-    label="Marijampolės sav.",
     file_kinds=ALL_IN_ONE,
 )
 VILKAVISKIS = Municipality(
     _provider(
         "vilkaviskis",
+        "Vilkaviškio r.",
         "vilkaviskio-raj-sav",
         {
             "Bartninkų",
@@ -421,11 +427,11 @@ VILKAVISKIS = Municipality(
     min_household_places=300,
     # About 17,600 addresses in 2026.
     min_address_points=12_000,
-    label="Vilkaviškio r.",
 )
 KALVARIJA = Municipality(
     _provider(
         "kalvarija",
+        "Kalvarijos sav.",
         "kalvarijos-sav",
         {"Akmenynų", "Kalvarijos", "Liubavo", "Sangrūdos"},
         aliases=(("Skersabalių II k.", "Skersabalių k."),),  # the register has one
@@ -439,11 +445,15 @@ KALVARIJA = Municipality(
     min_household_places=110,
     # About 6,000 addresses in 2026.
     min_address_points=4_000,
-    label="Kalvarijos sav.",
     file_kinds=ALL_IN_ONE,
 )
 KAZLU_RUDA = Municipality(
-    _provider("kazluruda", "kazlu-rudos-sav", {"Antanavo", "Jankų", "Kazlų Rūdos", "Plutiškių"}),
+    _provider(
+        "kazluruda",
+        "Kazlų Rūdos sav.",
+        "kazlu-rudos-sav",
+        {"Antanavo", "Jankų", "Kazlų Rūdos", "Plutiškių"},
+    ),
     snapshot.KAZLU_RUDA_MUNICIPALITY,
     snapshot.KAZLU_RUDA_REGISTRY_FILE,
     snapshot.KAZLU_RUDA_ADDRESSES_FILE,
@@ -453,12 +463,12 @@ KAZLU_RUDA = Municipality(
     min_household_places=120,
     # About 4,700 addresses in 2026.
     min_address_points=3_000,
-    label="Kazlų Rūdos sav.",
     file_kinds=ALL_IN_ONE,
 )
 SAKIAI = Municipality(
     _provider(
         "sakiai",
+        "Šakių r.",
         "sakiu-raj-sav",
         {
             "Barzdų",
@@ -491,7 +501,6 @@ SAKIAI = Municipality(
     min_household_places=400,
     # About 13,700 addresses in 2026.
     min_address_points=9_000,
-    label="Šakių r.",
     file_kinds={},
 )
 MUNICIPALITIES = (MARIJAMPOLE, VILKAVISKIS, KALVARIJA, KAZLU_RUDA, SAKIAI)

@@ -779,6 +779,7 @@ PROVIDER = Provider(
     id="zarasai",
     name=PUBLISHER,
     url=PAGE_URL,
+    municipality=LABEL,
     elderships=ELDERSHIPS,
     # Food waste after the kinds it had before it was read, in the same order.
     kinds=("household", "packaging", "glass", "food"),
@@ -805,7 +806,6 @@ MUNICIPALITY = maatc.Municipality(
     min_household_places=250,
     # About 9,700 addresses in 2026, 1,700 of them in Zarasai.
     min_address_points=6_500,
-    label=LABEL,
     file_kinds={"household": ("household",), "packaging": ("packaging", "glass")},
 )
 

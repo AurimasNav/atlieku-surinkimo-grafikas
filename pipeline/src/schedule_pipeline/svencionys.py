@@ -950,6 +950,7 @@ PROVIDER = Provider(
     id=PROVIDER_ID,
     name=NAME,
     url=PAGE_URL,
+    municipality=LABEL,
     elderships=ELDERSHIPS,
     # Names the register writes otherwise (mixed waste, Pabradės sen.).
     aliases=(
@@ -976,7 +977,6 @@ MUNICIPALITY = maatc.Municipality(
     min_household_places=400,
     # About 14,000 addresses in 2026.
     min_address_points=10_000,
-    label=LABEL,
     file_kinds=FILE_KINDS,
 )
 

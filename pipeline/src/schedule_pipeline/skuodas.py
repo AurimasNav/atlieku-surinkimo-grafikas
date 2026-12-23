@@ -139,6 +139,7 @@ PROVIDER = Provider(
     id=PROVIDER_ID,
     name=NAME,
     url=PAGE_URL,
+    municipality=LABEL,
     elderships=frozenset(
         {
             "Aleksandrijos",
@@ -167,7 +168,6 @@ MUNICIPALITY = maatc.Municipality(
     min_household_places=120,
     # 8,878 addresses in November 2026.
     min_address_points=6_000,
-    label=LABEL,
     # Glass has a file of its own.
     file_kinds={},
 )

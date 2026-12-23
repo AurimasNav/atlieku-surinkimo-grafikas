@@ -752,6 +752,7 @@ PROVIDER = Provider(
     id=PROVIDER_ID,
     name=NAME,
     url=MIXED_PAGE,
+    municipality=LABEL,
     # Every eldership of the municipality (register names).
     elderships=frozenset(
         {
@@ -791,7 +792,6 @@ MUNICIPALITY = maatc.Municipality(
     min_household_places=330,
     # About 12,000 addresses in 2026.
     min_address_points=8_000,
-    label=LABEL,
     file_kinds=FILE_KINDS,
 )
 

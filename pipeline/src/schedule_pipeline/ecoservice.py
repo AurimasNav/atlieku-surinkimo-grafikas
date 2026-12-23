@@ -339,11 +339,12 @@ class Routes(maatc.Routes):
         return stops
 
 
-def _provider(id: str, page: str, elderships: set[str], aliases=()) -> Provider:
+def _provider(id: str, municipality: str, page: str, elderships: set[str], aliases=()) -> Provider:
     return Provider(
         id=id,
         name=COMPANY,
         url=page,
+        municipality=municipality,
         elderships=frozenset(elderships),
         aliases=aliases,
         kinds=("household", "packaging", "glass"),
@@ -357,6 +358,7 @@ ALL_IN_ONE: dict[Kind, tuple[Kind, ...]] = {"household": ("household", "packagin
 SILUTE = maatc.Municipality(
     _provider(
         "silute",
+        "Šilutės r.",
         SILUTE_PAGE,
         {
             "Gardamo",
@@ -385,12 +387,12 @@ SILUTE = maatc.Municipality(
     min_household_places=220,
     # About 16,400 addresses in 2026.
     min_address_points=11_000,
-    label="Šilutės r.",
     file_kinds=ALL_IN_ONE,
 )
 TRAKAI = maatc.Municipality(
     _provider(
         "trakai",
+        "Trakų r.",
         TRAKAI_PAGE,
         {
             "Aukštadvario",
@@ -412,12 +414,12 @@ TRAKAI = maatc.Municipality(
     min_household_places=260,
     # About 25,800 addresses in 2026.
     min_address_points=18_000,
-    label="Trakų r.",
     file_kinds=ALL_IN_ONE,
 )
 SALCININKAI = maatc.Municipality(
     _provider(
         "salcininkai",
+        "Šalčininkų r.",
         SALCININKAI_PAGE,
         {
             "Akmenynės",
@@ -450,7 +452,6 @@ SALCININKAI = maatc.Municipality(
     min_household_places=300,
     # About 16,500 addresses in 2026.
     min_address_points=11_000,
-    label="Šalčininkų r.",
     file_kinds={"packaging": ("packaging", "glass")},
 )
 MUNICIPALITIES = (SILUTE, TRAKAI, SALCININKAI)

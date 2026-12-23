@@ -840,6 +840,7 @@ PROVIDER = Provider(
     id=PROVIDER_ID,
     name=NAME,
     url=PAGE_URL,
+    municipality="Kretingos r.",
     elderships=frozenset(
         {
             "Darbėnų",
