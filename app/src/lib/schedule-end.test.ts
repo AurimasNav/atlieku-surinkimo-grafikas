@@ -31,8 +31,8 @@ describe('planEndNotices', () => {
     ['on the last pickup day when nothing else is known', area('packaging', ['2026-12-28']), 'Dec 28 2026 19:00'],
     // Pickups close together around a holiday.
     ['never before the last pickup', area('household', ['2026-12-29', '2026-12-31'], 2), 'Dec 31 2026 19:00'],
-    ['for green waste that stops in autumn only before the next season', area('green', ['2026-11-04', '2026-11-18'], 14), 'Mar 25 2027 19:00'],
-    ['for green waste that stops in summer like any other', area('green', ['2026-12-02', '2027-06-30'], 14), 'Jul 07 2027 19:00'],
+    ['for green waste that stops in November only before the next season', area('green', ['2026-11-04', '2026-11-18'], 14), 'Mar 25 2027 19:00'],
+    ['for green waste that stops before that like any other', area('green', ['2027-09-29', '2027-10-13'], 14), 'Oct 20 2027 19:00'],
   ])('comes %s', (_, end, at) => {
     expect(plan(home(end))).toEqual([[at, `${end.kind} ${end.dates.at(-1)}`]]);
   });
