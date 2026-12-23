@@ -122,8 +122,10 @@ PDF still goes through the usual validation and recovery.
 Both are refreshed automatically from the maintainer's cluster in Lithuania
 ([k8s-at-home](https://github.com/AurimasNav/k8s-at-home), `gitops/siuksliaveze-snapshot`): a
 CronJob takes the copies daily at 03:00 UTC, another the register snapshots every Thursday at
-01:00 UTC, so a newly registered address reaches the app within a week. Each opens a PR from a bot branch (`data/site-copies`, `data/address-register`) when
-something changed and merges it once `check` and `build` pass, so a new schedule file is
+01:00 UTC, so a newly registered address reaches the app within a week. When something changed,
+each opens a PR from a bot branch, one per site for the copies (`data/site-copies-kedainiu-r`) and
+one for the register (`data/address-register`), and merges it once `check` and `build` pass, so a
+site whose new files can't be read yet doesn't hold back the others, and a new schedule file is
 published the same morning. A copy whose files didn't change is left as it is, its `takenAt`
 too, even if the page's markup did, so most days there is no PR. Google API keys in the saved
 pages (a site theme's Maps key) are replaced by `AIza_REDACTED`, and a test fails if a key or

@@ -5,6 +5,7 @@ import dataclasses
 import io
 import json
 import zipfile
+from collections import Counter
 from datetime import date
 from xml.sax.saxutils import escape
 
@@ -45,6 +46,11 @@ def serve(url, timeout=0, user_agent=""):
 def parsed(copy, eldership, year=2026):
     file = SourceFile("household", f"{DOCLIB}x", f"{eldership} seniūnija ({year})", group=eldership)
     return kedainiai.parse_file(file, fixture(f"kedainiai/{copy}"))
+
+
+def unchecked():
+    """The source without the counts of all eleven files."""
+    return dataclasses.replace(kedainiai.SOURCE, min_areas={}, min_household_places=0)
 
 
 def area(result, kind, start):
@@ -263,6 +269,89 @@ def test_every_file(copy, eldership, routes):
     assert result.warnings == []
 
 
+# --- 2027's files: the same table, as a picture ---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("copy", "eldership", "routes"),
+    [
+        ("dotnuvos-2027.docx", "Dotnuvos", {"household": 2, "packaging": 2, "glass": 2}),
+        ("josvainiu-2027.docx", "Josvainių", {"household": 2, "packaging": 2, "glass": 2}),
+        (
+            "kedainiu-miesto-2027.docx",
+            "Kėdainių miesto",
+            {"household": 5, "packaging": 3, "glass": 3},
+        ),
+        ("setos-2027.docx", "Šėtos", {"household": 2, "packaging": 1, "glass": 1}),
+        ("vilainiu-2027.docx", "Vilainių", {"household": 2, "packaging": 1, "glass": 1}),
+    ],
+)
+def test_every_picture_of_a_table(copy, eldership, routes):
+    result = parsed(copy, eldership, 2027)
+    assert Counter(a.kind for a in result.areas) == routes
+    # Each day is the one the route's own heading says ("PIRMĄ MĖNESIO TREČIADIENĮ").
+    assert not [w for w in result.warnings if ", but 2027-" in w or "no weekday" in w]
+    for route in result.areas:
+        assert {d.year for d in route.dates} == {2027}
+        months = {d.month for d in route.dates}
+        assert months == ({1, 4, 7, 10} if route.kind == "glass" else set(range(1, 13)))
+
+
+def test_the_pictures_table_is_read_as_the_word_one():
+    result = parsed("dotnuvos-2027.docx", "Dotnuvos", 2027)
+    mixed = area(result, "household", "Akademija, Aušra")
+    assert (mixed.weekday, min(mixed.dates)) == ("Trečiadienis", date(2027, 1, 6))
+    assert mixed.name.endswith("Urnėžiai, Valinava, Valučiai")
+    glass = area(result, "glass", "Akademija, Aušra")
+    assert sorted(glass.dates) == [
+        date(2027, 1, 13),
+        date(2027, 4, 14),
+        date(2027, 7, 14),
+        date(2027, 10, 13),
+    ]
+    assert result.warnings == []
+
+
+def test_a_day_moved_off_a_holiday():
+    # "30 (perkelta iš kovo 28)": Easter Sunday; "29(perke lta iš 25)": Christmas.
+    result = parsed("setos-2027.docx", "Šėtos", 2027)
+    days = area(result, "packaging", "Aukštieji Kapliai").dates
+    assert date(2027, 3, 30) in days and date(2027, 3, 28) not in days
+    assert result.warnings == []
+    result = parsed("kedainiu-miesto-2027.docx", "Kėdainių miesto", 2027)
+    days = area(result, "packaging", "A. Mickevičiaus g.").dates
+    assert date(2027, 12, 29) in days and date(2027, 12, 25) not in days
+
+
+@pytest.mark.parametrize(
+    "text", ["30 (perkelta iš vasario 1)", "30 (perkelta iš 30)", "30 (perkelta iš pavasario 28)"]
+)
+def test_a_moved_day_that_makes_no_sense_fails(text):
+    with pytest.raises(ValueError, match="moved"):
+        kedainiai._moved(text, date(2027, 3, 1), "x.docx row 3")
+
+
+def test_a_list_the_picture_cuts_off_is_a_warning():
+    # The cell is full and its text ends "Valkaičiai, Vilainiai,": Zavišinė isn't in the file.
+    result = parsed("vilainiu-2027.docx", "Vilainių", 2027)
+    assert [w.split(": ", 1)[1] for w in result.warnings] == [
+        "the file cuts off the packaging places after 'kūnai, Užvalkų k., Valkaičiai, Vilainiai'"
+    ]
+    # A comma at the end of a list with room below it is only a comma.
+    town = parsed("kedainiu-miesto-2027.docx", "Kėdainių miesto", 2027)
+    assert town.warnings == []
+
+
+def test_a_part_of_a_place_named_without_it():
+    # Mixed waste: "Akademija (Geležinkelio stotis)"; packaging: "Geležinkelio stotis".
+    source = SourceFile("household", f"{DOCLIB}x", "Dotnuvos seniūnija (2027)", group="Dotnuvos")
+    content = fixture("kedainiai/dotnuvos-2027.docx")
+    data, _ = build_dataset([(source, content)], REGISTRY, date(2027, 1, 5), 31, unchecked())
+    for waste in ("household", "packaging", "glass"):
+        candidates = place(data, "Akademija")["schedule"][waste]["candidates"]
+        assert {row(data, c)["weekday"] for c in candidates} == {"Trečiadienis", "Ketvirtadienis"}
+
+
 def test_the_title_must_be_of_the_links_eldership_and_year():
     with pytest.raises(ValueError, match="the title is of 'dotnuvos', not Krakių"):
         parsed("dotnuvos.docx", "Krakių")
@@ -347,6 +436,14 @@ def test_a_made_up_table():
     assert by_kind["packaging"].dates == {date(2026, 1, 14), date(2026, 2, 11)}
     assert by_kind["glass"].dates == {date(2026, 1, 14)}
     assert by_kind["glass"].name == "Dotnuva"
+
+
+def test_a_title_without_the_space_after_the_year():
+    # Krakių sen.'s of 2027.
+    table = docx(
+        MIXED, route("Dotnuva", "7"), title="2026M. DOTNUVOS SENIŪNIJOS ATLIEKŲ SURINKIMO GRAFIKAI"
+    )
+    assert [a.name for a in parse(table).areas] == ["Dotnuva"]
 
 
 def test_hidden_text_isnt_read():
@@ -643,5 +740,6 @@ def test_the_committed_copy_can_be_built(monkeypatch, copy_day):
     today = copy_day(kedainiai.COPY_DIR)
     files, warnings = kedainiai.download(today, 366)
     assert "used the copy from" in warnings[0]
-    assert sorted(f.group for f, _ in files) == sorted(kedainiai.ELDERSHIPS)
+    # In December and January the page may have two years' files.
+    assert {f.group for f, _ in files} == set(kedainiai.ELDERSHIPS)
     build_dataset(files, REGISTRY, today, 366, kedainiai.SOURCE)
