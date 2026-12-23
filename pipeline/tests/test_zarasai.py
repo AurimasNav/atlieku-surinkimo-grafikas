@@ -1755,11 +1755,11 @@ def test_a_new_scan_in_the_copy_stops_the_build(scan, tmp_path, monkeypatch):
         zarasai.parse_file(*files[0])
 
 
-def test_the_committed_copy_can_be_read(monkeypatch):
+def test_the_committed_copy_can_be_read(monkeypatch, copy_day):
     """The copy in pipeline/data, as the daily job reads it on GitHub's runners. It is
     refreshed daily, so only that it is read: a new scan in it is the build's to report."""
     monkeypatch.setattr(zarasai.http, "get", refused)
-    files, warnings = zarasai.download(date.today(), 31)
+    files, warnings = zarasai.download(copy_day(zarasai.COPY_DIR), 31)
     assert "used the copy from" in warnings[0]
     assert [f.kind for f, _ in files][0] == "household"
     assert {f.kind for f, _ in files} == {"household", "packaging", "food"}

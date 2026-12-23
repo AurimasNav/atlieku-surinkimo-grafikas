@@ -1,8 +1,51 @@
 """Shared test setup."""
 
-import pytest
+import json
+import os
+from datetime import UTC, date, datetime, time
 
-from schedule_pipeline import addresses, http, registry
+import pytest
+import time_machine
+
+from schedule_pipeline import addresses, http, registry, snapshot
+
+# The day of the whole suite, for the tests and the code they run (date.today(), datetime.now()
+# and time.time(), however a module imported them), so that a test's result depends on the commit
+# and not on the day it runs. The daily job publishes nothing while a test fails: with the
+# calendar's day, two tests over stored 2026 files would have stopped the data of every
+# municipality on 1 January 2027. $TESTS_TODAY (YYYY-MM-DD) sets another day:
+# schedule-data-ahead.yml runs the suite weekly with the clock 14 days ahead of the calendar.
+TODAY = date.fromisoformat(os.environ.get("TESTS_TODAY") or "2026-12-23")
+
+
+def _noon(day: date) -> datetime:
+    # The same date in every time zone of Europe and America.
+    return datetime.combine(day, time(12), UTC)
+
+
+# Here and not in a fixture: test modules read the day when they are imported too. The clock runs
+# on from noon, so time differences stay real.
+time_machine.travel(_noon(TODAY)).start()
+
+
+@pytest.fixture
+def on_day(time_machine):
+    """on_day(date(2026, 11, 21)) puts the rest of the test on that day: for a test that depends on
+    the day, usually the one its stored files were saved."""
+    return lambda day: time_machine.move_to(_noon(day))
+
+
+@pytest.fixture
+def copy_day():
+    """copy_day(folder) is the day the site copy in the folder was taken. The copies in
+    pipeline/data are refreshed when a site's files change, so a test of one takes its day from
+    the copy: on a fixed day it would fail once the copy has only a later year's files."""
+
+    def taken(folder):
+        index = json.loads((folder / snapshot.SITE_COPY_INDEX).read_text(encoding="utf-8"))
+        return date.fromisoformat(index["takenAt"])
+
+    return taken
 
 
 @pytest.fixture(autouse=True)

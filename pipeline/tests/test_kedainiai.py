@@ -570,7 +570,8 @@ def test_a_failed_build_keeps_the_published_part(built, tmp_path, monkeypatch):
     assert kedainiai.main(["--out", str(tmp_path / "none")]) == 1
 
 
-def test_a_file_that_cant_be_read_keeps_its_elderships_rows(built, tmp_path, monkeypatch):
+def test_a_file_that_cant_be_read_keeps_its_elderships_rows(built, tmp_path, monkeypatch, on_day):
+    on_day(TODAY)  # from 1 January the build would also ask for the next year's files
     _, data, _ = built
     published = build.merge_parts(
         [(kedainiai.PROVIDER, {**data, "warnings": 0, "generatedAt": "2026-11-20"})],
@@ -631,7 +632,7 @@ def test_the_copy_when_the_site_refuses_the_job(tmp_path, monkeypatch):
     assert json.loads((copy / "copy.json").read_text(encoding="utf-8")) == index
 
 
-def test_the_committed_copy_can_be_built(monkeypatch):
+def test_the_committed_copy_can_be_built(monkeypatch, copy_day):
     """The copy in pipeline/data, as the daily job reads it on GitHub's runners (it is
     refreshed, so only that it builds: build_dataset checks the counts)."""
 
@@ -639,7 +640,8 @@ def test_the_committed_copy_can_be_built(monkeypatch):
         raise OSError("HTTP Error 403: Forbidden")
 
     monkeypatch.setattr(kedainiai.http, "get", refused)
-    files, warnings = kedainiai.download(date.today(), 366)
+    today = copy_day(kedainiai.COPY_DIR)
+    files, warnings = kedainiai.download(today, 366)
     assert "used the copy from" in warnings[0]
     assert sorted(f.group for f, _ in files) == sorted(kedainiai.ELDERSHIPS)
-    build_dataset(files, REGISTRY, date.today(), 366, kedainiai.SOURCE)
+    build_dataset(files, REGISTRY, today, 366, kedainiai.SOURCE)

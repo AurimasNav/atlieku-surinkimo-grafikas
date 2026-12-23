@@ -978,15 +978,16 @@ def test_the_copy_when_the_site_refuses_the_job(tmp_path, monkeypatch):
         ukmerge.download(TODAY, 31)
 
 
-def test_the_committed_copy_can_be_built(monkeypatch):
+def test_the_committed_copy_can_be_built(monkeypatch, copy_day):
     """The copy in pipeline/data, as the daily job reads it on GitHub's runners (it is
     refreshed, so only that it builds: build_dataset checks the counts)."""
     monkeypatch.setattr(ukmerge.http, "get", refused)
     # The files the daily job reads (31 days back): the copy has those of the day it was taken.
-    files, warnings = ukmerge.download(date.today(), 31)
+    today = copy_day(ukmerge.COPY_DIR)
+    files, warnings = ukmerge.download(today, 31)
     assert "used the copy from" in warnings[0]
     assert {f.group for f, _ in files} == {"town", "district"}
-    build_dataset(files, REGISTRY, date.today(), 31, ukmerge.SOURCE)
+    build_dataset(files, REGISTRY, today, 31, ukmerge.SOURCE)
 
 
 def test_a_page_without_the_files_fails(tmp_path, monkeypatch):

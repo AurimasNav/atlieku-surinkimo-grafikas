@@ -872,14 +872,15 @@ def test_the_copy_changes_only_with_its_files(tmp_path, monkeypatch):
     assert (copy / PACKAGING.file_name).read_bytes() == content(PACKAGING) + b"%"
 
 
-def test_the_committed_copy_can_be_built(monkeypatch):
+def test_the_committed_copy_can_be_built(monkeypatch, copy_day):
     """The copy in pipeline/data, as the daily job reads it on GitHub's runners (it is
     refreshed, so only that it builds: build_dataset checks the counts)."""
     monkeypatch.setattr(sirvintos.http, "get", refused)
-    files, warnings = sirvintos.download(date.today(), 31)
+    today = copy_day(sirvintos.COPY_DIR)
+    files, warnings = sirvintos.download(today, 31)
     assert "used the copy from" in warnings[0]
     assert {f.kind for f, _ in files} == {"household", "packaging"}
-    build_dataset(files, REGISTRY, date.today(), 31, sirvintos.SOURCE)
+    build_dataset(files, REGISTRY, today, 31, sirvintos.SOURCE)
 
 
 def test_pages_without_the_files_fail(tmp_path, monkeypatch):

@@ -135,7 +135,7 @@ def test_the_kind_of_a_file_by_its_text(text, kind):
     assert ecoservice.file_kind(text) == kind
 
 
-def test_a_site_that_refuses_the_runners_is_read_from_its_copy(monkeypatch, tmp_path):
+def test_a_site_that_refuses_the_runners_is_read_from_its_copy(monkeypatch, tmp_path, copy_day):
     monkeypatch.setattr(ecoservice.http, "get", serve)
     ecoservice.save_copy(ecoservice.SILUTE, tmp_path, TODAY)
     assert sorted(p.name for p in tmp_path.iterdir()) == [
@@ -161,8 +161,9 @@ def test_a_site_that_refuses_the_runners_is_read_from_its_copy(monkeypatch, tmp_
     with pytest.raises(OSError, match="403"):
         ecoservice.download(ecoservice.TRAKAI, TODAY, 31)
     # The committed copy is one the module can read.
-    monkeypatch.setitem(ecoservice.COPIES, "silute", ecoservice.snapshot.SILUTE_COPY_DIR)
-    files, _ = ecoservice.download(ecoservice.SILUTE, TODAY, 31)
+    committed = ecoservice.snapshot.SILUTE_COPY_DIR
+    monkeypatch.setitem(ecoservice.COPIES, "silute", committed)
+    files, _ = ecoservice.download(ecoservice.SILUTE, copy_day(committed), 31)
     assert [f.kind for f, _ in files] == ["household"]
 
 
