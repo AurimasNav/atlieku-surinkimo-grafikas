@@ -328,6 +328,11 @@ def published_rows(published: dict, provider: Provider, keep: Callable[[dict], b
 # --- the last dates of a year whose file is gone -----------------------------------
 
 
+def _place(file_group: str) -> str:
+    """The municipality and eldership of a file group: "packaging||Betygalos" -> "|Betygalos"."""
+    return file_group.partition("|")[2]
+
+
 @dataclass
 class LastDates:
     """The last pickups of a year whose file the provider has replaced with next year's before
@@ -339,7 +344,8 @@ class LastDates:
     they are there the next day too, until the year ends and next year's file is the one in force.
 
     Only when no file of the group (SourceFile.file_group) has a date in this year or before: a
-    file of this year that changed is a correction, whose dates count and not yesterday's. And
+    file of this year that changed is a correction, whose dates count and not yesterday's. A group
+    without any file is gone too if its waste type is in another file from next year. And
     only this year's dates: next year's are the new file's, whatever an older version of it said."""
 
     provider: Provider
@@ -355,29 +361,43 @@ class LastDates:
         can't tell whether pickups are lost, and the part published yesterday has them."""
         if self.before is None:
             return []
-        warnings: list[str] = []
-        dates: dict[str, set[date]] = {}
+        # The files' dates: of each file group, and of each waste type of its place (a municipality,
+        # an eldership), whichever file has it.
+        groups: dict[str, set[date]] = {}
+        kinds: dict[tuple[str, str], set[date]] = {}
         for file, result in parsed:
-            found = dates.setdefault(file.file_group, set())
-            found.update(d for area in result.areas for d in area.dates)
-        for group, found in dates.items():
-            if not found or min(found).year <= self.today.year:
-                continue
-            published = self.before()
-            if published is None:
-                continue
-            year = self.today.year
-            start, end = date(year, 1, 1), date(year, 12, 31)
-            rows = published_rows(
-                published,
-                self.provider,
-                lambda row, group=group: (
-                    row.get("current", False) and row.get("files", row["kind"]) == group
-                ),
-            )
-            if not rows:
-                warnings.append(f"{group}: no schedule for {year}, and none was published before")
-                continue
+            found = groups.setdefault(file.file_group, set())
+            for area in result.areas:
+                found |= area.dates
+                kinds.setdefault((area.kind, _place(file.file_group)), set()).update(area.dates)
+
+        def starts_next_year(dates: set[date] | None) -> bool:
+            return bool(dates) and min(dates).year > self.today.year
+
+        ahead = [group for group, dates in groups.items() if starts_next_year(dates)]
+        if not ahead and not any(map(starts_next_year, kinds.values())):
+            return []
+        published = self.before()
+        if published is None:
+            return []
+        year = self.today.year
+        start, end = date(year, 1, 1), date(year, 12, 31)
+        # The rows whose file is gone: the group has next year's alone, or no file at all and the
+        # waste type is in another one from next year (Panevėžio r.'s glass, in 2027 with the
+        # packaging).
+        before = published_rows(published, self.provider, lambda row: row.get("current", False))
+        gone: dict[str, list[Area]] = {}
+        for row in before:
+            group = row.files or row.kind
+            dates = groups.get(group) if group in groups else kinds.get((row.kind, _place(group)))
+            if starts_next_year(dates):
+                gone.setdefault(group, []).append(row)
+        warnings = [
+            f"{group}: no schedule for {year}, and none was published before"
+            for group in ahead
+            if group not in gone
+        ]
+        for group, rows in sorted(gone.items()):
             last = max((d for a in rows for d in a.dates if self.today <= d <= end), default=None)
             if last is None:
                 continue  # none of them has a pickup left this year
@@ -387,11 +407,13 @@ class LastDates:
                     recent = {end}
                     self.marked.append((area, end))
                 area.dates = recent
-            at = next(i for i, (file, _) in enumerate(parsed) if file.file_group == group)
+            own = [i for i, (file, _) in enumerate(parsed) if file.file_group == group]
+            at = own[0] if own else self._with_type(parsed, rows[0].kind, _place(group))
             file = copy.copy(parsed[at][0])
+            file.kind = group.partition("|")[0]
             file.file_name = f"{group} {year}"
             # Of the whole year, as each provider's own SourceFile says it, where it does.
-            period = {"year": year, "months": None, "start": start, "end": end, "until": end}
+            period = {"year": year, "months": None, "start": start, "end": end}
             for name in period.keys() & vars(file).keys():
                 setattr(file, name, period[name])
             parsed.insert(at, (file, ParseResult(rows)))
@@ -400,6 +422,15 @@ class LastDates:
                 f"rows until {last} {LAST_DATES_KEPT}"
             )
         return warnings
+
+    @staticmethod
+    def _with_type(parsed: list[tuple[SourceFile, ParseResult]], kind: str, place: str) -> int:
+        """The first file of the place that has the waste type."""
+        return next(
+            i
+            for i, (file, result) in enumerate(parsed)
+            if _place(file.file_group) == place and any(a.kind == kind for a in result.areas)
+        )
 
     def finish(self) -> None:
         for area, day in self.marked:

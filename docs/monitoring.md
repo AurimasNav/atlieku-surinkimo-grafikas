@@ -493,14 +493,17 @@ schedule (a kind of waste, of a municipality or an eldership where they have fil
 starts next year, the rows published for this year stand in for the missing file until 31
 December, and next year's rows continue them as with both files on the page. Rows name the files
 they come from (`files`, left out when it is the kind alone), so only the rows of the file that is
-gone are kept, and a file of this year that changed is read as it is.
+gone are kept, and a file of this year that changed is read as it is. A kind of waste that has moved
+to another file next year (Panevėžio r.'s glass, from 2027 in the packaging file) counts too: its
+rows are kept when the file they are in now has it for next year only.
 
 Each such file is a build warning ("packaging: next year's file has replaced 2026's; the pickups
 of its 13 rows until 2026-12-28 are kept from the data published before"). Nobody has to act on
 it, so it is never new. If the data published before can't be downloaded, that provider's build
 fails rather than drop the pickups, and yesterday's data is kept. A schedule that starts next year
 and has no rows published before gives a new warning ("packaging: no schedule for 2026, and none
-was published before"). A half year's or a quarter's file replaced early in the middle of the
+was published before"), on that day only: the next day next year's rows are the ones published
+before. A half year's or a quarter's file replaced early in the middle of the
 year isn't covered: the first pickups of a season, or of a corrected file, can't be told from it.
 
 ### Build warnings
