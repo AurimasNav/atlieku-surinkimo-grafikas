@@ -280,7 +280,7 @@ async function replanReminders(now: Date): Promise<number> {
     : item.type === 'end' ? endId(item.fireAt) : item.type === 'unused' ? unusedId(item.fireAt) : 'schedule-refresh') : [];
   const late = [
     ...toldStill.map(({ at }) => endId(at)),
-    ...unused.filter((at) => at <= now && now.getTime() - at.getTime() <= LATE_ALARM_MS).map(unusedId),
+    ...unused.filter((at) => at <= now).map(unusedId),
   ];
   const keep = new Set([TEST_REMINDER_ID, ...ids, ...(allowed ? late : [])]);
   const obsolete = pending.filter(({ identifier }) => !keep.has(identifier));

@@ -11,6 +11,7 @@ import { deliver, phone, resetPhone } from '@/test/fake-phone';
 import { kaunoKey } from './kauno';
 import { showPlaceAskedAbout, syncReminders } from './notifications';
 import { refreshSchedule } from './refresh';
+import type { Place } from './resolve';
 import type { Area, ScheduleData, WasteKind } from './schedule';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -180,6 +181,37 @@ describe('when the new schedule words the rows differently', () => {
     expect(phone.shown).toEqual(['12-31 9:00 Pickup dates changed | Glass: Fri, January 8 → Sat, January 9']);
   });
 
+  it('asks again when the row the user then picked is lost too', async () => {
+    publish(village([row('houses 2027', OTHER_DAY), row('flats 2027', ['2027-01-13'])]));
+    await live('2027-01-02T07:00:00');
+    useSettings.getState().choose('household', 'houses 2027');
+    publish(village([row('houses new', MONTHLY), row('flats new', ['2027-01-13'])]));
+    await check('2027-01-02T08:00:00');
+    expect(asked()).toHaveLength(2);
+    expect(planned()).toEqual(OTHER_DAY);
+  });
+
+  it('drops the old dates when the user picks another place that asks too', async () => {
+    const rows = [row('houses 2027', OTHER_DAY), row('flats 2027', ['2027-01-13'])];
+    publish(village(rows), { areas: [], locations: village(rows, 'elsewhere').locations });
+    await live('2027-01-02T07:00:00');
+    expect(planned()).toEqual(MONTHLY);
+    useSettings.getState().setLocation('elsewhere');
+    await syncReminders();
+    expect(planned()).toEqual([]);
+  });
+
+  it('does not announce the dates of a place picked during the refresh as changed', async () => {
+    const elsewhere = (date: string) => village([row('x', [date, '2027-01-28'])], 'elsewhere');
+    publish(village([row('houses 2026', MONTHLY)]), elsewhere('2027-01-08'));
+    await check('2026-12-31T08:00:00');
+    publish(village([row('houses 2026', MONTHLY)]), elsewhere('2027-01-09'));
+    const running = refreshSchedule();
+    useSettings.getState().setLocation('elsewhere');
+    await running;
+    expect(useSchedule.getState().changes).toEqual([]);
+  });
+
   it('asks about a row picked by hand from the whole list', async () => {
     useSettings.setState({ place: { choices: { household: 'houses 2026', packaging: null, glass: null } } });
     publish(village([row('houses 2027', MONTHLY), row('flats 2027', OTHER_DAY)]));
@@ -279,6 +311,17 @@ describe('when the new schedule has no such waste type for the place', () => {
   });
 });
 
+it('asks to choose when one type has to be chosen and another is gone', async () => {
+  const flat = [row('houses 2026', ['2026-12-30']), row('flats 2026', ['2026-12-30'])];
+  publish(village([...flat, row('glass', MONTHLY, 'glass')]));
+  await check('2026-12-31T08:00:00');
+  phone.shown = [];
+  publish(village([row('houses 2027', OTHER_DAY), row('flats 2027', ['2027-01-13'])]));
+  await live('2027-01-02T07:00:00');
+  // The mixed waste has no old dates to keep.
+  expect(asked().map(text)).toEqual([CHOOSE('Mixed waste, Glass', false)]);
+});
+
 describe('with two saved places', () => {
   const cottage = (rows: Area[]) => village(rows, 'cottage', 'Sodas');
 
@@ -316,14 +359,28 @@ describe('with two saved places', () => {
     expect(asked()).toHaveLength(1);
   });
 
+  it('keeps the question of one when the other, in the same settlement, is answered', async () => {
+    useSettings.setState({ otherPlaces: [{ id: 'p1', place: { locationId: 'village', choices: { household: 'flats 2026' } } }] });
+    await syncReminders();
+    publish(village([row('houses 2027', ['2027-01-14']), row('flats 2027', ['2027-01-15'])]));
+    await live('2027-01-02T07:00:00');
+    expect(useReminderActions.getState().lost.map(({ place }) => place)).toEqual(['home', 'p1']);
+    useSettings.getState().choose('household', 'houses 2027');
+    await syncReminders();
+    expect(useReminderActions.getState().lost.map(({ place }) => place)).toEqual(['p1']);
+    expect(planned().sort()).toEqual([OTHER_DAY[0], '2027-01-14', ...OTHER_DAY.slice(1)]);
+  });
+
   it('moves the answer of the one that is not shown', async () => {
-    useSettings.setState({
-      otherPlaces: [{ id: 'p1', name: 'Summer house', place: { locationId: 'cottage', choices: { food: null } } }],
-    });
+    const other = (id: string, choices: Place['choices']) => ({ id, place: { locationId: 'cottage', choices } });
+    useSettings.setState({ otherPlaces: [other('p1', { food: null }), other('p2', { glass: null })] });
     publish(village([row('houses 2026', MONTHLY), row('flats 2026', OTHER_DAY)]), cottage([row('glass 1', MONTHLY, 'glass'), twoRows[1]]));
     await live('2027-01-02T07:00:00');
     expect(asked()).toEqual([]);
-    expect(useSettings.getState().otherPlaces[0].place?.choices).toEqual({ food: null, glass: 'glass 1' });
+    expect(useSettings.getState().otherPlaces.map(({ place }) => place?.choices)).toEqual([
+      { food: null, glass: 'glass 1' },
+      { glass: null },
+    ]);
     expect(useSettings.getState().place?.choices).toEqual({ household: 'houses 2026' });
   });
 });
@@ -338,6 +395,7 @@ describe('when the app is closed in between', () => {
       await check(`2027-${day}T07:00:00`);
     }
     expect(asked()).toHaveLength(1);
+    expect(useReminderActions.getState().lost).toHaveLength(1);
     expect(planned()).toEqual(MONTHLY);
     await restart();
     useSettings.getState().choose('household', 'houses 2027');
@@ -398,6 +456,13 @@ describe('and the notice that the dates run out', () => {
     expect(ends()).toHaveLength(1);
   });
 
+  it('gives way when the whole place is gone from the data', async () => {
+    publish(village([row('x', MONTHLY)], 'elsewhere'));
+    await live('2027-01-31T07:00:00');
+    expect(asked().map(text)).toEqual([CHOOSE('Mixed waste', false)]);
+    expect(ends()).toEqual([]);
+  });
+
   it('is all there is when the new schedule has no dates either', async () => {
     publish(village([row('houses 2027', []), row('flats 2027', [])]));
     await live('2027-01-31T07:00:00');
@@ -431,6 +496,18 @@ describe('nothing is asked', () => {
     useSettings.setState({ reminder: { times: [EVENING] } });
     await syncReminders();
     expect(asked()).toHaveLength(1);
+  });
+
+  it('about it together with another type either', async () => {
+    publish(village([row('houses 2026', MONTHLY), row('flats 2026', OTHER_DAY), row('glass', MONTHLY, 'glass')]));
+    await check('2026-12-31T08:00:00');
+    useSettings.setState({ reminder: { times: [EVENING], kinds: { household: [] } } });
+    reworded();
+    await live('2027-01-02T07:00:00');
+    expect(asked().map(text)).toEqual([GONE('Glass')]);
+    useSettings.setState({ reminder: { times: [EVENING] } });
+    await syncReminders();
+    expect(asked()).toHaveLength(2);
   });
 
   it('without the permission, until it is given', async () => {

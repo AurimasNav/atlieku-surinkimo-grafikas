@@ -67,7 +67,8 @@ export function compareSchedules(
       if (!isOpen(status)) continue;
       const loss: LostSchedule = { place: id, where: placeKey(place), kind, dates: [] };
       const was = before[kind];
-      const old = was.status === 'ok' && !was.custom ? was.area.dates : undefined;
+      const old = was.status === 'ok' ? was.area.dates : undefined;
+      // One known from before, unless the type had a schedule again since: that is a new loss.
       const earlier = old ? undefined : known.find((item) => sameLoss(item, loss));
       loss.dates = coming(old ?? earlier?.dates ?? [], today);
 

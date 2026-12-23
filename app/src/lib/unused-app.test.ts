@@ -105,6 +105,11 @@ it('comes a month after an update of an app that may have been unused for long',
   expect(nudges()).toEqual(['02-09 18:30']);
 });
 
+it('remembers the last use when the app is closed', () => {
+  const { partialize } = useReminderActions.persist.getOptions();
+  expect(partialize?.(useReminderActions.getState())).toMatchObject({ usedAt: new Date('2026-12-31T12:00:00').toISOString() });
+});
+
 it.each<[string, () => void]>([
   ['the user turned the pausing off', () => (paused = false)],
   ['Android is older than 12', () => onAndroid(30)],

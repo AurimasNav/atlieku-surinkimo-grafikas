@@ -25,7 +25,10 @@ export type UnusedReminder = { type: 'unused'; fireAt: Date };
 /** Days without use after which it comes; once more if the first one was only swiped away. */
 const REMIND_AFTER_DAYS = [60, 80];
 
-/** An update of an app the user hasn't opened since: how long ago they did isn't known. */
+/**
+ * After an update of an app the user hasn't opened since, how long ago they did isn't known: a
+ * month leaves time to ask before Android's three are over, without asking everyone at once.
+ */
 const UNKNOWN_USE_DAYS = 30;
 
 const daysAfter = (from: Date, days: number) => new Date(from.getFullYear(), from.getMonth(), from.getDate() + days);

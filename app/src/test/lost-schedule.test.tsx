@@ -96,9 +96,24 @@ it.each<Language>(['en', 'lt', 'pl', 'ru'])('names another saved place that need
   expect(screen.getByText(`${question} ${i18n.t('notifications.oldDates')}`)).toBeOnTheScreen();
 });
 
-it.each<[string, LostSchedule[], () => void]>([
-  ['the old dates have passed', [lost('home', 'riese', 'glass', ['2026-01-01'])], () => {}],
-  ['none were known', [lost('home', 'riese', 'glass', [])], () => {}],
+it('says each thing once: what to choose, what is gone and what the other place needs', async () => {
+  useSettings.setState({
+    place: { locationId: 'sodas', choices: {} },
+    otherPlaces: [{ id: 'p1', name: 'Cabin', place: { locationId: 'sodas', choices: {} } }],
+  });
+  useReminderActions.setState({
+    // Only the glass has old dates to come.
+    lost: [lost('home', 'sodas', 'household', []), lost('home', 'sodas', 'glass'), lost('p1', 'sodas', 'household')],
+  });
+  await open();
+  expect(screen.getByText('Tell us which mixed waste schedule is yours.')).toBeOnTheScreen();
+  expect(screen.getByText(/these pickups for this place: Glass\. .* keep to the old dates\.$/)).toBeOnTheScreen();
+  expect(screen.getByText('Cabin: the schedule changed and needs your answer (Mixed waste).')).toBeOnTheScreen();
+});
+
+it.each<[string, LostSchedule[]]>([
+  ['the old dates have passed', [lost('home', 'riese', 'glass', ['2026-01-01'])]],
+  ['none were known', [lost('home', 'riese', 'glass', [])]],
 ])('promises no reminders when %s', async (_, items) => {
   useReminderActions.setState({ lost: items });
   await open();
