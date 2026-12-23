@@ -2,7 +2,8 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
 import i18n from '@/i18n';
-import type { ScheduleData } from '@/lib/schedule';
+import { toIsoDate } from '@/lib/dates';
+import type { Area, ScheduleData } from '@/lib/schedule';
 import { kaunoKey } from '@/lib/kauno';
 import { refreshSchedule } from '@/lib/refresh';
 import {
@@ -67,7 +68,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockScheduled.clear();
   useSettings.setState({ language: 'en' });
-  useReminderActions.setState({ done: [], snoozed: [] });
+  useReminderActions.setState({ done: [], snoozed: [], ends: [] });
 });
 
 describe('scheduleTestReminder', () => {
@@ -168,7 +169,7 @@ describe('syncReminders', () => {
 
     expect(mocked.cancelAllScheduledNotificationsAsync).not.toHaveBeenCalled();
     expect(mocked.cancelScheduledNotificationAsync.mock.calls.map(([id]) => id).sort()).toEqual(['planned-1', 'planned-2']);
-    // The new plan: the evenings before 1 and 15 December (and possibly the final "open the app").
+    // The new plan: the evenings before 1 and 15 December (and the notice that the dates run out).
     const dates = mocked.scheduleNotificationAsync.mock.calls.map(([request]) => (request.trigger as { date: Date }).date);
     expect(dates).toEqual(expect.arrayContaining([new Date('2026-11-30T19:00:00'), new Date('2026-12-14T19:00:00')]));
     expect(mocked.scheduleNotificationAsync).toHaveBeenCalledTimes(planned);
@@ -217,7 +218,7 @@ describe('syncReminders', () => {
     expect(useReminderStatus.getState().failed).toBe(false);
     expect(useReminderStatus.getState().alarms?.[0].fireAt).toEqual(new Date('2026-11-30T18:00:00'));
     expect(mockScheduled.size).toBe(3);
-    expect(before.filter((id) => mockScheduled.has(id))).toEqual(mode === 'legacy' ? [] : ['schedule-refresh']);
+    expect(before.filter((id) => mockScheduled.has(id))).toEqual([]);
   });
 
   it('keeps a spare slot during a full-window replacement with an outstanding test', async () => {
@@ -298,11 +299,11 @@ describe('syncReminders', () => {
           identifier === TEST_REMINDER_ID ? 'test' : `${fireTime(trigger)} ${content.title}`,
         )
         .sort();
-    /** The plan for the saved data: the evenings before 1 and 15 December, then "open the app". */
+    /** The plan for the saved data: the evenings before 1 and 15 December, then the dates have run out. */
     const plan = [
-      `${at('2026-11-30T19:00:00')} Tomorrow: Mixed waste`,
-      `${at('2026-12-14T19:00:00')} Tomorrow: Mixed waste`,
-      `${at('2026-12-15T19:00:00')} Your schedule is running out`,
+      `${at('2026-11-30T19:00:00')} Tomorrow, Tuesday, December 1`,
+      `${at('2026-12-14T19:00:00')} Tomorrow, Tuesday, December 15`,
+      `${at('2026-12-22T19:00:00')} No pickup dates after December 15 yet`,
     ];
     const runs = () => mocked.getAllScheduledNotificationsAsync.mock.calls.length;
 
@@ -334,9 +335,9 @@ describe('syncReminders', () => {
       expect(await second).toBe(3);
 
       expect(scheduled()).toEqual([
-        `${at('2026-11-30T19:00:00')} Tomorrow: Mixed waste`,
-        `${at('2026-12-15T19:00:00')} Tomorrow: Mixed waste`,
-        `${at('2026-12-16T19:00:00')} Your schedule is running out`,
+        `${at('2026-11-30T19:00:00')} Tomorrow, Tuesday, December 1`,
+        `${at('2026-12-15T19:00:00')} Tomorrow, Wednesday, December 16`,
+        `${at('2026-12-24T19:00:00')} No pickup dates after December 16 yet`,
       ]);
       // The second run read the scheduled reminders only after the first had scheduled all of its own.
       expect(runs()).toBe(2);
@@ -386,9 +387,8 @@ describe('syncReminders', () => {
 
       // An hour after the press, and the reminder that went off isn't scheduled again.
       expect(scheduled()).toEqual([
-        `${at('2026-11-30T20:00:30')} Tomorrow: Mixed waste`,
-        `${at('2026-12-14T19:00:00')} Tomorrow: Mixed waste`,
-        `${at('2026-12-15T19:00:00')} Your schedule is running out`,
+        `${at('2026-11-30T20:00:30')} Tomorrow, Tuesday, December 1`,
+        ...plan.slice(1),
       ]);
     });
 
@@ -422,6 +422,351 @@ describe('syncReminders', () => {
       expect(await syncReminders(now)).toBe(3);
       expect(scheduled()).toEqual(plan);
     });
+  });
+});
+
+/** One settlement with these rows; every type it has a row of is collected there. */
+const settlement = (areas: Area[], id = 'village', name = 'Kaimas'): ScheduleData => ({
+  schemaVersion: 1,
+  generatedAt: '2026-12-23T04:00:00Z',
+  source: '',
+  coverage: {},
+  areas: areas.map((area) => ({ ...area, current: true })),
+  locations: [
+    { id, name, type: 'k.', district: 'Kaimo', schedule: Object.fromEntries(areas.map((area) => [area.kind, { area: area.id }])) },
+  ],
+});
+const row = (kind: Area['kind'], dates: string[], intervalDays?: number, id: string = kind): Area => ({
+  id,
+  kind,
+  name: 'Kaimas',
+  dates,
+  ...(intervalDays ? { intervalDays } : {}),
+});
+const EVENING = { daysBefore: 1 as const, hour: 19, minute: 0 };
+
+/** What the phone showed, as "<month>-<day> <hour>:<minute> <title> | <body>". */
+let shown: string[] = [];
+/** The phone's clock reaches `now`: the alarms due by then are shown, `late` hours after their time. */
+const deliver = (now: Date, late = 0) => {
+  for (const [id, { content, trigger }] of [...mockScheduled]) {
+    const { date } = trigger as { date: Date };
+    if (date.getTime() + late * 3_600_000 > now.getTime()) continue;
+    mockScheduled.delete(id);
+    const at = `${toIsoDate(date).slice(5)} ${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
+    shown.push(`${at} ${content.title} | ${(content as { body?: string }).body}`);
+  }
+};
+/** Every 12 hours, as in the background, the app re-plans; alarms come in between. */
+const live = async (from: string, to: string, late = 0) => {
+  const end = new Date(to);
+  for (const now = new Date(from); now <= end; now.setHours(now.getHours() + 12)) {
+    deliver(now, late);
+    await syncReminders(new Date(now));
+  }
+  deliver(end, late);
+};
+const isNotice = (line: string) => line.includes('No pickup dates');
+const notices = () => shown.filter(isNotice);
+
+describe('when the published dates run out', () => {
+  const household = row('household', ['2026-12-02', '2026-12-16', '2026-12-30'], 14);
+  const notice = (at: string, last: string, what: string) =>
+    `${at} No pickup dates after ${last} yet | ${what}: no more reminders after that until a new schedule is out. Open the app to check for it.`;
+
+  beforeEach(() => {
+    shown = [];
+    useSettings.setState({
+      place: { locationId: 'village', choices: {} },
+      placeId: 'home',
+      placeName: undefined,
+      otherPlaces: [],
+      reminder: { times: [EVENING] },
+    });
+    useSchedule.setState({ data: settlement([household]) });
+  });
+
+  it('says so once, although the app re-plans after the last reminder', async () => {
+    await live('2026-12-28T07:00:00', '2027-02-28T07:00:00');
+    // The next pickup would be on 13 January; a week before it there is still no date.
+    expect(shown).toEqual([
+      '12-29 19:00 Tomorrow, Wednesday, December 30 | Mixed waste. Put your bins out by 6:00.',
+      notice('01-06 19:00', 'December 30', 'Mixed waste'),
+    ]);
+    expect(mockScheduled.size).toBe(0);
+  });
+
+  it.each([
+    ['31 December', '2026-12-31T08:00:00', '12-31 19:00'],
+    ['31 December, after the reminder time', '2026-12-31T19:30:00', '01-01 19:00'],
+    ['1 January', '2027-01-01T00:05:00', '01-01 19:00'],
+  ])('says so the next evening when the app is updated after the last reminder, on %s', async (_, now, at) => {
+    // The previous version planned nothing any more, and remembers nothing about it.
+    useSchedule.setState({ data: settlement([row('household', ['2026-12-16', '2026-12-23'], 7)]) });
+    await live(now, '2027-01-20T08:00:00');
+    expect(shown).toEqual([notice(at, 'December 23', 'Mixed waste')]);
+  });
+
+  it('comes for the type that ends while another goes on, and later for that one', async () => {
+    const glass = row('glass', ['2026-12-14', '2027-03-08'], 84);
+    useSchedule.setState({ data: settlement([household, glass]) });
+    await live('2026-12-28T07:00:00', '2027-06-30T07:00:00');
+    expect(shown).toEqual([
+      '12-29 19:00 Tomorrow, Wednesday, December 30 | Mixed waste. Put your bins out by 6:00.',
+      notice('01-06 19:00', 'December 30', 'Mixed waste'),
+      '03-07 19:00 Tomorrow, Monday, March 8 | Glass. Put your bins out by 6:00.',
+      notice('05-24 19:00', 'March 8', 'Glass'),
+    ]);
+  });
+
+  it('is one notification for the types that end together', async () => {
+    useSchedule.setState({
+      data: settlement([household, row('packaging', ['2026-12-07', '2026-12-28'], 21), row('glass', ['2026-11-30'])]),
+    });
+    await live('2026-12-28T20:00:00', '2027-06-30T08:00:00');
+    expect(notices()).toEqual([notice('01-06 19:00', 'December 30', 'Mixed waste, Packaging, Glass')]);
+  });
+
+  it('is not sent when new dates arrive first, and a new end is told again', async () => {
+    await live('2026-12-28T07:00:00', '2027-01-05T07:00:00');
+    expect([...mockScheduled.values()].map(({ content }) => content.title)).toEqual(['No pickup dates after December 30 yet']);
+    useSchedule.setState({ data: settlement([row('household', ['2026-12-30', '2027-01-13', '2027-01-27'], 14, 'h-2027')]) });
+    await live('2027-01-05T19:00:00', '2027-06-30T07:00:00');
+    expect(shown.map((line) => line.split(' | ')[0])).toEqual([
+      '12-29 19:00 Tomorrow, Wednesday, December 30',
+      '01-12 19:00 Tomorrow, Wednesday, January 13',
+      '01-26 19:00 Tomorrow, Wednesday, January 27',
+      '02-03 19:00 No pickup dates after January 27 yet',
+    ]);
+  });
+
+  it('goes away once every type it names has new dates', async () => {
+    const packaging = row('packaging', ['2026-12-30'], 14);
+    useSchedule.setState({ data: settlement([household, packaging]) });
+    await live('2026-12-28T07:00:00', '2027-01-07T07:00:00');
+    expect(notices()).toHaveLength(1);
+    const next = ['2026-12-30', '2027-01-13'];
+    useSchedule.setState({ data: settlement([row('household', next, 14), packaging]) });
+    await syncReminders(new Date('2027-01-07T08:00:00'));
+    expect(mocked.dismissNotificationAsync).not.toHaveBeenCalled();
+    useSchedule.setState({ data: settlement([row('household', next, 14), row('packaging', next, 14)]) });
+    await syncReminders(new Date('2027-01-07T09:00:00'));
+    expect(mocked.dismissNotificationAsync.mock.calls).toEqual([[`schedule-end-${new Date('2027-01-06T19:00:00').getTime()}`]]);
+  });
+
+  it('names the places when several are saved, in one notification', async () => {
+    const cottage = settlement([row('glass', ['2026-12-28'], 14, 'cottage-glass')], 'cottage', 'Sodas');
+    const data = settlement([household, row('packaging', ['2026-12-30'], 14)]);
+    useSchedule.setState({
+      data: { ...data, areas: [...data.areas, ...cottage.areas], locations: [...data.locations!, ...cottage.locations!] },
+    });
+    useSettings.setState({ otherPlaces: [{ id: 'p1', name: 'Summer house', place: { locationId: 'cottage', choices: {} } }] });
+    await live('2026-12-28T07:00:00', '2027-02-28T07:00:00');
+    expect(shown).toEqual([
+      '12-29 19:00 Tomorrow, Wednesday, December 30 | Kaimas: Mixed waste, Packaging. Put your bins out by 6:00.',
+      notice('01-04 19:00', 'December 30', 'Kaimas (Mixed waste, Packaging), Summer house (Glass)'),
+    ]);
+    // Another place set up later has its own ends.
+    shown = [];
+    useSettings.setState({ otherPlaces: [{ id: 'p2', place: { locationId: 'cottage', choices: {} } }] });
+    await live('2027-02-28T08:00:00', '2027-03-31T08:00:00');
+    expect(notices()).toEqual([notice('02-28 19:00', 'December 28', 'Sodas (Glass)')]);
+  });
+
+  it.each<[string, () => void]>([
+    ['reminders of the type are off', () => useSettings.setState({ reminder: { times: [EVENING], kinds: { household: [] } } })],
+    ["the user doesn't have the container", () => useSettings.getState().choose('household', null)],
+    ['the user has an own schedule', () => useSettings.getState().setCustom('household', { start: '2026-12-30', every: 2, unit: 'week' })],
+    ['the place was removed', () => useSettings.getState().removePlace('home')],
+  ])('does not come when %s', async (_, change) => {
+    change();
+    await live('2026-12-28T07:00:00', '2027-01-31T07:00:00');
+    expect(notices()).toEqual([]);
+  });
+
+  it('comes once even if the reminders of the type are turned off and on again', async () => {
+    await live('2026-12-28T07:00:00', '2027-01-07T07:00:00');
+    useSettings.setState({ reminder: { times: [EVENING], kinds: { household: [] } } });
+    await syncReminders(new Date('2027-01-07T08:00:00'));
+    useSettings.setState({ reminder: { times: [EVENING] } });
+    await live('2027-01-07T09:00:00', '2027-01-31T07:00:00');
+    expect(notices()).toHaveLength(1);
+  });
+
+  it('is not repeated when the data is missing for a while', async () => {
+    await live('2026-12-28T07:00:00', '2027-01-07T07:00:00');
+    const { data } = useSchedule.getState();
+    useSchedule.setState({ data: null });
+    await syncReminders(new Date('2027-01-07T08:00:00'));
+    useSchedule.setState({ data });
+    await live('2027-01-07T09:00:00', '2027-01-31T07:00:00');
+    expect(notices()).toHaveLength(1);
+  });
+
+  // An inexact alarm, or a battery saver that holds it: the app re-plans before the phone gets to it.
+  it.each([0, 1, 3, 6, 10, 14])('comes once when the phone delivers it %i hours late', async (late) => {
+    for (const hour of ['07:30', '10:00', '11:30']) {
+      shown = [];
+      mockScheduled.clear();
+      useReminderActions.setState({ ends: [] });
+      await live(`2027-01-01T${hour}:00`, '2027-01-31T07:00:00', late);
+      expect(notices()).toEqual([notice('01-06 19:00', 'December 30', 'Mixed waste')]);
+    }
+  });
+
+  it('is planned again when the phone lost it', async () => {
+    await syncReminders(new Date('2027-01-06T08:00:00'));
+    // A force stop deletes the alarm, and the request stays listed.
+    await syncReminders(new Date('2027-01-07T18:59:00'));
+    expect([...mockScheduled.keys()]).toEqual([`schedule-end-${new Date('2027-01-06T19:00:00').getTime()}`]);
+    await syncReminders(new Date('2027-01-07T19:01:00'));
+    expect([...mockScheduled.keys()]).toEqual([`schedule-end-${new Date('2027-01-08T19:00:00').getTime()}`]);
+    await live('2027-01-08T20:00:00', '2027-01-31T07:00:00');
+    expect(notices()).toHaveLength(1);
+  });
+
+  describe('and the data no longer has a schedule of the type, without new dates for the user', () => {
+    const jan13 = ['2027-01-13', '2027-01-27'];
+    /** Next year's file words the rows anew: the user has to say again which one is theirs. */
+    const reworded: ScheduleData = {
+      ...settlement([row('household', jan13, 14, 'houses'), row('household', jan13, 14, 'flats')]),
+      locations: [
+        { id: 'village', name: 'Kaimas', type: 'k.', district: 'Kaimo', schedule: { household: { candidates: ['houses', 'flats'] } } },
+      ],
+    };
+
+    it.each([
+      ['before the notice', '2027-01-05T07:00:00'],
+      ['after it', '2027-01-07T07:00:00'],
+    ])('it comes once and stays until the user has dates again (%s)', async (_, until) => {
+      await live('2026-12-28T07:00:00', until);
+      useSchedule.setState({ data: reworded });
+      await live(until, '2027-01-12T07:00:00');
+      expect(notices()).toEqual([notice('01-06 19:00', 'December 30', 'Mixed waste')]);
+      expect(mocked.dismissNotificationAsync).not.toHaveBeenCalled();
+      useSettings.getState().choose('household', 'houses');
+      await syncReminders(new Date('2027-01-12T08:00:00'));
+      expect(mocked.dismissNotificationAsync).toHaveBeenCalledTimes(1);
+      expect([...mockScheduled.values()].map(({ content }) => content.title)).toEqual([
+        'Tomorrow, Wednesday, January 13',
+        'Tomorrow, Wednesday, January 27',
+        'No pickup dates after January 27 yet',
+      ]);
+    });
+
+    it('it goes away when the user says they have no such container, or picks another place', async () => {
+      for (const change of [
+        () => useSettings.getState().choose('household', null),
+        () => useSettings.getState().setLocation('elsewhere'),
+      ]) {
+        useSettings.setState({ place: { locationId: 'village', choices: {} } });
+        useSchedule.setState({ data: settlement([household]) });
+        await syncReminders(new Date('2027-01-05T07:00:00'));
+        useSchedule.setState({ data: reworded });
+        await syncReminders(new Date('2027-01-05T08:00:00'));
+        expect(mockScheduled.size).toBe(1);
+        change();
+        await syncReminders(new Date('2027-01-05T09:00:00'));
+        expect(mockScheduled.size).toBe(0);
+      }
+    });
+
+    it('it comes for a Kauno r. container the data leaves out after its last date', async () => {
+      const kauno = { eldership: 'ringaudu', eldershipName: 'Ringaudų sen.', town: 'Karkiškių k.', street: 'Ganyklų g.', house: '2' };
+      const personal = (areas: Area[]): ScheduleData => ({ ...settlement([]), personals: [{ key: kaunoKey(kauno), areas }] });
+      useSettings.setState({ place: { kauno, choices: {} } });
+      useSchedule.setState({ data: personal([row('packaging', ['2026-12-09', '2026-12-30'])]) });
+      await live('2026-12-28T07:00:00', '2026-12-30T19:00:00');
+      useSchedule.setState({ data: personal([]) });
+      await live('2026-12-31T07:00:00', '2027-02-28T07:00:00');
+      expect(notices()).toEqual([notice('01-13 19:00', 'December 30', 'Packaging')]);
+    });
+  });
+
+  it('is not repeated when the last date is corrected by a day', async () => {
+    await live('2026-12-28T07:00:00', '2027-01-07T07:00:00');
+    useSchedule.setState({ data: settlement([row('household', ['2026-12-16', '2026-12-31'], 14)]) });
+    await live('2027-01-07T08:00:00', '2027-02-28T07:00:00');
+    expect(notices()).toHaveLength(1);
+    expect(mocked.dismissNotificationAsync).not.toHaveBeenCalled();
+  });
+
+  it('waits for the permission', async () => {
+    await syncReminders(new Date('2027-01-05T08:00:00'));
+    mocked.getPermissionsAsync.mockResolvedValueOnce({ granted: false } as never);
+    await syncReminders(new Date('2027-01-05T09:00:00'));
+    expect(mockScheduled.size).toBe(0);
+    expect(useReminderActions.getState().ends).toEqual([]);
+    await live('2027-01-10T08:00:00', '2027-01-31T07:00:00');
+    expect(notices()).toEqual([notice('01-10 19:00', 'December 30', 'Mixed waste')]);
+  });
+
+  it('is remembered across restarts of the app', async () => {
+    await live('2026-12-28T07:00:00', '2027-01-07T07:00:00');
+    const { partialize } = useReminderActions.persist.getOptions();
+    expect(partialize?.(useReminderActions.getState())).toMatchObject({
+      ends: [
+        { place: 'home', where: 'village', kind: 'household', last: '2026-12-30', at: new Date('2027-01-06T19:00:00').toISOString() },
+      ],
+    });
+  });
+
+  it('forgets ends that no longer matter', async () => {
+    await live('2026-12-28T07:00:00', '2027-01-07T07:00:00');
+    useSchedule.setState({ data: settlement([row('household', ['2027-12-29'], 14)]) });
+    await syncReminders(new Date('2027-01-07T08:00:00'));
+    expect(useReminderActions.getState().ends.map(({ last }) => last)).toEqual(['2027-12-29']);
+  });
+});
+
+describe('the text of a reminder', () => {
+  const planned = async (now: string) => {
+    mockScheduled.clear();
+    await syncReminders(new Date(now));
+    const [first] = [...mockScheduled.values()];
+    return [first.content.title, (first.content as { body?: string }).body];
+  };
+
+  beforeEach(() => {
+    useSettings.setState({
+      place: { locationId: 'village', choices: {} },
+      placeId: 'home',
+      placeName: undefined,
+      otherPlaces: [],
+      reminder: { times: [EVENING] },
+    });
+    useSchedule.setState({ data: settlement([row('household', ['2027-01-01']), row('glass', ['2027-01-01'])]) });
+  });
+
+  // A phone can deliver it hours late, when "Tomorrow" alone would name the wrong day.
+  it.each([
+    ['en', 'Tomorrow, Friday, January 1', 'Mixed waste, Glass. Put your bins out by 6:00.'],
+    ['lt', 'Rytoj, sausio 1 d., penktadienis', 'Mišrios atliekos, Stiklas. Konteinerius išstumkite iki 6:00.'],
+    ['pl', 'Jutro, piątek, 1 stycznia', 'Odpady zmieszane, Szkło. Wystaw pojemniki do 6:00.'],
+    ['ru', 'Завтра, пятница, 1 января', 'Смешанные отходы, Стекло. Выставьте контейнеры до 6:00.'],
+  ] as const)('names the day and date (%s)', async (language, title, body) => {
+    useSettings.setState({ language });
+    expect(await planned('2026-12-31T08:00:00')).toEqual([title, body]);
+  });
+
+  it.each([
+    ['en', 'No pickup dates after January 1 yet'],
+    ['lt', 'Dar nėra išvežimo datų po sausio 1 d.'],
+    ['pl', 'Nie ma jeszcze terminów odbioru po 1 stycznia'],
+    ['ru', 'После 1 января дат вывоза пока нет'],
+  ] as const)('names the last date when there are no more (%s)', async (language, title) => {
+    useSettings.setState({ language });
+    expect((await planned('2027-01-02T08:00:00'))[0]).toBe(title);
+  });
+
+  it('says "now" once the hour has come', async () => {
+    const morning = (hour: number, minute: number) =>
+      useSettings.setState({ reminder: { times: [{ daysBefore: 0, hour, minute }] } });
+    morning(5, 59);
+    expect(await planned('2026-12-31T08:00:00')).toEqual(['Today, Friday, January 1', 'Mixed waste, Glass. Put your bins out by 6:00.']);
+    // Offered until this version, so many have it.
+    morning(6, 0);
+    expect(await planned('2026-12-31T08:00:00')).toEqual(['Today, Friday, January 1', 'Mixed waste, Glass. Put your bins out now.']);
   });
 });
 

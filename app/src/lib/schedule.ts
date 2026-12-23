@@ -22,6 +22,8 @@ export type Area = {
    * is collected once a quarter, so between pickups the next date isn't known yet.
    */
   current?: boolean;
+  /** Days between its last pickups; absent when its file has only one date. */
+  intervalDays?: number;
   /** Id of the company whose schedule this row is from; absent for Nemenčinės komunalininkas. */
   provider?: string;
   /**

@@ -15,7 +15,7 @@ if (Platform.OS !== 'web') {
   TaskManager.defineTask(TASK_NAME, async () => {
     try {
       await refreshSchedule();
-      // Re-plan even if the data didn't change: it moves the 60-reminder window forward.
+      // Re-plan even if the data didn't change: it moves the window of planned reminders forward.
       await syncReminders();
       return BackgroundTask.BackgroundTaskResult.Success;
     } catch {
