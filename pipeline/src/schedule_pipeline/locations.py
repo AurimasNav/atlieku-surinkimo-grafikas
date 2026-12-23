@@ -41,6 +41,8 @@ _UPPER = "A-ZĄČĘĖĮŠŲŪŽ"
 _WORD = rf"[{_UPPER}][\wąčęėįšųūž-]*"
 # Up to three capitalised words before a settlement type: "Aukštųjų Rusokų k.", "Visalaukės I k."
 _MENTION = re.compile(rf"((?:{_WORD}\s+){{0,2}}{_WORD}(?:\s+I{{1,3}})?)\s*(k|vs|mstl|m)\s*\.", re.U)
+# The initial of a settlement's first word, before a mention: "D. Riešės mstl.", "D.Gulbinų k.".
+_INITIAL = re.compile(rf"(?<!\w)([{_UPPER}])\.\s*$")
 _DISTRICT = re.compile(rf"({_WORD})\s+(?:sen|seniūnijos)\b\.?", re.U)
 _EXCEPT = re.compile(r"i[sš]+kyrus", re.I)
 
@@ -66,6 +68,10 @@ class Clause:
     # A part of the settlement named in words ("nuo Klaipėdos pusės iki Pervalkos g."): a street
     # it leaves out is in the settlement's other parts, unless a row names it.
     part: bool = False
+    # The row has the settlement but these streets ("Mažosios Riešės vs. (išskyrus Kalno g.)"),
+    # maybe only some of their houses ("Saldenės k. (išskyrus ... Pievų g. 50-50I)"), so they keep
+    # it as a choice: the row is the other streets' if no row has all of the settlement.
+    rest: bool = False
     # The house numbers of an `extra` clause's streets, (street key, number as house_numbers
     # writes it), where the reader keeps them (SectionRoutes.numbering): tratc.gained_places
     # compares them; a street without any is some houses of it, which ones not kept.
@@ -180,6 +186,20 @@ class Index:
                 ]
             hits = in_district if strict else (in_district or hits)
         return list({s.code: s for s in hits}.values())
+
+    def initialled(self, initial: str, name: str, district: str | None) -> list[Settlement]:
+        """The settlements called `name` after a first word written as its initial, preferring
+        those in `district`: "D.", "Riešės" is Didžioji Riešė, "M.", "Riešės" Mažoji Riešė."""
+        letter, key = fold(initial), fold(name)
+        hits = [
+            s
+            for s in self.registry.settlements
+            if any(
+                first.startswith(letter) and rest == key
+                for first, _, rest in (fold(form).partition(" ") for form in (s.name, s.genitive))
+            )
+        ]
+        return [s for s in hits if s.district == district] or hits
 
     def find(self, name: str, district: str | None) -> Settlement | None:
         hits = self.candidates(name, district)
@@ -307,6 +327,23 @@ def not_inside_longer(text: str, streets: set[str], settlement: Settlement) -> s
     return result
 
 
+def namesakes(
+    hits: list[Settlement], district: str | None, text: str, named: set[str | None]
+) -> list[Settlement]:
+    """`hits` (Index.candidates) without the places that only share the name of one the row means.
+
+    A row can put a village in an eldership the register doesn't ("Sudervės sen. kaimai: ...
+    Švedų k.", of Avižienių sen.), but a name the row's eldership (`district`) doesn't have can
+    also be a place the register doesn't know: Bezdonių sen.'s Ąžuolynė is not Ąžuolynė of
+    Maišiagalos sen. So a settlement of another eldership is taken only if the row names that
+    eldership too (`named`), or streets of the settlement (`text`, what the row says about it).
+    Without an eldership, of several settlements of one name those whose streets the row names."""
+    if district is None:
+        by_street = [s for s in hits if streets_in(text, s)]
+        return by_street or hits
+    return [s for s in hits if s.district in {district, *named} or streets_in(text, s)]
+
+
 def household_clauses(
     index: Index, area: Area, variants: dict[int, dict[str, str]]
 ) -> list[tuple[Settlement, Clause]]:
@@ -324,6 +361,9 @@ def household_clauses(
         return []
     # `head` stops before any "(", so this keeps the whole street list.
     rest = name[name.index(head) + len(head) :].strip(" ,")
+    hits = namesakes(hits, district, rest, set())
+    if not hits:
+        return []
     if not rest:
         # Applies to every match: "Akmena" -> "Akmena I" and "Akmena II".
         return [(s, Clause(area.id, None)) for s in hits]
@@ -340,9 +380,13 @@ def household_clauses(
     return [(hits[0], Clause(area.id, {key}))]
 
 
-def listed_clauses(index: Index, area: Area) -> tuple[list[tuple[Settlement, Clause]], list]:
-    """Packaging/glass rows. Returns explicit clauses and whole-seniūnija rules."""
+def listed_clauses(
+    index: Index, area: Area
+) -> tuple[list[tuple[Settlement, Clause]], list, list[str]]:
+    """Packaging/glass rows. Returns explicit clauses, whole-seniūnija rules, and the places left
+    out because only one of another eldership has the name (namesakes)."""
     clauses: list[tuple[Settlement, Clause]] = []
+    left_out: list[str] = []
     whole_districts: list[tuple[str, set[int]]] = []  # (district, excluded settlement codes)
 
     # Split the row at "<X> sen." markers; text before the first marker has no district.
@@ -351,16 +395,21 @@ def listed_clauses(index: Index, area: Area) -> tuple[list[tuple[Settlement, Cla
     for i, m in enumerate(markers):
         end = markers[i + 1].start() if i + 1 < len(markers) else len(area.name)
         parts.append((index.district(m.group(1)), area.name[m.end() : end]))
+    named = {district for district, _ in parts}
 
     for district, text in parts:
-        mentions = []
+        mentions: list[tuple[re.Match, list[Settlement]]] = []
         for m in _MENTION.finditer(text):
             words = m.group(1).split()
+            initial = _INITIAL.search(text[: m.start()])
+            if initial and (hits := index.initialled(initial[1], m.group(1), district)):
+                mentions.append((m, hits))
+                continue
             # Prefer the longest name: "Aukštųjų Rusokų" before "Rusokų".
             for k in range(len(words)):
                 hits = index.candidates(" ".join(words[k:]), district)
                 if hits:
-                    mentions += [(m, settlement) for settlement in hits]
+                    mentions.append((m, hits))
                     break
 
         except_at = _EXCEPT.search(text)
@@ -369,22 +418,25 @@ def listed_clauses(index: Index, area: Area) -> tuple[list[tuple[Settlement, Cla
             (except_at and (not mentions or except_at.start() < mentions[0][0].start()))
             or (not mentions and re.fullmatch(r"\W*kaimai\W*", lead, re.I))
         ):
-            excluded = {s.code for _, s in mentions}
+            excluded = {s.code for _, hits in mentions for s in hits}
             whole_districts.append((district, excluded))
             continue
 
-        starts = sorted({m.start() for m, _ in mentions})
-        for m, settlement in mentions:
-            end = next((s for s in starts if s > m.start()), len(text))
+        for i, (m, hits) in enumerate(mentions):
+            end = mentions[i + 1][0].start() if i + 1 < len(mentions) else len(text)
             tail = text[m.end() : end]
-            streets = streets_in(tail, settlement)
+            meant = namesakes(hits, district, tail, named)
+            if not meant:
+                left_out.append(f"{m.group(0)} ({district} sen.)")
             # "X k. tik <streets we don't recognise>" still covers only part of X: an empty set,
             # so it can't pass for the row of the whole settlement.
             restricted = bool(re.search(r"\btik\b", tail, re.I))
-            clauses.append(
-                (settlement, Clause(area.id, streets or (set() if restricted else None)))
-            )
-    return clauses, whole_districts
+            rest = bool(_EXCEPT.match(tail.lstrip(" ,(")))
+            for settlement in meant:
+                streets = streets_in(tail, settlement)
+                covered = streets or (set() if restricted else None)
+                clauses.append((settlement, Clause(area.id, covered, rest=rest and bool(streets))))
+    return clauses, whole_districts, left_out
 
 
 # --- Nemėžio komunalininkas: lists of settlements ------------------------------
@@ -1858,7 +1910,9 @@ def resolve(clauses: list[Clause], simplify: bool = False) -> dict | None:
                 by_street[key] = {
                     n.area_id for n in named if n.streets is None and key not in n.excluded
                 }
-    fallback = sorted({c.area_id for c in clauses if c.fallback})
+    fallback = sorted({c.area_id for c in clauses if c.fallback}) or sorted(
+        {c.area_id for c in named if c.rest}
+    )
     # Rows limited to streets we couldn't recognise: better than nothing if no other row applies.
     unknown = sorted({c.area_id for c in named if c.streets is not None and not c.streets})
 
@@ -1963,8 +2017,9 @@ def build_locations(
             if area.district and (district := index.district(area.district)):
                 served.add(district)
         else:
-            found, wholes = listed_clauses(index, area)
+            found, wholes, left_out = listed_clauses(index, area)
             whole_rules[area.kind] += [(d, ex, area.id) for d, ex in wholes]
+            unmatched += [f"{area.kind}: {place}" for place in left_out]
         if provider:
             found = [(s, c) for s, c in found if s.district in provider.elderships]
         if not found and not wholes and not skipped:
