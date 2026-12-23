@@ -9,7 +9,8 @@ found by these texts and the year in them; each file's title names its eldership
 ("MOLĖTŲ R. ALANTOS SEN. KOMUNALINIŲ ATLIEKŲ SURINKIMO GRAFIKAS", "2026 m. Individualūs ir bendri
 konteineriai"), which must agree. The section of the shared containers of apartment buildings and
 businesses has no file yet and isn't read, nor are the extra pickups businesses order. A new
-year's files are expected in December.
+year's files come in December (2027's on the 23rd): they take the elderships' sections, and the
+old year's files move to a section of their year ("2026 m. atliekų surinkimo grafikai").
 
 A file is one table, read with pdfplumber's table finder:
 
@@ -26,7 +27,9 @@ A file is one table, read with pdfplumber's table finder:
 The main settlements ("Pagrindinės gyvenvietės") have mixed waste twice a month from April to
 September, the eldership's villages once a month on the first of those days: the settlements the
 villages' row names first ("Alanta ir seniūnijos kaimai") take the main settlements' row, which
-parse_file checks has every date of the villages' row. "... ir kiti" is every other village of the
+parse_file checks has every date of the villages' row. 2027's files name the villages alone in
+their mixed waste row ("Adomiškėlis, ..., Žygeliškis ir kiti...") and write "Alanta ir kitos
+gyvenvietės: ..." over packaging and glass. "... ir kiti" is every other village of the
 eldership, a fallback to the rows that name a village; Luokesos sen.'s file is also for part of
 Giedraičių sen. ("MOLĖTŲ R. LUOKESOS SEN. IR DALIES GIEDRAIČIŲ SEN. ...", "Luokesa, ... ir
 seniūnijų kaimai"), so a village of Giedraičių sen. that neither file names gets both, and the app
@@ -39,6 +42,11 @@ A notice the page has next to a file is checked if it is the one it had in 2026 
 DĖMESĮ, KAD PAANKSTINAMAS KIEKVIENO MĖNESIO PIRMAS ATLIEKŲ RINKIMAS (perkeliamas iš ketvirtadienio
 į antradienį)": the file's first mixed waste pickup of each month must be on a Tuesday), and
 reported otherwise.
+
+A pickup over two days ("11-12", Alantos sen.'s first of each month in 2027): neither the file nor
+the page says which places have which day, so no date is given. The row keeps its days as text
+(Area.note), which the app shows instead of reminders, with a build warning: with the row's
+single days alone ("12-13 / 27") the app would call a later pickup the next one.
 
 The places are read by aratc.Routes. Next year's file of an eldership continues this year's
 routes whose places it covers (raseiniai.combine). A file that can't be downloaded or read
@@ -68,7 +76,7 @@ from . import aratc, build, failure, http, maatc, raseiniai, snapshot, tratc
 from .dates import WEEKDAY_NAMES, parse_weekdays
 from .locations import Index, _section_parts, _Stop
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
-from .registry import Settlement, fold
+from .registry import Registry, Settlement, fold
 
 PAGE_URL = "https://www.moletusvara.lt/atlieku-surinkimo-grafikai/"
 # Yesterday's data, for the files that can't be read today.
@@ -107,10 +115,11 @@ FILE_KINDS: dict[Kind, tuple[Kind, ...]] = {
 # "Pagrindinės gyvenvietės: Alanta": the main settlements of an eldership.
 _MAIN = re.compile(r"Pagrindinės\s+gyvenvietės\s*:\s*(?P<places>.+)", re.I)
 # "Alanta ir seniūnijos kaimai: Adomiškėlis, ... ir kiti...", "Luokesa, ... ir seniūnijų kaimai:
-# ...": these settlements, then the eldership's villages, these and the others.
+# ...", "Alanta ir kitos gyvenvietės: ...": these settlements, then the eldership's villages,
+# these and the others; or the villages alone, "Adomiškėlis, ..., Žygeliškis ir kiti...".
 _VILLAGES = re.compile(
-    r"(?P<first>.+?)\s+ir\s+seniūnij(?P<plural>os|ų)\s+kaimai\s*:\s*(?P<places>.+?)"
-    r"\s+ir\s+kiti\s*\.*",
+    r"(?:(?P<first>[^:]+?)\s+ir\s+(?:seniūnij(?P<plural>os|ų)\s+kaimai|kitos\s+gyvenvietės)"
+    r"\s*:\s*)?(?P<places>[^:]+?)\s+ir\s+kiti\s*\.*",
     re.I,
 )
 # A route's elderships before its places: "Alantos sen.:", "Luokesos sen. ir dalies Giedraičių
@@ -134,6 +143,7 @@ class Routes(aratc.Routes):
 
         Alantos sen.: Pagrindinės gyvenvietės: Alanta                     the main settlements
         Alantos sen.: Alanta ir seniūnijos kaimai: Adomiškėlis, ... ir kiti...
+        Alantos sen.: Adomiškėlis, ... ir kiti...                        the villages alone
         Luokesos sen. ir dalies Giedraičių sen.: Luokesa, ... ir seniūnijų kaimai: ... ir kiti...
         Molėtų m.: Alberto Jauniškio g., ..., Ažubalių k., ...           streets of the town
         Molėtų miestas                                                   the whole town
@@ -172,7 +182,7 @@ class Routes(aratc.Routes):
             places = main["places"]
         elif villages := _VILLAGES.fullmatch(places):
             places = villages["places"]
-            if self.kind != "household":
+            if self.kind != "household" and villages["first"]:
                 places = f"{villages['first']}, {places}"
             places += "".join(f" Visoje {e} sen." for e in elderships)
         return f"{route['own']} sen.: {places}"
@@ -315,6 +325,9 @@ _LINK = re.compile(
     re.I,
 )
 
+# The section of a year that ended or is about to: "2026 m. atliekų surinkimo grafikai".
+_YEAR_SECTION = re.compile(r"(?P<year>20\d{2})\s*m\.")
+
 
 def _eldership(name: str) -> str | None:
     """The register's eldership a link or a title names ("Alantos", "ČIULĖNŲ")."""
@@ -323,8 +336,10 @@ def _eldership(name: str) -> str | None:
 
 def find_files(html: str, page_url: str = PAGE_URL) -> tuple[list[ScheduleFile], list[str]]:
     """The PDFs of the page by the texts of their links, with the notices next to them. A PDF of
-    another text is reported, but those of the shared containers' section. The links are
-    relative to the page's <base> (https://www.moletusvara.lt/)."""
+    another text is reported, but those of the shared containers' section. A file is in the
+    section of its eldership, or of its year ("2026 m. atliekų surinkimo grafikai"), whose text is
+    reported once: it doesn't say which of the files it is about. The links are relative to the
+    page's <base> (https://www.moletusvara.lt/)."""
     collector = _Sections()
     collector.feed(html)
     base = urljoin(page_url, collector.base) if collector.base else page_url
@@ -332,6 +347,10 @@ def find_files(html: str, page_url: str = PAGE_URL) -> tuple[list[ScheduleFile],
     warnings: list[str] = []
     for section in collector.sections:
         notice = clean_text("".join(section.text))
+        of_year = _YEAR_SECTION.match(section.heading)
+        if of_year and notice:
+            warnings.append(f"a notice under {section.heading!r}: {notice!r}")
+            notice = ""
         for href, text in section.links:
             url = urljoin(base, href)
             path = unquote(urlsplit(url).path)
@@ -344,9 +363,12 @@ def find_files(html: str, page_url: str = PAGE_URL) -> tuple[list[ScheduleFile],
                 if not re.search(r"kolektyvin|juridini", fold(f"{section.heading} {text}")):
                     warnings.append(f"{name}: not read, a link of no eldership: {text!r}")
                 continue
-            if not fold(section.heading).startswith(fold(group).split()[0]):
-                raise ValueError(f"{name}: the file of {group} under {section.heading!r}")
             year = int(link["year"])
+            if of_year:
+                if int(of_year["year"]) != year:
+                    raise ValueError(f"{name}: a file of {year} under {section.heading!r}")
+            elif not fold(section.heading).startswith(fold(group).split()[0]):
+                raise ValueError(f"{name}: the file of {group} under {section.heading!r}")
             if (in_name := tratc.file_year(name)) and in_name != year:
                 raise ValueError(f"{name}: a file of {in_name}, its link says {year}")
             if any(f.url == url for f in files):
@@ -423,8 +445,15 @@ _TITLE = re.compile(
     re.I,
 )
 _HEADER = re.compile(r"(?:gyvenviete|gatves pavadinimas) atlieku rusys (?P<months>.+)")
-# The days of a month's cell: "13", "14 / 24", "13 / 20 / 27", "-".
-_DAYS = re.compile(r"\d{1,2}(?:\s*/\s*\d{1,2})*|-")
+# The days of a month's cell: "13", "14 / 24", "13 / 20 / 27", "-"; a pickup over two days,
+# "11-12", "12-13 / 27".
+_PICKUP = r"\d{1,2}(?:\s*-\s*\d{1,2})?"
+_DAYS = re.compile(rf"{_PICKUP}(?:\s*/\s*{_PICKUP})*|-")
+# The months as a date has them: "sausio 11".
+_MONTHS_OF = (
+    "sausio vasario kovo balandžio gegužės birželio liepos rugpjūčio rugsėjo spalio lapkričio "
+    "gruodžio"
+).split()
 # The headings of the eldership files' parts (folded), and the kinds of their rows.
 _PARTS: dict[str, tuple[Kind, ...]] = {
     "misrios komunalines atliekos": ("household",),
@@ -452,13 +481,50 @@ _EARLIER = re.compile(
 class _Row:
     label: str
     kind: Kind
-    dates: set[date]
+    # The first and the last day of each pickup: one day, or two ("11-12").
+    pickups: set[tuple[date, date]]
+
+    @property
+    def dates(self) -> set[date]:
+        """Its pickup dates; none if one of its pickups takes two days (`note`)."""
+        return set() if self.note else {first for first, _ in self.pickups}
+
+    @property
+    def note(self) -> str | None:
+        """Its days as the file has them, if one of its pickups takes two: "2027 m. sausio 11-12,
+        vasario 8-9, ..., balandžio 12-13 / 27, ..."."""
+        if all(first == last for first, last in self.pickups):
+            return None
+        months: dict[int, list[str]] = defaultdict(list)
+        for first, last in sorted(self.pickups):
+            days = f"{first.day}" if first == last else f"{first.day}-{last.day}"
+            months[first.month].append(days)
+        year = min(self.pickups)[0].year
+        texts = [f"{_MONTHS_OF[month - 1]} {' / '.join(d)}" for month, d in months.items()]
+        return f"{year} m. {', '.join(texts)}"
+
+
+def _pickups(cell: str, year: int, month: int, where: str) -> set[tuple[date, date]]:
+    """The first and the last day of each pickup of a month's cell. Strict: a cell that isn't
+    days, a day the month doesn't have, two days that aren't one after the other."""
+    if not _DAYS.fullmatch(cell):
+        raise ValueError(f"{where}: not days: {cell!r}")
+    pickups: set[tuple[date, date]] = set()
+    for pickup in re.findall(_PICKUP, cell):
+        try:
+            days = [date(year, month, int(day)) for day in re.findall(r"\d+", pickup)]
+        except ValueError as error:
+            raise ValueError(f"{where}: day {pickup} of {year}-{month:02}") from error
+        if (days[-1] - days[0]).days != len(days) - 1:
+            raise ValueError(f"{where}: not two days in a row: {cell!r}")
+        pickups.add((days[0], days[-1]))
+    return pickups
 
 
 def _rows(pdf, year: int, where: str) -> list[_Row]:
     """The table's rows of dates with their labels (the rows of businesses' extra pickups left
-    out). Strict: a header of other columns, a cell that isn't days, a day the month doesn't
-    have, a row of no waste type or of another than its part's raise ValueError."""
+    out). Strict: a header of other columns, a cell that isn't days (_pickups), a row of no
+    waste type or of another than its part's raise ValueError."""
     tables = [(page, table) for page in pdf.pages for table in page.find_tables()]
     if len(tables) != 1:
         raise ValueError(f"{where}: {len(tables)} tables")
@@ -489,24 +555,18 @@ def _rows(pdf, year: int, where: str) -> list[_Row]:
             raise ValueError(f"{where}: a row of {values[0]!r} ({label[:40]!r})")
         if re.search(r"uzsakomieji|juridiniams", fold(label)):
             continue  # extra pickups that businesses order
-        dates: set[date] = set()
+        pickups: set[tuple[date, date]] = set()
         for month, cell in enumerate(values[1:], start=1):
-            if not _DAYS.fullmatch(cell):
-                raise ValueError(f"{where}: not days: {cell!r}")
-            for day in re.findall(r"\d+", cell):
-                try:
-                    dates.add(date(year, month, int(day)))
-                except ValueError as error:
-                    raise ValueError(f"{where}: day {day} of {year}-{month:02}") from error
-        if not dates:
+            pickups |= _pickups(cell, year, month, where)
+        if not pickups:
             raise ValueError(f"{where}: no dates of {values[0]!r} ({label[:40]!r})")
-        rows.append(_Row(label, kind, dates))
+        rows.append(_Row(label, kind, pickups))
     return rows
 
 
 def _check_villages(rows: list[_Row], where: str) -> None:
     """The settlements the villages' row of mixed waste names first ("Alanta ir seniūnijos
-    kaimai") have the main settlements' row, which has every date of the villages' row: the
+    kaimai") have the main settlements' row, which has every pickup of the villages' row: the
     reader leaves them to it."""
     mixed = [r for r in rows if r.kind == "household"]
     main = [r for r in mixed if _MAIN.fullmatch(r.label)]
@@ -516,10 +576,10 @@ def _check_villages(rows: list[_Row], where: str) -> None:
             continue
         if len(main) != 1:
             raise ValueError(f"{where}: {len(main)} rows of main settlements")
-        first, mains = _names(villages["first"]), _names(_MAIN.fullmatch(main[0].label)["places"])
-        if not set(first) <= set(mains):
+        first = _names(villages["first"] or "")
+        if not set(first) <= set(_names(_MAIN.fullmatch(main[0].label)["places"])):
             raise ValueError(f"{where}: {villages['first']!r} aren't all main settlements")
-        if not row.dates <= main[0].dates:
+        if not row.pickups <= main[0].pickups:
             raise ValueError(f"{where}: the villages have mixed waste the main settlements haven't")
 
 
@@ -539,7 +599,7 @@ def _check_notices(source: SourceFile, rows: list[_Row]) -> list[str]:
         for row in rows:
             if row.kind != "household":
                 continue
-            firsts = {d.month: d for d in sorted(row.dates, reverse=True)}
+            firsts = {d.month: d for d, _ in sorted(row.pickups, reverse=True)}
             wrong = sorted(d for d in firsts.values() if d.weekday() != to)
             if wrong:
                 raise ValueError(
@@ -584,14 +644,21 @@ def parse_file(source: SourceFile, content: bytes) -> ParseResult:
             villages = _VILLAGES.fullmatch(row.label)
             if not (_MAIN.fullmatch(row.label) or villages):
                 raise ValueError(f"{where}: places of no known kind: {row.label[:60]!r}")
-            if villages and (villages["plural"] == "ų") != bool(part):
+            if villages and villages["plural"] and (villages["plural"] == "ų") != bool(part):
                 raise ValueError(
                     f"{where}: {row.label[:60]!r} in a file of "
                     + (f"{group} and part of {part} sen." if part else f"{group} sen. only")
                 )
             sections = f"{group} sen." + (f" ir dalies {part} sen." if part else "")
             name = f"{sections}: {row.label}"
-        area = Area(row.kind, name, district=LABEL, dates=row.dates, provider=PROVIDER.id)
+        area = Area(
+            row.kind, name, district=LABEL, note=row.note, dates=row.dates, provider=PROVIDER.id
+        )
+        if row.note:
+            warnings.append(
+                f"{where}: {row.kind}: pickups over two days, without which places have which "
+                f"day: shown as text, no dates ({row.label[:60]!r})"
+            )
         weekdays = {d.weekday() for d in row.dates}
         if len(weekdays) == 1:
             area.weekday = WEEKDAY_NAMES[weekdays.pop()]
@@ -634,10 +701,53 @@ def parse_or_keep(
 # --- the source ------------------------------------------------------------------
 
 
+def combine(
+    parsed: list[tuple[SourceFile, ParseResult]], registry: Registry, today: date
+) -> list[str]:
+    """raseiniai.combine, an eldership at a time. It joins next year's routes to this year's by
+    their dates, so an eldership's rows of a kind that has rows without dates in one of the files
+    (pickups over two days) aren't joined: those of the year in force are kept, and next year's
+    are left out until it starts.
+
+    A row is of its file's year. One kept from yesterday's data (parse_or_keep) can have next
+    year's dates only (glass: last collected in October), and would count as next year's: a day
+    of its file's year stands in while the rows are joined."""
+    warnings: list[str] = []
+    stand_ins: list[tuple[Area, date]] = []
+    for file, result in parsed:
+        last_day = date(getattr(file, "year", today.year), 12, 31)
+        for area in result.areas:
+            if area.dates and min(area.dates) > last_day:
+                area.dates.add(last_day)
+                stand_ins.append((area, last_day))
+    apart: list[tuple[ParseResult, list[Area]]] = []
+    undated = {(file.group, a.kind) for file, r in parsed for a in r.areas if not a.dates}
+    for group, kind in sorted(undated):
+        files = [(getattr(f, "year", today.year), r) for f, r in parsed if f.group == group]
+        years = {year for year, result in files if any(a.kind == kind for a in result.areas)}
+        base = max((year for year in years if year <= today.year), default=min(years))
+        for year, result in files:
+            rows = [a for a in result.areas if a.kind == kind]
+            result.areas = [a for a in result.areas if a.kind != kind]
+            if year == base:
+                apart.append((result, rows))
+            elif year > base:
+                warnings += [
+                    f"{kind}: the {year} route {a.name[:60]!r} isn't joined to {base}'s (pickups "
+                    f"without dates); left out until {year}"
+                    for a in rows
+                ]
+    warnings += raseiniai.combine(parsed, registry, today, MUNICIPALITY)
+    for result, rows in apart:
+        result.areas += rows
+    for area, day in stand_ins:
+        area.dates.discard(day)
+    return warnings
+
+
 def source(published: Callable[[], dict] | None = None) -> build.Source:
     """`published`: yesterday's data, for the files that can't be read (None: fail instead).
-    Next year's file of an eldership continues this year's routes as raseiniai.combine joins
-    Raseinių r.'s, an eldership at a time."""
+    Next year's file of an eldership continues this year's routes (combine)."""
     return build.Source(
         PROVIDER,
         partial(download, tolerant=published is not None),
@@ -645,7 +755,7 @@ def source(published: Callable[[], dict] | None = None) -> build.Source:
         MUNICIPALITY.min_areas,
         MUNICIPALITY.min_household_places,
         MUNICIPALITY.file_kinds,
-        partial(raseiniai.combine, municipality=MUNICIPALITY),
+        combine,
     )
 
 

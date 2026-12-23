@@ -222,7 +222,10 @@ waste. Its own step builds `moletu-r/`. As for `raseiniai` and `jonava`, a file 
 downloaded or read keeps its rows of yesterday's data, with a warning, and the other files are
 still read; a page that no longer links a file of every eldership fails the build, and
 yesterday's folder is kept. A notice next to a file on the page other than the one it had in
-2026 is a build warning (`ScheduleDataNewWarnings`). Installed apps find `moletu-r/` through
+2026 is a build warning (`ScheduleDataNewWarnings`). Alantos sen.'s 2027 file has mixed waste
+pickups over two days ("11-12") and doesn't say which places have which day: from 1 January its two
+rows have those days as text instead of dates, with a build warning, and until then they keep
+2026's dates only (`ScheduleDataRunsOut` doesn't count them). Installed apps find `moletu-r/` through
 `regions.json` (below).
 
 `skuodas` is Skuodo r., from the three spreadsheets on the municipality's page (mixed waste,
