@@ -73,7 +73,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 import pdfplumber
 
 from . import aratc, build, failure, http, maatc, raseiniai, snapshot, tratc
-from .dates import WEEKDAY_NAMES, parse_weekdays
+from .dates import MONTHS_OF, WEEKDAY_NAMES, parse_weekdays
 from .locations import Index, _section_parts, _Stop
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
 from .registry import Registry, Settlement, fold
@@ -449,11 +449,6 @@ _HEADER = re.compile(r"(?:gyvenviete|gatves pavadinimas) atlieku rusys (?P<month
 # "11-12", "12-13 / 27".
 _PICKUP = r"\d{1,2}(?:\s*-\s*\d{1,2})?"
 _DAYS = re.compile(rf"{_PICKUP}(?:\s*/\s*{_PICKUP})*|-")
-# The months as a date has them: "sausio 11".
-_MONTHS_OF = (
-    "sausio vasario kovo balandžio gegužės birželio liepos rugpjūčio rugsėjo spalio lapkričio "
-    "gruodžio"
-).split()
 # The headings of the eldership files' parts (folded), and the kinds of their rows.
 _PARTS: dict[str, tuple[Kind, ...]] = {
     "misrios komunalines atliekos": ("household",),
@@ -500,7 +495,7 @@ class _Row:
             days = f"{first.day}" if first == last else f"{first.day}-{last.day}"
             months[first.month].append(days)
         year = min(self.pickups)[0].year
-        texts = [f"{_MONTHS_OF[month - 1]} {' / '.join(d)}" for month, d in months.items()]
+        texts = [f"{MONTHS_OF[month - 1]} {' / '.join(d)}" for month, d in months.items()]
         return f"{year} m. {', '.join(texts)}"
 
 
