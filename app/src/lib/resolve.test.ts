@@ -1,7 +1,7 @@
 import { KAISIADORYS_SOURCE_PAGE_URL, KAUNO_SOURCE_PAGE_URL, SOURCE_PAGE_URL } from './config';
 import { isHousingChoice, pendingKinds, type Place, resolvePlace, sourcePages, sourcePageUrl, visibleKinds } from './resolve';
 import type { Area, Location, ScheduleData } from './schedule';
-import { searchAreas, searchLocations } from './schedule';
+import { searchAreas } from './schedule';
 
 const today = '2026-10-11';
 const future = ['2026-10-29'];
@@ -266,31 +266,6 @@ describe('resolvePlace', () => {
 });
 
 describe('search', () => {
-  it('finds locations without diacritics, name matches first', () => {
-    expect(searchLocations(locations, 'aviz').map((l) => l.name)).toEqual(['Avižieniai', 'Aleksandravas']);
-    expect(searchLocations(locations, '')).toEqual([]);
-  });
-
-  it('finds a town by its eldership and type, as in "Marijampolės m."', () => {
-    const towns: Location[] = [
-      ...locations,
-      { id: 'm1', name: 'Marijampolė', type: 'm.', district: 'Marijampolės miesto', provider: 'marijampole' },
-      { id: 'm2', name: 'Marijampolė', type: 'k.', district: 'Viekšnių', provider: 'mazeikiai' },
-      { id: 'm3', name: 'Mokolai', type: 'k.', district: 'Marijampolės miesto', provider: 'marijampole' },
-    ];
-    expect(searchLocations(towns, 'Marijampolės m.').map((l) => l.id)).toEqual(['m1']);
-    // The places named so first, then the others of the eldership.
-    expect(searchLocations(towns, 'Marijampolė').map((l) => l.id)).toEqual(['m1', 'm2', 'm3']);
-    expect(searchLocations(towns, 'aleksandravas k.').map((l) => l.id)).toEqual(['g1']);
-  });
-
-  it('searches the places of newer data, not the ones it sorted before', () => {
-    expect(searchLocations(locations, 'avižien').map((l) => l.id)).toEqual(['g2', 'g1']);
-    const newer = [...locations, { id: 'g5', name: 'Avižienėlė', type: 'k.', district: 'Avižienių' }];
-    // Ė is an E: Avižienėlė before Avižieniai.
-    expect(searchLocations(newer, 'avižien').map((l) => l.id)).toEqual(['g5', 'g2', 'g1']);
-  });
-
   it('hides outdated rows in the manual row picker', () => {
     expect(searchAreas(areas, 'glass', '', today).map((a) => a.id)).toEqual(['g-1', 'g-between']);
   });
@@ -303,6 +278,14 @@ describe('search', () => {
     expect(names('')).toEqual(['Akmentiltis', 'Čekoniškės', 'S/B Beržas', 'Šumskas', 'Zujūnai', 'Žvyriškių k.']);
     // While searching, names that start with the query come first.
     expect(names('s')).toEqual(['S/B Beržas', 'Šumskas', 'Akmentiltis', 'Čekoniškės', 'Žvyriškių k.']);
+  });
+
+  it('finds a row by another form of the name in the manual row picker', () => {
+    const named = ['Bajorų k.', 'Bajoriškių k.', 'Riešė, Sodų g.'].map((name, i) => area(`p-${i}`, 'packaging', { name }));
+    const names = (query: string) => searchAreas(named, 'packaging', query, today).map((a) => a.name);
+    expect(names('Bajorai')).toEqual(['Bajorų k.']);
+    expect(names('Bajorų km.')).toEqual(['Bajorų k.']);
+    expect(names('Riešės k., Sodų g.')).toEqual(['Riešė, Sodų g.']);
   });
 });
 

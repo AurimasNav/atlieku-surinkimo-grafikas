@@ -20,15 +20,15 @@ import { openIssue } from '@/lib/feedback';
 import { type GeolocateResult, locateHome } from '@/lib/geolocate';
 import {
   fetchKaunoIndex,
-  uncoveredCitySearch,
   type KaunoTown,
   kaunoTowns,
   loadKaunoAddress,
   municipalityOf,
-  searchKaunoTowns,
   type UncoveredCity,
+  uncoveredCityOf,
 } from '@/lib/kauno';
-import { type Location, searchLocations } from '@/lib/schedule';
+import { type FoundPlace, searchPlaces } from '@/lib/place-search';
+import { locationArea } from '@/lib/schedule';
 import { nextSetupStep } from '@/lib/setup-flow';
 import { useMotion } from '@/lib/motion';
 import { useSchedule } from '@/store/schedule';
@@ -37,10 +37,9 @@ import { fonts, radius, spacing, useTheme } from '@/theme';
 
 const MAX_RESULTS = 50;
 
-/** A settlement of schedule.json, or a town of the Kauno švara data whose address is asked next. */
-type Result = { key: string; location?: Location; kauno?: KaunoTown };
+const keyOf = ({ location, kauno }: FoundPlace) => (location ? location.id : `kauno|${kauno.eldership}|${kauno.town}`);
 
-/** What a search for a city that isn't covered says (see uncoveredCitySearch). */
+/** What a search for a city that isn't covered says (see uncoveredCityOf). */
 const CITY_HINTS = {
   vilnius: 'setup.locationVilniusCity',
   kaunas: 'setup.locationKaunasCity',
@@ -70,20 +69,17 @@ export default function ChooseLocation() {
       .catch(() => {});
   }, []);
 
-  const results = useMemo<Result[]>(
-    () =>
-      [
-        ...searchLocations(data?.locations ?? [], deferred).map((location) => ({ key: location.id, location })),
-        ...searchKaunoTowns(kauno, deferred).map((town) => ({ key: `kauno|${town.eldership}|${town.town}`, kauno: town })),
-      ].slice(0, MAX_RESULTS),
-    [data, kauno, deferred],
-  );
-  const city = uncoveredCitySearch(deferred);
+  const { results, street, city } = useMemo(() => {
+    const found = searchPlaces(data, kauno, deferred);
+    return { results: found.places.slice(0, MAX_RESULTS), street: found.street, city: uncoveredCityOf(found.parts) };
+  }, [data, kauno, deferred]);
   const cityHint = city && t(CITY_HINTS[city]);
 
-  const pick = (locationId: string, street?: string) => {
-    useSettings.getState().setLocation(locationId, street);
-    router.push(nextSetupStep(useSchedule.getState().data, useSettings.getState().place));
+  /** `typed`: the street typed with the place, for the step that asks for it. */
+  const pick = (locationId: string, streetKey?: string, typed?: string) => {
+    useSettings.getState().setLocation(locationId, streetKey);
+    const next = nextSetupStep(useSchedule.getState().data, useSettings.getState().place);
+    router.push(next === '/setup/street' && typed ? { pathname: next, params: { street: typed } } : next);
   };
 
   const locate = async () => {
@@ -153,7 +149,12 @@ export default function ChooseLocation() {
           </AppText>
           <AppText muted>
             {found.address
-              ? [found.street !== 'far' && foundLocation?.name, `${foundLocation?.district} sen.`].filter(Boolean).join(', ')
+              ? [
+                  found.street !== 'far' && foundLocation?.name,
+                  foundLocation && locationArea(data?.providers, foundLocation).join(' · '),
+                ]
+                  .filter(Boolean)
+                  .join(', ')
               : [
                   found.street !== 'far' && found.kauno.town,
                   [found.kauno.eldershipName, foundKaunoTown && municipalityOf(foundKaunoTown)].filter(Boolean).join(' · '),
@@ -237,7 +238,7 @@ export default function ChooseLocation() {
       ) : (
         <FlatList
           data={found ? [] : results}
-          keyExtractor={(item) => item.key}
+          keyExtractor={keyOf}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.list}
           ListHeaderComponent={
@@ -257,7 +258,7 @@ export default function ChooseLocation() {
                 // subtitle starts with its usual name ("Akademija"), which the user may have typed.
                 subtitle={
                   item.location
-                    ? `${item.location.district} sen. · ${item.location.type}`
+                    ? [...locationArea(data?.providers, item.location), item.location.type].join(' · ')
                     : item.kauno &&
                       [item.kauno.registerName, item.kauno.eldershipName, municipalityOf(item.kauno)]
                         .filter(Boolean)
@@ -266,11 +267,16 @@ export default function ChooseLocation() {
                 selected={item.location ? item.location.id === current : false}
                 onPress={() =>
                   item.location
-                    ? pick(item.location.id)
+                    ? pick(item.location.id, undefined, street)
                     : item.kauno &&
                       router.push({
                         pathname: '/setup/address',
-                        params: { eldership: item.kauno.eldership, eldershipName: item.kauno.eldershipName, town: item.kauno.town },
+                        params: {
+                          eldership: item.kauno.eldership,
+                          eldershipName: item.kauno.eldershipName,
+                          town: item.kauno.town,
+                          ...(street ? { street } : {}),
+                        },
                       })
                 }
                 icon={

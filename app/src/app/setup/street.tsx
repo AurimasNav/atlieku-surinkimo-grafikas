@@ -1,11 +1,11 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FlatList, StyleSheet, View } from 'react-native';
 
 import { Button, ListRow, ScreenHeader, SearchField } from '@/components/ui';
-import { normalizeForSearch } from '@/lib/schedule';
 import { nextSetupStep } from '@/lib/setup-flow';
+import { searchLabels } from '@/lib/words';
 import { useSchedule } from '@/store/schedule';
 import { useSettings } from '@/store/settings';
 import { spacing } from '@/theme';
@@ -15,14 +15,15 @@ export default function ChooseStreet() {
   const data = useSchedule((s) => s.data);
   const place = useSettings((s) => s.place);
   const location = data?.locations?.find((loc) => loc.id === place?.locationId);
-  const [query, setQuery] = useState('');
+  // The street typed with the place ("Riešė, Sodų g."), if it is one of these.
+  const { street: typed = '' } = useLocalSearchParams<{ street?: string }>();
+  const [query, setQuery] = useState(() => (searchLabels((location?.streets ?? []).map(([, label]) => label), typed).length ? typed : ''));
   const deferred = useDeferredValue(query);
 
   const streets = useMemo(() => {
-    const words = normalizeForSearch(deferred).split(/\s+/).filter(Boolean);
-    return (location?.streets ?? []).filter(([, label]) =>
-      words.every((word) => normalizeForSearch(label).includes(word)),
-    );
+    const all = location?.streets ?? [];
+    const found = new Set(searchLabels(all.map(([, label]) => label), deferred));
+    return all.filter(([, label]) => found.has(label));
   }, [location, deferred]);
 
   const pick = (street: string) => {

@@ -1,5 +1,6 @@
 import { SCHEDULE_URL, SUPPORTED_SCHEMA_VERSION } from './config';
 import { readResponse } from './download';
+import { hasWord, lithuanian, normalizeForSearch, searchWords } from './words';
 
 /** Food and green waste are collected separately only in some towns and districts. */
 export const WASTE_KINDS = ['household', 'packaging', 'glass', 'food', 'green'] as const;
@@ -59,6 +60,8 @@ export type Location = {
   schedule?: Partial<Record<WasteKind, LocationSchedule>>;
   /** Id of the company that serves the location; absent for Nemenčinės komunalininkas. */
   provider?: string;
+  /** "Prienų r.": only of a company with places in several municipalities (else providerMunicipality). */
+  municipality?: string;
 };
 
 /** A company whose schedules are in the data. */
@@ -69,6 +72,8 @@ export type Provider = {
   url: string;
   /** When its part of the data was last built; stays old while its source can't be read. */
   generatedAt?: string;
+  /** The municipality of all its places: "Šilalės r.". Added later, so older data doesn't have it. */
+  municipality?: string;
 };
 
 export type ScheduleData = {
@@ -211,13 +216,18 @@ export function withRegion(data: ScheduleData, ids: string[], part: RegionPart):
   };
 }
 
-/** Lower-case and strip diacritics so "rieses" finds "Riešės". */
-export function normalizeForSearch(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-}
+/** The `providers` id of Nemenčinės komunalininkas, whose rows and places name no company. */
+const NEMENCINE = 'nemencine';
+
+/** The municipality of a company's places ("Šilalės r."), if the data names one for all of them. */
+export const providerMunicipality = (providers: Provider[] | undefined, id: string | undefined): string | undefined =>
+  providers?.find((provider) => provider.id === (id ?? NEMENCINE))?.municipality;
+
+/** The eldership and the municipality of a location: "Upynos sen." and "Šilalės r.", if the data says it. */
+export const locationArea = (providers: Provider[] | undefined, location: Location): string[] =>
+  [`${location.district} sen.`, location.municipality ?? providerMunicipality(providers, location.provider)].filter(
+    (part): part is string => Boolean(part),
+  );
 
 /**
  * Whether an area still matters: it has a pickup today or later, or a rule we show as text.
@@ -227,72 +237,31 @@ export function isCurrent(area: Area, today: string): boolean {
   return Boolean(area.note) || Boolean(area.current) || (area.dates.at(-1) ?? '') >= today;
 }
 
-export function queryWords(query: string): string[] {
-  return normalizeForSearch(query).split(/\s+/).filter(Boolean);
+type AreaEntry = { area: Area; name: string; text: string };
+
+/** Each list of rows is normalized and sorted once (by identity), and a search only filters it. */
+const areaEntries = new WeakMap<readonly Area[], AreaEntry[]>();
+function entriesOf(areas: readonly Area[]): AreaEntry[] {
+  let entries = areaEntries.get(areas);
+  if (!entries) {
+    entries = [...areas]
+      .sort((a, b) => lithuanian.compare(a.name, b.name))
+      .map((area) => ({ area, name: normalizeForSearch(area.name), text: normalizeForSearch(`${area.district ?? ''} ${area.name}`) }));
+    areaEntries.set(areas, entries);
+  }
+  return entries;
 }
 
 /**
- * Lithuanian alphabetical order (Š after S, Ž last). One collator for every comparison: given a
- * locale, Hermes builds a new one for each localeCompare call, and on Android it and `normalize`
- * go through Java, so sorting thousands of places on every keystroke froze the search.
+ * Rows for the manual row picker: current rows of one kind with every word of the search, as typed
+ * or in another form ("Bajorai" finds "Bajorų k."). In Lithuanian alphabetical order, the names
+ * that start with the first word first.
  */
-const lithuanian = new Intl.Collator('lt');
-
-type Entry<T> = { item: T; names: string[]; text: string };
-
-/**
- * A search over lists of thousands of items: each list (by identity, so a new download gets a new
- * one) is normalized and sorted once, and a search only filters it. `sortName` orders the results,
- * `names` are what counts as the start of the name, `text` is searched.
- */
-export function searchable<T>(sortName: (item: T) => string, names: (item: T) => string[], text: (item: T) => string) {
-  const cache = new WeakMap<readonly T[], Entry<T>[]>();
-  const entries = (items: readonly T[]) => {
-    let sorted = cache.get(items);
-    if (!sorted) {
-      sorted = items
-        .map((item) => ({ item, key: sortName(item) }))
-        .sort((a, b) => lithuanian.compare(a.key, b.key))
-        .map(({ item }) => ({ item, names: names(item).map(normalizeForSearch), text: normalizeForSearch(text(item)) }));
-      cache.set(items, sorted);
-    }
-    return sorted;
-  };
-  /**
-   * The items (those `keep` lets through) whose text has every word of the query, in Lithuanian
-   * alphabetical order, the names that start with the first word first: "riese" -> "Riešė" before
-   * "Didžioji Riešė". Without a query, all of them in alphabetical order.
-   */
-  return (items: readonly T[], query: string, keep: (item: T) => boolean = () => true): T[] => {
-    const words = queryWords(query);
-    const matches = entries(items).filter(
-      (entry) => keep(entry.item) && words.every((word) => entry.text.includes(word)),
-    );
-    if (!words.length) return matches.map((entry) => entry.item);
-    const starts = (entry: Entry<T>) => entry.names.some((name) => name.startsWith(words[0]));
-    return [...matches.filter(starts), ...matches.filter((entry) => !starts(entry))].map((entry) => entry.item);
-  };
-}
-
-// The type too, as the list shows it: "Marijampolės m." finds Marijampolė of Marijampolės miesto
-// sen., and "Riešė k." the village.
-const locationSearch = searchable<Location>(
-  (loc) => loc.name,
-  (loc) => [loc.name],
-  (loc) => `${loc.name} ${loc.district} ${loc.type}`,
-);
-
-export function searchLocations(locations: Location[], query: string): Location[] {
-  return queryWords(query).length ? locationSearch(locations, query) : [];
-}
-
-const areaSearch = searchable<Area>(
-  (area) => area.name,
-  (area) => [area.name],
-  (area) => `${area.district ?? ''} ${area.name}`,
-);
-
-/** Rows for the manual row picker: current rows of one kind, alphabetical like the place search. */
 export function searchAreas(areas: Area[], kind: WasteKind, query: string, today: string): Area[] {
-  return areaSearch(areas, query, (area) => area.kind === kind && isCurrent(area, today));
+  const words = searchWords(query);
+  const found = entriesOf(areas).filter(
+    ({ area, text }) => area.kind === kind && isCurrent(area, today) && words.every((word) => hasWord(text, word)),
+  );
+  const starts = ({ name }: AreaEntry) => words.length > 0 && name.startsWith(words[0].word);
+  return [...found.filter(starts), ...found.filter((entry) => !starts(entry))].map(({ area }) => area);
 }

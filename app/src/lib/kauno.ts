@@ -2,16 +2,14 @@ import { KAUNO_URL, SUPPORTED_SCHEMA_VERSION } from './config';
 import { getJson } from './download';
 import {
   type Area,
-  normalizeForSearch,
   type Personal,
   type Provider,
-  queryWords,
-  searchable,
   UnsupportedScheduleError,
   validDate,
   WASTE_KINDS,
   type WasteKind,
 } from './schedule';
+import { normalizeForSearch } from './words';
 
 /**
  * Kauno r.: schedules of UAB „Kauno švara“, published per address rather than per settlement
@@ -137,21 +135,6 @@ export function kaunoTowns(index: KaunoIndex): KaunoTown[] {
   );
 }
 
-const townSearch = searchable<KaunoTown>(
-  (t) => t.town,
-  (t) => [t.town, t.registerName ?? ''],
-  (t) => `${t.town} ${t.registerName ?? ''} ${t.eldershipName}`,
-);
-
-/**
- * Towns matching every word of the query, names that start with it first. The file writes the
- * genitive ("Akademijos mstl."), so the town's name in the Address Register ("Akademija") is
- * searched too and counts as a name.
- */
-export function searchKaunoTowns(towns: KaunoTown[], query: string): KaunoTown[] {
-  return queryWords(query).length ? townSearch(towns, query) : [];
-}
-
 /**
  * Cities next to a covered district that aren't covered themselves: their names (and "in ...")
  * in the app's languages, and the genitive of "Kauno m.", as normalizeForSearch writes them
@@ -194,6 +177,14 @@ export function uncoveredCitySearch(query: string): UncoveredCity | undefined {
   }
   return undefined;
 }
+
+/**
+ * {@link uncoveredCitySearch} for an address, by its parts without the street (PlaceSearch.parts):
+ * the first says it as a search does ("Laisvės al. 5, Kaunas"), a later one only as the city's
+ * municipality ("Žvėrynas, Vilniaus m. sav.").
+ */
+export const uncoveredCityOf = ([first = '', ...later]: string[]): UncoveredCity | undefined =>
+  uncoveredCitySearch(first) ?? later.filter((part) => /^\S+ m/.test(part)).map(uncoveredCitySearch).find(Boolean);
 
 /** {@link uncoveredCitySearch} for Kaunas. */
 export const isKaunasCitySearch = (query: string) => uncoveredCitySearch(query) === 'kaunas';
