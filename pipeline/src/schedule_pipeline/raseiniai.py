@@ -159,6 +159,7 @@ PROVIDER = Provider(
     id="raseiniai",
     name=COMPANY,
     url=PAGE_URL,
+    municipality=LABEL,
     elderships=ELDERSHIPS,
     kinds=("household", "packaging", "glass", "green"),
     reader=Routes,
@@ -174,7 +175,6 @@ MUNICIPALITY = maatc.Municipality(
     min_household_places=450,
     # About 15,900 addresses in 2026.
     min_address_points=11_000,
-    label=LABEL,
     file_kinds={"packaging": ("packaging", "glass")},
 )
 

@@ -811,6 +811,7 @@ PROVIDER = Provider(
     id=PROVIDER_ID,
     name=COMPANY,
     url=START_URL,
+    municipality=LABEL,
     elderships=ELDERSHIPS,
     kinds=("household", "packaging", "glass"),
     reader=Routes,
@@ -825,7 +826,6 @@ MUNICIPALITY = maatc.Municipality(
     min_household_places=150,
     # About 10,900 addresses in 2026.
     min_address_points=7_000,
-    label=LABEL,
     file_kinds=FILE_KINDS,
 )
 

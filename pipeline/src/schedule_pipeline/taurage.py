@@ -137,7 +137,6 @@ class Municipality:
     min_address_points: int
     folder: str  # of the site
     title: str  # of the job summary
-    label: str = ""  # of its notes in the job summary
     link_kinds: tuple[tuple[str, Kind], ...] = LINK_KINDS
     file_kinds: dict[Kind, tuple[Kind, ...]] = field(default_factory=lambda: FILE_KINDS)
     # The tables have their places above the dates (parse_places_first), not below.
@@ -146,12 +145,18 @@ class Municipality:
     # each kind, where the two have files of their own.
     min_group_areas: dict[tuple[Kind, str], int] = field(default_factory=dict)
 
+    @property
+    def label(self) -> str:
+        """Its name, for the notes in the job summary."""
+        return self.provider.municipality
+
 
 JURBARKAS = Municipality(
     provider=Provider(
         id="jurbarkas",
         name=COMPANY,
         url=PAGE_URL,
+        municipality="Jurbarko r.",
         # Every eldership of the municipality (register names).
         elderships=frozenset(
             {
@@ -195,7 +200,6 @@ JURBARKAS = Municipality(
     min_address_points=9_000,
     folder="jurbarko-r",
     title="Jurbarko r. (Tauragės RATC)",
-    label="Jurbarko r.",
 )
 
 
@@ -1120,6 +1124,7 @@ TAURAGE = Municipality(
         id="taurage",
         name=COMPANY,
         url=PAGE_URL,
+        municipality="Tauragės r.",
         elderships=frozenset(
             {
                 "Batakių",
@@ -1150,7 +1155,6 @@ TAURAGE = Municipality(
     min_address_points=11_000,
     folder="jurbarko-r",
     title="Tauragės r. (Tauragės RATC)",
-    label="Tauragės r.",
     # The town's mixed waste and its food waste ("maisto ir žaliųjų") have files of their own,
     # apart from the villages' mixed waste; packaging and glass are in one file for both.
     link_kinds=(("pakuo", "packaging"), ("misri", "household"), ("maisto", "food")),
@@ -1167,6 +1171,7 @@ SILALE = Municipality(
         id="silale",
         name=COMPANY,
         url=PAGE_URL,
+        municipality="Šilalės r.",
         elderships=frozenset(
             {
                 "Bijotų",
@@ -1202,7 +1207,6 @@ SILALE = Municipality(
     min_address_points=7_000,
     folder="jurbarko-r",
     title="Šilalės r. (Tauragės RATC)",
-    label="Šilalės r.",
     places_first=True,
 )
 PAGEGIAI = Municipality(
@@ -1210,6 +1214,7 @@ PAGEGIAI = Municipality(
         id="pagegiai",
         name=COMPANY,
         url=PAGE_URL,
+        municipality="Pagėgių sav.",
         elderships=frozenset({"Lumpėnų", "Natkiškių", "Pagėgių", "Stoniškių", "Vilkyškių"}),
         reader=partial(Routes, town="Pagėgiai"),
         kinds=("household", "packaging", "glass", "green"),
@@ -1226,7 +1231,6 @@ PAGEGIAI = Municipality(
     min_address_points=2_200,
     folder="jurbarko-r",
     title="Pagėgių sav. (Tauragės RATC)",
-    label="Pagėgių sav.",
     # One file, "mišrių/biologinių/pakuočių", has every kind.
     link_kinds=(("misri", "household"), ("pakuo", "packaging")),
     file_kinds={

@@ -139,6 +139,7 @@ PROVIDER = Provider(
     id="jonava",
     name=COMPANY,
     url=PAGE_URL,
+    municipality=LABEL,
     # Every eldership of the municipality (register names).
     elderships=frozenset(
         {
@@ -176,7 +177,6 @@ MUNICIPALITY = maatc.Municipality(
     min_household_places=150,
     # About 16,800 addresses in 2026, 3,600 of them in the town.
     min_address_points=11_000,
-    label=LABEL,
     file_kinds=FILE_KINDS,
 )
 

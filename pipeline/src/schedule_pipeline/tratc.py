@@ -118,11 +118,15 @@ class Municipality:
     # Settlements that must get a mixed waste schedule.
     min_household_places: int
     min_address_points: int
-    label: str  # for the job summary
     # Kinds of schedule in a file of each kind, where a file has more than one.
     file_kinds: dict[Kind, tuple[Kind, ...]] = field(
         default_factory=lambda: {"packaging": ("packaging", "glass")}
     )
+
+    @property
+    def label(self) -> str:
+        """Its name, for the job summary."""
+        return self.provider.municipality
 
 
 MAZEIKIAI = Municipality(
@@ -130,6 +134,7 @@ MAZEIKIAI = Municipality(
         id="mazeikiai",
         name=COMPANY,
         url=PAGE_URL,
+        municipality="Mažeikių r.",
         # Every eldership of the municipality (register names).
         elderships=frozenset(
             {
@@ -158,13 +163,13 @@ MAZEIKIAI = Municipality(
     min_household_places=100,
     # About 19,900 addresses in 2026.
     min_address_points=10_000,
-    label="Mažeikių r.",
 )
 TELSIAI = Municipality(
     Provider(
         id="telsiai",
         name=COMPANY,
         url=f"{PAGES}atlieku-surinkimo-grafikai-telsiai/",
+        municipality="Telšių r.",
         elderships=frozenset(
             {
                 "Degaičių",
@@ -198,7 +203,6 @@ TELSIAI = Municipality(
     min_household_places=200,
     # About 16,700 addresses in 2026.
     min_address_points=9_000,
-    label="Telšių r.",
     file_kinds={"household": ("household", "packaging", "glass")},
 )
 PLUNGE = Municipality(
@@ -206,6 +210,7 @@ PLUNGE = Municipality(
         id="plunge",
         name=COMPANY,
         url=f"{PAGES}atlieku-surinkimo-grafikai-plunge/",
+        municipality="Plungės r.",
         elderships=frozenset(
             {
                 "Alsėdžių",
@@ -236,13 +241,13 @@ PLUNGE = Municipality(
     min_household_places=150,
     # About 14,100 addresses in 2026.
     min_address_points=8_000,
-    label="Plungės r.",
 )
 RIETAVAS = Municipality(
     Provider(
         id="rietavas",
         name=COMPANY,
         url=f"{PAGES}atlieku-surinkimo-grafikai-rietavas/",
+        municipality="Rietavo sav.",
         elderships=frozenset({"Daugėdų", "Medingėnų", "Rietavo", "Rietavo miesto", "Tverų"}),
         route_town="Rietavas",
         section_town="Rietavas",
@@ -257,7 +262,6 @@ RIETAVAS = Municipality(
     min_household_places=60,
     # About 3,500 addresses in 2026.
     min_address_points=2_000,
-    label="Rietavo sav.",
 )
 MUNICIPALITIES = (MAZEIKIAI, TELSIAI, PLUNGE, RIETAVAS)
 PROVIDER = MAZEIKIAI.provider
