@@ -225,6 +225,9 @@ function readAddress(query: string, lists: Index[], split: boolean): Address {
     if (!subject) return;
     const [before, itself] = [searchWord(subject.word), searchWord(word)];
     if (names.some((name) => hasForm(name, before) && hasForm(name, itself))) return;
+    // A letter that can be the start of the next word of a name: "Mažoji K", "Mažoji R".
+    const unfinished = word.length === 1 && token.end === query.length;
+    if (unfinished && SETTLEMENT_TYPES.has(word)) return;
     // One letter can also be an initial in a street's name: "Telšiai, R. Kalantos g.".
     const initial = word.length === 1 && tokens.slice(i + 2).some((t) => t.part === part && STREET_WORDS.has(t.word) && t.word !== 'a');
 
@@ -255,7 +258,8 @@ function readAddress(query: string, lists: Index[], split: boolean): Address {
           if (!known.some((other) => other.includes(name))) break;
           tokens[j].role = role;
         }
-      } else if (others([subject])) subject.role = 'unknown';
+      } else if (unfinished) return;
+      else if (others([subject])) subject.role = 'unknown';
     } else if (isUnread(subject)) type = SETTLEMENT_TYPES.get(word) ?? type;
     token.role = 'marker';
     from = i + 1;
@@ -423,15 +427,16 @@ function partsWithoutStreet(tokens: Token[]): string[] {
 }
 
 /**
- * Places that fit what was typed equally well: first those with its diacritics (Šakiškės and
- * Sakiškės), then those that have the street typed.
+ * Places that fit what was typed equally well: first those with more words of it in the name
+ * ("Būda I Trakų sen."), then those with its diacritics (Šakiškės and Sakiškės), then those that
+ * have the street typed.
  */
 function likelierFirst(places: FoundPlace[], starts: string[], street: string | undefined): FoundPlace[] {
   const score = ({ location, kauno }: FoundPlace) => {
     const names = location ? [location.name] : [withoutKind(kauno.town), kauno.registerName ?? ''];
     const same = names.some((name) => name && name.toLowerCase().split(' ').every((part) => starts.some((start) => part.startsWith(start))));
     const labels = (street && location?.streets?.map(([, label]) => label)) || [];
-    return (same ? 0 : 2) + (street && searchLabels(labels, street).length ? 0 : 1);
+    return -4 * names[0].split(' ').length + (same ? 0 : 2) + (street && searchLabels(labels, street).length ? 0 : 1);
   };
   return places
     .map((place) => ({ place, score: score(place) }))

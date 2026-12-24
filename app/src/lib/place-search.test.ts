@@ -188,6 +188,9 @@ describe('a street typed with the place', () => {
     expect(read('Riešė, d')).toEqual([['riese', 'riese-vs', 'gulbinai', 'didzioji'], 'd']);
     expect(ids('Riešė, did').slice(0, 2)).toEqual(['riese', 'riese-vs']);
     expect(ids('Upyna, kiau')[0]).toBe('upyna-s');
+    // "Juod" is a form of Juodžiai too, but still being typed.
+    const juodziai = [...locations, place('juodziai', 'Juodžiai', 'k.', 'Riešės')];
+    expect(searchPlaces({ locations: juodziai }, [], 'Riešė, juod').places.map(key)).toEqual(['riese', 'riese-vs', 'juodziai']);
     // An eldership or a municipality after it narrows the list as before.
     expect(ids('Upyna, Telšiai')).toEqual(['upyna-t']);
   });
@@ -218,6 +221,21 @@ describe('a name being typed', () => {
   it('finds names without diacritics, those that start with it first', () => {
     expect(ids('ries')).toEqual(['riese', 'riese-vs', 'gulbinai', 'didzioji']);
     expect(ids('')).toEqual([]);
+  });
+
+  it('is not cut at the first letter of its second word', () => {
+    const mazoji = [place('1', 'Mažoji', 'k.', 'Upynos'), place('2', 'Mažoji Kuosinė', 'k.', 'Upynos'), place('3', 'Mažoji Riešė', 'k.', 'Upynos')];
+    const found = (query: string) => searchPlaces({ locations: mazoji }, [], query).places.map(key);
+    expect(found('Mažoji k')[0]).toBe('2');
+    expect(found('Mažoji r')).toEqual(['3']);
+    expect(found('Mažoji k.')[0]).toBe('1');
+  });
+
+  it('puts the name with more of the words typed first', () => {
+    const buda = [place('1', 'Būda', 'k.', 'Trakų miesto'), place('2', 'Būda I', 'k.', 'Trakų miesto')];
+    const found = (query: string) => searchPlaces({ locations: buda }, [], query).places.map(key);
+    expect(found('Būda I Trakų')[0]).toBe('2');
+    expect(found('Būda I, Trakų sen.')[0]).toBe('2');
   });
 
   it('puts the names that start with it before another form of it', () => {

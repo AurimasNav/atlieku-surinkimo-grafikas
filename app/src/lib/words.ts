@@ -50,15 +50,23 @@ export const isMarker = (word: string) =>
  * Bajorai, Bajorų, Bajoruose; Riešė, Riešės, Riešėje; Vilnius, Vilniaus; Naujoji, Naujosios.
  */
 const SHORT_ENDINGS = setOf('a ai as e es i ia iai io is iu o os u us ys');
-const LONG_ENDINGS = setOf(
-  'aus ias iaus ies ios ius uje iuje yje oje ioje eje uose iuose ose iose ese yse ' +
-    'oji ioji asis iasis ysis ieji osios iosios ojo iojo uju iuju ojoje iojoje ajame iajame uosiuose iuosiuose osiose iosiose',
+const LONG_ENDINGS = setOf('aus ias iaus ies ios ius uje iuje yje oje ioje eje uose iuose ose iose ese yse');
+/** Of "the new", "the big" in names: Naujoji Akmenė, Didysis Raistas. */
+const DEFINITE_ENDINGS = setOf(
+  'oji ioji asis iasis ysis ieji osios iosios ojo iojo uju iuju ojoje iojoje ajame iajame uosiuose iuosiuose osiose iosiose',
 );
+/** Each with the length of its longest and shortest ending, how many letters stay before it, and a mark. */
+const ENDINGS = [
+  [DEFINITE_ENDINGS, 9, 3, 3, '+'],
+  [LONG_ENDINGS, 5, 3, 3, ''],
+  [SHORT_ENDINGS, 3, 1, 2, ''],
+] as const;
 
 /**
  * What a normalized word can be without its ending: "bajoru" and "bajorai" -> "bajor". Without a
  * long one and without a short one, as only the word tells which it is: "naujoje" is "nauj" +
- * "oje", "pagoje" is "pagoj" + "e". At least three and two letters stay.
+ * "oje", "pagoje" is "pagoj" + "e". At least three and two letters stay. A "+" marks a definite
+ * ending: Naujoji and Naujosios are one name, Mažoji and Mažiai are not.
  *
  * "Kietis" is "Kiečio" and "Auksūdys" is "Auksūdžio": a "č" or "dž" before the ending is the
  * "t" or "d" it stands for. Numbers have no endings: "16-osios", the "III" of "Būdos III".
@@ -66,10 +74,10 @@ const LONG_ENDINGS = setOf(
 export function stems(word: string): string[] {
   if (/\d|^[ivx]+$/.test(word)) return [word];
   const found: string[] = [];
-  for (const [endings, longest, shortest, left] of [[LONG_ENDINGS, 9, 3, 3], [SHORT_ENDINGS, 3, 1, 2]] as const) {
+  for (const [endings, longest, shortest, left, mark] of ENDINGS) {
     let length: number = longest;
     while (length >= shortest && (word.length - length < left || !endings.has(word.slice(-length)))) length -= 1;
-    if (length >= shortest) found.push(word.slice(0, -length).replace(/dz$/, 'd').replace(/c$/, 't'));
+    if (length >= shortest) found.push(word.slice(0, -length).replace(/dz$/, 'd').replace(/c$/, 't') + mark);
   }
   return found.length ? found : [word];
 }
@@ -84,7 +92,8 @@ export type SearchWord = {
 
 export function searchWord(word: string): SearchWord {
   const found = stems(word);
-  return { word, stems: found, core: found[0].replace(/t$/, '') };
+  const [shortest] = found.map((stem) => stem.replace('+', '')).sort((a, b) => a.length - b.length);
+  return { word, stems: found, core: shortest.replace(/t$/, '') };
 }
 
 /** Whether another normalized word is a form of this one: "bajorai" of "bajoru". */

@@ -13,6 +13,7 @@ describe('the forms of a name', () => {
     ['Didieji', 'Didžiųjų'],
     ['Pagojė', 'Pagojės'],
     ['Kietis', 'Kiečio'],
+    ['Pagojis', 'Pagojo'],
     ['Yliai', 'Ylių'],
     ['Žaliasis', 'Žaliojo'],
     ['Auksūdys', 'Auksūdžio'],
@@ -26,6 +27,8 @@ describe('the forms of a name', () => {
     ['Riešė', 'Riešketai'],
     ['Kalnai', 'Kalnėnai'],
     ['III', 'II'],
+    ['Mažoji', 'Mažiai'],
+    ['Naujieji', 'Naujiai'],
   ])('%s and %s are not', (a, b) => expect(same(a, b)).toBe(false));
 
   it('is looked for as typed too, also inside a word', () => {
