@@ -178,6 +178,14 @@ export function uncoveredCitySearch(query: string): UncoveredCity | undefined {
   return undefined;
 }
 
+/**
+ * {@link uncoveredCitySearch} for an address, by its parts without the street (PlaceSearch.parts):
+ * the first says it as a search does ("Laisvės al. 5, Kaunas"), a later one only as the city's
+ * municipality ("Žvėrynas, Vilniaus m. sav.").
+ */
+export const uncoveredCityOf = ([first = '', ...later]: string[]): UncoveredCity | undefined =>
+  uncoveredCitySearch(first) ?? later.filter((part) => /^\S+ m/.test(part)).map(uncoveredCitySearch).find(Boolean);
+
 /** {@link uncoveredCitySearch} for Kaunas. */
 export const isKaunasCitySearch = (query: string) => uncoveredCitySearch(query) === 'kaunas';
 

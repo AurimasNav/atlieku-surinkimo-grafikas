@@ -5,12 +5,14 @@ import {
   hasForm,
   hasWord,
   HOUSE_NUMBER,
+  HOUSE_WORDS,
   isForm,
   isMarker,
   lithuanian,
   MUNICIPALITY_WORDS,
   normalizeForSearch,
   POSTCODE,
+  searchLabels,
   type SearchWord,
   searchWord,
   SETTLEMENT_TYPES,
@@ -26,6 +28,8 @@ export type PlaceSearch = {
   places: FoundPlace[];
   /** The street typed with the place, as typed: "Sodų g." of "Riešė, Sodų g. 5". */
   street?: string;
+  /** The words between the commas without the street, normalized: "kauno m sav" of "Kalniečių g. 5, Kauno m. sav.". */
+  parts: string[];
 };
 
 // --- what is searched ----------------------------------------------------------
@@ -39,6 +43,8 @@ type Entry = {
   type?: string;
   eldership: string;
   municipality: string;
+  /** "silales" of "silales r.": the "R." of "Telšiai R. Kalantos g." isn't a word of its name. */
+  municipalityName: string;
   /** Where every typed word is looked for: the names, the eldership and the type. */
   text: string;
 };
@@ -62,7 +68,6 @@ function indexOf<T extends object>(items: readonly T[], sortName: (item: T) => s
   return { entries, elderships: all('eldership'), municipalities: all('municipality'), names };
 }
 
-/** "silales r." -> "silales": what it is isn't a word of its name (the "R." of "Telšiai R. Kalantos g."). */
 const withoutKind = (text: string) => text.replace(/ \S+\.$/, '');
 
 /** The same few elderships, types and companies are on thousands of places. */
@@ -83,13 +88,14 @@ function indexOfLocations(locations: readonly Location[], providers: Provider[] 
   const known = locationIndexes.get(locations);
   if (known && known.providers === providers) return known.index;
   const normalize = remembered(normalizeForSearch);
-  const municipalityName = remembered((name: string) => withoutKind(normalizeForSearch(name)));
+  const municipalityName = remembered(withoutKind);
   const ofProvider = remembered((id: string | undefined) => providerMunicipality(providers, id) ?? '');
   const index = indexOf(
     locations,
     (location) => location.name,
     (location) => {
       const name = normalizeForSearch(location.name);
+      const municipality = normalize(location.municipality ?? ofProvider(location.provider));
       const type = normalize(location.type);
       const eldership = normalize(location.district);
       return {
@@ -98,7 +104,8 @@ function indexOfLocations(locations: readonly Location[], providers: Provider[] 
         parts: [name.split(' ')],
         type: SETTLEMENT_TYPES.get(type.replace('.', '')),
         eldership,
-        municipality: municipalityName(location.municipality ?? ofProvider(location.provider)),
+        municipality,
+        municipalityName: municipalityName(municipality),
         text: `${name} ${eldership} ${type}`,
       };
     },
@@ -120,13 +127,15 @@ function indexOfTowns(towns: readonly KaunoTown[]): Index {
       const known = SETTLEMENT_TYPES.get((type ?? '').replace('.', ''));
       const names = [known ? name : normalizeForSearch(town.town), ...(town.registerName ? [normalizeForSearch(town.registerName)] : [])];
       const eldership = normalizeForSearch(town.eldershipName);
+      const municipality = normalizeForSearch(municipalityOf(town));
       return {
         place: { kauno: town },
         names,
         parts: names.map((text) => text.split(' ')),
         type: known,
         eldership: withoutKind(eldership),
-        municipality: withoutKind(normalizeForSearch(municipalityOf(town))),
+        municipality,
+        municipalityName: withoutKind(municipality),
         text: `${names.join(' ')} ${eldership} ${type ?? ''}`,
       };
     },
@@ -151,7 +160,12 @@ type Token = {
   role?: 'eldership' | 'municipality' | 'street' | 'number' | 'marker' | 'unknown';
 };
 
-type Address = { tokens: Token[]; type?: string };
+type Address = {
+  tokens: Token[];
+  type?: string;
+  /** Whether several words were taken for the street, with others left for the place. */
+  joined: boolean;
+};
 
 const isUnread = (token: Token | undefined): token is Token => token !== undefined && token.role === undefined;
 
@@ -169,9 +183,10 @@ function tokensOf(query: string): Token[] {
 
 /**
  * Tells the words of an address apart by what follows them: "Upynos k." is a settlement, "Upynos
- * sen." an eldership, "Šilalės r." a municipality and "Sodų g. 5" a street.
+ * sen." an eldership, "Šilalės r." a municipality and "Sodų g. 5" a street. `split`: a street is
+ * only the word before its "g.".
  */
-function readAddress(query: string, lists: Index[]): Address {
+function readAddress(query: string, lists: Index[], split: boolean): Address {
   const tokens = tokensOf(query);
   const [elderships, municipalities, names] = (['elderships', 'municipalities', 'names'] as const).map((field) =>
     lists.flatMap((list) => list[field]),
@@ -186,6 +201,16 @@ function readAddress(query: string, lists: Index[]): Address {
   tokens.forEach((token, i) => {
     const { word, part } = token;
     if (part !== tokens[i - 1]?.part) from = i;
+    const previous = tokens[i - 1]?.part === part ? tokens[i - 1] : undefined;
+    const next = tokens[i + 1]?.part === part ? tokens[i + 1].word : undefined;
+    if (previous?.role === 'number' && /^[a-z]$/.test(word)) {
+      token.role = 'number'; // "5 B"
+      return;
+    }
+    if (HOUSE_WORDS.has(word) && (previous?.role === 'number' || HOUSE_NUMBER.test(next ?? ''))) {
+      token.role = 'marker';
+      return;
+    }
     if (HOUSE_NUMBER.test(word)) {
       token.role = 'number';
       // "Riešė, Sodų 5": the street of a house number, not of a postcode.
@@ -201,24 +226,27 @@ function readAddress(query: string, lists: Index[]): Address {
     const [before, itself] = [searchWord(subject.word), searchWord(word)];
     if (names.some((name) => hasForm(name, before) && hasForm(name, itself))) return;
     // One letter can also be an initial in a street's name: "Telšiai, R. Kalantos g.".
-    const next = tokens[i + 1]?.part === part ? tokens[i + 1].word : undefined;
     const initial = word.length === 1 && tokens.slice(i + 2).some((t) => t.part === part && STREET_WORDS.has(t.word) && t.word !== 'a');
 
     if (STREET_WORDS.has(word)) {
-      // ... or the start of a word that is still being typed, until something follows it.
-      if (initial || (word.length === 1 && token.end === query.length)) return;
+      // ... or the start of a word that is still being typed, until something follows it ("Riešė
+      // al"), and a street can be called after one: "Krantinės g.".
+      if (initial || token.end === query.length || STREET_WORDS.has(next ?? '')) return;
       if (word === 'a' && (query[token.end] !== '.' || (next && !HOUSE_NUMBER.test(next)))) return;
       token.role = 'marker';
       streets.push({ from, at: i, sure: true });
       from = i + 1;
       return;
     }
-    const known = MUNICIPALITY_WORDS.has(word) ? municipalities : ELDERSHIP_WORDS.has(word) ? elderships : undefined;
-    if (known && isUnread(subject)) {
+    // "Kauno m. sav." is the city, not Kauno r. around it.
+    const ofCity = tokens.slice(at + 1, i).some((between) => SETTLEMENT_TYPES.get(between.word) === 'm');
+    const ofMunicipality = MUNICIPALITY_WORDS.has(word);
+    const known = ofMunicipality ? municipalities.filter((name) => !ofCity || !name.endsWith(' r.')) : elderships;
+    if ((ofMunicipality || ELDERSHIP_WORDS.has(word)) && isUnread(subject)) {
       const exact = known.some((name) => name.split(' ').includes(subject.word));
       if (!exact && initial) return;
       if (exact || known.some((name) => hasForm(name, before))) {
-        const role = known === municipalities ? 'municipality' : 'eldership';
+        const role = ofMunicipality ? 'municipality' : 'eldership';
         subject.role = role;
         // Names of several words: "Kazlų Rūdos sav.", "Naujosios Akmenės kaimiškoji sen.".
         let name = subject.word;
@@ -233,15 +261,19 @@ function readAddress(query: string, lists: Index[]): Address {
     from = i + 1;
   });
 
+  let joined = false;
   for (const street of streets) {
     let words = tokens.slice(street.from, street.at).filter(isUnread);
-    // "Telšiai Respublikos g.": with nothing else to be the place, the street is the last word,
-    // until the search tells which words before it are the place's (typedStreet).
-    if (words.length > 1 && !others(words)) words = words.slice(-1);
+    if (words.length > 1) {
+      // "Telšiai Respublikos g.": with nothing else to be the place, the street is the last word,
+      // until the search tells which words before it are the place's (typedStreet).
+      if (split || !others(words)) words = words.slice(-1);
+      else joined = true;
+    }
     // "Riešė 5": the place itself.
     if (street.sure || others(words)) for (const word of words) word.role = 'street';
   }
-  return { tokens, type };
+  return { tokens, type, joined };
 }
 
 /**
@@ -275,32 +307,50 @@ function typedStreet(query: string, tokens: Token[], rest: Token[]): string | un
  * If no place has all the words, the first ones (or the last) that are the whole name of a place
  * are the place, and the others its street: "Riešė Sodų 5".
  *
- * First come the places of exactly the name typed, then of another form of it, then the names
- * that start with it; the type typed ("Babtų mstl.") first of those with the same name. Each in
- * Lithuanian alphabetical order, the Kauno r. towns last.
+ * For the order see `rank`. Each rank is in Lithuanian alphabetical order, the Kauno r. towns
+ * last.
  */
 export function searchPlaces(
   data: { locations?: Location[]; providers?: Provider[] } | null,
   towns: readonly KaunoTown[],
   query: string,
 ): PlaceSearch {
-  if (!wordsOf(query).length) return { places: [] };
+  if (!wordsOf(query).length) return { places: [], parts: [] };
   const lists = [indexOfLocations(data?.locations ?? NONE, data?.providers), indexOfTowns(towns)];
-  const { tokens, type } = readAddress(query, lists);
+  const address = readAddress(query, lists, false);
+  let found = searchAddress(query, lists, address);
+  if (address.joined && !found.whole) {
+    // "Riešė Sodų g. 5, Lietuva": the word left isn't the place, so it is before the street.
+    const other = searchAddress(query, lists, readAddress(query, lists, true));
+    if (other.whole || !found.places.length) found = other;
+  }
+  const { places, street, parts } = found;
+  return { places, street, parts };
+}
+
+/** `whole`: whether the whole name of the first place was typed, and nothing is being typed after it. */
+type Found = PlaceSearch & { whole: boolean };
+
+function searchAddress(query: string, lists: Index[], { tokens, type }: Address): Found {
   const said = (role: Token['role']) => tokens.filter((token) => token.role === role);
   const eldership = said('eldership').map((token) => searchWord(token.word));
   const municipality = said('municipality').map((token) => searchWord(token.word));
-  const street = said('street').length > 0;
+  const saysStreet = said('street').length > 0;
+  const parts = partsWithoutStreet(tokens);
   let names = said(undefined);
   if (!names.length && !eldership.length && !municipality.length) {
     // "Sodų g.": a street, but of which place? A word that is only the start of one: "k", "m".
-    if (street) return { places: [] };
+    if (saysStreet) return { places: [], parts, whole: false };
     names = tokens;
   }
 
   const typed = new Set(tokens.map((token) => token.word));
   const last = tokens.at(-1)!;
   const typing = last.end === query.length ? last.word : undefined;
+  // The words with their diacritics, as far as every form of them is the same.
+  const starts = tokens
+    .map(({ word, start, end }) => query.slice(start, end).normalize('NFC').toLowerCase().slice(0, searchWord(word).core.length))
+    .filter(Boolean);
   const narrowings = [
     { eldership, municipality },
     ...(eldership.length && municipality.length ? [{ eldership, municipality: [] }] : []),
@@ -313,43 +363,80 @@ export function searchPlaces(
     words.length ? entries.filter(({ text }) => words.some((word) => text.includes(word.core))) : entries,
   );
 
-  /** The places with all of `required`, the best first. `whole`: only those of exactly that name. */
-  const find = (required: SearchWord[], whole: boolean): FoundPlace[] => {
+  /**
+   * The places with the names from `start` to `end`, the best first. `whole`: only those of
+   * exactly that name; the other words are then their street.
+   */
+  const find = (start: number, end: number, whole: boolean): Found => {
+    const required = words.slice(start, end);
+    const rest = whole ? names.filter((_, i) => i < start || i >= end) : [];
+    const street = typedStreet(query, tokens, rest);
     for (const narrow of narrowings) {
       // Without a name, the words of the eldership or the municipality order the places.
       const order = required.length ? required : [...narrow.eldership, ...narrow.municipality];
       if (!order.length) continue;
       const phrase = order.map(({ word }) => word).join(' ');
-      const buckets: FoundPlace[][] = Array.from({ length: RANKS }, () => []);
+      const ranks: FoundPlace[][] = Array.from({ length: RANKS }, () => []);
       for (const entry of candidates) {
-        if (!narrow.municipality.every((word) => hasForm(entry.municipality, word))) continue;
+        if (!narrow.municipality.every((word) => hasForm(entry.municipalityName, word))) continue;
         if (!narrow.eldership.every((word) => hasWord(entry.eldership, word))) continue;
         if (!explains(entry, required, whole)) continue;
         const place = rank(entry, order, phrase, typed, typing, type);
-        if (!whole || isWhole(place)) buckets[place].push(entry.place);
+        if (!whole || isWhole(place)) ranks[place].push(entry.place);
       }
-      const found = buckets.flat();
-      if (found.length) return found;
+      const best = ranks.findIndex((places) => places.length > 0);
+      if (best < 0) continue;
+      const places = ranks.flatMap((same, i) => (isWhole(i) && same.length > 1 ? likelierFirst(same, starts, street) : same));
+      return { places, street, parts, whole: isWhole(best) && best !== TYPING && best !== TYPING + OTHER_TYPE };
     }
-    return [];
+    return { places: [], street, parts, whole: false };
   };
 
-  const loosely = () => ({ places: find(words, false), street: typedStreet(query, tokens, []) });
-  if (!street) {
-    const all = loosely();
-    if (all.places.length) return all;
+  const all = find(0, words.length, false);
+  if (!saysStreet && all.places.length) {
+    // "Riešė, g": a street is being typed after the comma, or an eldership. Riešė stays on top,
+    // until the words say an eldership or a municipality it is in.
+    const before = names.filter(({ part }) => part < last.part).length;
+    if (!before || before === names.length || find(0, words.length, true).whole) return all;
+    const place = find(0, before, true);
+    return place.places.length ? { ...place, places: [...new Set([...place.places, ...all.places])] } : all;
   }
   // With a street, the place is first one of exactly that name, not the others of its eldership.
   for (let count = words.length; count > 0; count -= 1) {
-    for (const [start, end] of [[0, count], [words.length - count, words.length]]) {
-      const places = find(words.slice(start, end), true);
-      if (places.length) {
-        const rest = names.filter((_, i) => i < start || i >= end);
-        return { places, street: typedStreet(query, tokens, rest) };
-      }
+    for (const start of new Set([0, words.length - count])) {
+      const place = find(start, start + count, true);
+      if (place.places.length) return place;
     }
   }
-  return street ? loosely() : { places: [] };
+  return all;
+}
+
+/** What was typed between the commas, without the street, its "g." and the house number. */
+function partsWithoutStreet(tokens: Token[]): string[] {
+  const parts = new Map<number, string[]>();
+  tokens.forEach((token, i) => {
+    const ofStreet = token.role === 'marker' && (STREET_WORDS.has(token.word) || HOUSE_WORDS.has(token.word)) && i > 0;
+    if (ofStreet || token.role === 'street' || token.role === 'number') return;
+    parts.set(token.part, [...(parts.get(token.part) ?? []), token.word]);
+  });
+  return [...parts.values()].map((words) => words.join(' '));
+}
+
+/**
+ * Places that fit what was typed equally well: first those with its diacritics (Šakiškės and
+ * Sakiškės), then those that have the street typed.
+ */
+function likelierFirst(places: FoundPlace[], starts: string[], street: string | undefined): FoundPlace[] {
+  const score = ({ location, kauno }: FoundPlace) => {
+    const names = location ? [location.name] : [withoutKind(kauno.town), kauno.registerName ?? ''];
+    const same = names.some((name) => name && name.toLowerCase().split(' ').every((part) => starts.some((start) => part.startsWith(start))));
+    const labels = (street && location?.streets?.map(([, label]) => label)) || [];
+    return (same ? 0 : 2) + (street && searchLabels(labels, street).length ? 0 : 1);
+  };
+  return places
+    .map((place) => ({ place, score: score(place) }))
+    .sort((a, b) => a.score - b.score)
+    .map(({ place }) => place);
 }
 
 /**
@@ -358,7 +445,7 @@ export function searchPlaces(
  * Šakiai of Šakių sen., not every Šakiai). `whole`: only words, not parts of them; the "A." of
  * "Riešė A. Smetonos" is not in "Avižienių".
  */
-function explains({ parts, eldership, municipality, text }: Entry, words: SearchWord[], whole: boolean): boolean {
+function explains({ parts, eldership, municipalityName, text }: Entry, words: SearchWord[], whole: boolean): boolean {
   const typedIn = (place: string, { word }: SearchWord) => !whole && place.includes(word);
   if (words.every((word) => typedIn(text, word))) return true;
   return parts.some((name) => {
@@ -368,7 +455,7 @@ function explains({ parts, eldership, municipality, text }: Entry, words: Search
       if (at >= 0) free.splice(at, 1);
       return at < 0;
     });
-    return left.length < words.length && left.every((word) => typedIn(text, word) || hasForm(eldership, word) || hasForm(municipality, word));
+    return left.length < words.length && left.every((word) => typedIn(text, word) || hasForm(eldership, word) || hasForm(municipalityName, word));
   });
 }
 
@@ -377,10 +464,13 @@ function explains({ parts, eldership, municipality, text }: Entry, words: Search
  * name. FORM: another form of it. STARTS: the name starts with what was typed. EXACT_MORE and
  * FORM_MORE: the name and more words (its eldership). FIRST: the name starts with the first word.
  * TYPING: a form of the word still being typed; "kala", on the way to "Kaladė", is one of Kalai
- * too. REST: found by its eldership, or by a later word. Next to the names that are whole, those
- * of places of another type than the one typed.
+ * too. REST: found by its eldership, or by a later word.
+ *
+ * A whole name of another type than the one typed is OTHER_TYPE lower: for "Šakių m." the town
+ * Šakiai is before the village the Kauno r. data calls "Šakių k.".
  */
-const [EXACT, FORM, STARTS, EXACT_MORE, FORM_MORE, FIRST, TYPING, REST] = [0, 2, 4, 6, 8, 10, 12, 14];
+const [EXACT, FORM, STARTS, EXACT_MORE, FORM_MORE, FIRST, TYPING, REST] = [0, 1, 4, 5, 6, 9, 10, 13];
+const OTHER_TYPE = 2;
 const RANKS = REST + 1;
 const isWhole = (found: number) => ![STARTS, FIRST, REST].includes(found);
 
@@ -404,5 +494,5 @@ function rank(
     const unfinished = !exact && [...used].some((word) => word.word === typing);
     best = Math.min(best, exact ? (more ? EXACT_MORE : EXACT) : unfinished ? TYPING : more ? FORM_MORE : FORM);
   }
-  return isWhole(best) && wanted && wanted !== type ? best + 1 : best;
+  return isWhole(best) && wanted && wanted !== type ? best + OTHER_TYPE : best;
 }

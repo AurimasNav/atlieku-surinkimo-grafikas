@@ -20,12 +20,12 @@ import { openIssue } from '@/lib/feedback';
 import { type GeolocateResult, locateHome } from '@/lib/geolocate';
 import {
   fetchKaunoIndex,
-  uncoveredCitySearch,
   type KaunoTown,
   kaunoTowns,
   loadKaunoAddress,
   municipalityOf,
   type UncoveredCity,
+  uncoveredCityOf,
 } from '@/lib/kauno';
 import { type FoundPlace, searchPlaces } from '@/lib/place-search';
 import { locationArea } from '@/lib/schedule';
@@ -39,7 +39,7 @@ const MAX_RESULTS = 50;
 
 const keyOf = ({ location, kauno }: FoundPlace) => (location ? location.id : `kauno|${kauno.eldership}|${kauno.town}`);
 
-/** What a search for a city that isn't covered says (see uncoveredCitySearch). */
+/** What a search for a city that isn't covered says (see uncoveredCityOf). */
 const CITY_HINTS = {
   vilnius: 'setup.locationVilniusCity',
   kaunas: 'setup.locationKaunasCity',
@@ -69,11 +69,10 @@ export default function ChooseLocation() {
       .catch(() => {});
   }, []);
 
-  const { results, street } = useMemo(() => {
+  const { results, street, city } = useMemo(() => {
     const found = searchPlaces(data, kauno, deferred);
-    return { results: found.places.slice(0, MAX_RESULTS), street: found.street };
+    return { results: found.places.slice(0, MAX_RESULTS), street: found.street, city: uncoveredCityOf(found.parts) };
   }, [data, kauno, deferred]);
-  const city = uncoveredCitySearch(deferred);
   const cityHint = city && t(CITY_HINTS[city]);
 
   /** `typed`: the street typed with the place, for the step that asks for it. */

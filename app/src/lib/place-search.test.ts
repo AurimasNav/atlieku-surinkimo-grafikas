@@ -44,6 +44,11 @@ const data = { locations, providers };
 
 const key = ({ location, kauno }: FoundPlace) => location?.id ?? kauno?.town;
 const search = (query: string, towns = kaunoTowns({ elderships: [] } as unknown as KaunoIndex)) => searchPlaces(data, towns, query);
+/** The ids of the places found and the street, for one comparison. */
+const read = (query: string) => {
+  const { places, street } = search(query);
+  return [places.map(key), street];
+};
 const ids = (query: string) => search(query).places.map(key);
 
 describe('a place written as in an address', () => {
@@ -99,8 +104,34 @@ describe('a place written as in an address', () => {
     expect(ids('Riešė vs.').slice(0, 2)).toEqual(['riese-vs', 'riese']);
   });
 
+  it('puts the type typed before the spelling of the data', () => {
+    // The Kauno r. data has the village in the genitive; the town is Šakiai.
+    const towns = kaunoTowns({ elderships: [{ id: 'd', name: 'Domeikavos sen.', towns: ['Šakių k.'] }] } as unknown as KaunoIndex);
+    const town = { locations: [...locations, place('town', 'Šakiai', 'm.', 'Šakių')] };
+    expect(searchPlaces(town, towns, 'Šakių m.').places.map(key).slice(0, 2)).toEqual(['town', 'Šakių k.']);
+    expect(searchPlaces(town, towns, 'Šakių k.').places.map(key)[0]).toBe('Šakių k.');
+    const alike = { locations: [place('village', 'Rokiškio', 'k.', 'Juodupės'), place('town', 'Rokiškis', 'm.', 'Rokiškio miesto')] };
+    expect(searchPlaces(alike, [], 'Rokiškio m.').places.map(key)).toEqual(['town', 'village']);
+  });
+
+  it('puts the name with the diacritics typed first', () => {
+    const alike = { locations: [place('s', 'Sakiškės', 'k.', 'Bezdonių'), place('š', 'Šakiškės', 'k.', 'Medininkų')] };
+    const found = (query: string) => searchPlaces(alike, [], query).places.map(key);
+    expect(found('Šakiškės')).toEqual(['š', 's']);
+    expect(found('Šakiškių k.')).toEqual(['š', 's']);
+    expect(found('Sakiškės')).toEqual(['s', 'š']);
+    expect(found('sakiskes')).toEqual(['s', 'š']);
+  });
+
+  it('is not in the district when the city is typed', () => {
+    const { places, parts } = search('Sodų g. 5, Vilniaus m. sav.');
+    expect([places, parts]).toEqual([[], ['vilniaus m sav']]);
+    expect(search('Bagotoji, Kazlų Rūdos m. sav.').places).toEqual([]);
+    expect(ids('Jankai, Kazlų Rūdos m. sav.')).toEqual(['jankai']);
+  });
+
   it('can have a name with a word that otherwise names a street', () => {
-    expect(search('Ašmenos Kelias')).toEqual({ places: [{ location: locations[8] }], street: undefined });
+    expect(read('Ašmenos Kelias')).toEqual([['kelias'], undefined]);
     expect(ids('Ašmenos kelio k.')).toEqual(['kelias']);
   });
 });
@@ -117,6 +148,14 @@ describe('a street typed with the place', () => {
     ['Riešė, Sodų 5', 'Sodų'],
     ['Riešė, Avižienių 5', 'Avižienių'],
     ['Riešė A. Smetonos', 'A. Smetonos'],
+    ['Riešė Sodų g. 5 B', 'Sodų g.'],
+    ['Riešė Sodų g. 5 bt. 3', 'Sodų g.'],
+    ['Riešė, Sodų g. 5 bt. 3', 'Sodų g.'],
+    ['Riešė, Sodų g. Nr. 5', 'Sodų g.'],
+    ['Riešė Sodų g. 5, Lietuva', 'Sodų g.'],
+    ['Riešė, Vytauto Didžiojo g. 5, Lietuva', 'Vytauto Didžiojo g.'],
+    ['Riešė Krantinės g. 5', 'Krantinės g.'],
+    ['Riešė, Sodų gatvė', 'Sodų gatvė'],
     ['Riešė Sodų', 'Sodų'],
     ['Riešė J. Basanavičiaus g. 5', 'J. Basanavičiaus g.'],
     ['Riešė Vytauto Didžiojo g. 3', 'Vytauto Didžiojo g.'],
@@ -130,9 +169,9 @@ describe('a street typed with the place', () => {
   });
 
   it('is not the number of a village', () => {
-    expect(search('Airėnai I Sodų g. 5')).toEqual({ places: [{ location: locations[7] }], street: 'Sodų g.' });
+    expect(read('Airėnai I Sodų g. 5')).toEqual([['airenai-1'], 'Sodų g.']);
     for (const street of ['V. Kudirkos g.', 'V Kudirkos g.', 'R. Kalantos g.'])
-      expect(search(`Telšiai ${street}`)).toEqual({ places: [{ location: locations.find(({ id }) => id === 'telsiai') }], street });
+      expect(read(`Telšiai ${street}`)).toEqual([['telsiai'], street]);
   });
 
   it('is not one for a house number or a letter still being typed', () => {
@@ -140,15 +179,38 @@ describe('a street typed with the place', () => {
     expect(search('Riešė 5').street).toBeUndefined();
     expect(search('Riešė g').street).toBeUndefined();
     expect(ids('Riešė g')).toEqual(['gulbinai']);
+    // "al" is also the start of a name, until something follows it.
+    const alksnenai = [...locations, place('al', 'Naujieji Alksnėnai', 'k.', 'Sangrūdos')];
+    expect(searchPlaces({ locations: alksnenai }, [], 'Naujieji Al').places.map(key)).toEqual(['al']);
+  });
+
+  it('keeps the place on top while the street is typed after a comma', () => {
+    expect(read('Riešė, d')).toEqual([['riese', 'riese-vs', 'gulbinai', 'didzioji'], 'd']);
+    expect(ids('Riešė, did').slice(0, 2)).toEqual(['riese', 'riese-vs']);
+    expect(ids('Upyna, kiau')[0]).toBe('upyna-s');
+    // An eldership or a municipality after it narrows the list as before.
+    expect(ids('Upyna, Telšiai')).toEqual(['upyna-t']);
+  });
+
+  it('puts the place that has the street first among those of one name', () => {
+    const towns = [
+      place('1', 'Mažeikiai', 'k.', 'Mickūnų'),
+      place('2', 'Mažeikiai', 'k.', 'Obelių', { streets: [['s', 'Sodų g.']] }),
+      place('3', 'Mažeikiai', 'k.', 'Mažeikių', { streets: [['l', 'Laisvės g.']] }),
+    ];
+    const found = (query: string) => searchPlaces({ locations: towns }, [], query).places.map(key);
+    expect(found('Mažeikiai, Laisvės g. 5')).toEqual(['3', '1', '2']);
+    expect(found('Mažeikiai')).toEqual(['1', '2', '3']);
   });
 
   it('goes with a name that is not finished', () => {
-    expect(search('Bajo, Sodų g.')).toEqual({ places: [{ location: locations[4] }, { location: locations[5] }], street: 'Sodų g.' });
+    for (const query of ['Bajo, Sodų g.', 'Bajo Sodų g. 5 B', 'Bajo Sodų g. 5 bt.', 'Bajo Sodų g. Nr. 5'])
+      expect(read(query)).toEqual([['bajorai', 'bajoriskes'], 'Sodų g.']);
   });
 
   it('finds nothing without a place', () => {
-    expect(search('Sodų g. 5')).toEqual({ places: [] });
-    expect(search(' , ')).toEqual({ places: [] });
+    expect(search('Sodų g. 5')).toEqual({ places: [], parts: [] });
+    expect(search(' , ')).toEqual({ places: [], parts: [] });
   });
 });
 

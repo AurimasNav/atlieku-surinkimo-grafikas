@@ -13,6 +13,8 @@ describe('the forms of a name', () => {
     ['Didieji', 'Didžiųjų'],
     ['Pagojė', 'Pagojės'],
     ['Kietis', 'Kiečio'],
+    ['Yliai', 'Ylių'],
+    ['Žaliasis', 'Žaliojo'],
     ['Auksūdys', 'Auksūdžio'],
   ])('%s and %s are one name', (a, b) => {
     expect(same(a, b)).toBe(true);

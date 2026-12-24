@@ -1,5 +1,6 @@
 import {
   isKaunasCitySearch,
+  uncoveredCityOf,
   uncoveredCitySearch,
   type KaunoAddress,
   type KaunoAddresses,
@@ -448,5 +449,14 @@ describe('a search for a covered town', () => {
     towns.push('Šalčininkai', 'Kėdainiai', 'Molėtai', 'Skuodas', 'Ukmergė', 'Anykščiai', 'Elektrėnai', 'Ignalina', 'Širvintos');
     towns.push('Kupiškis', 'Kupiškio m.', 'Švenčionys', 'Švenčionėliai', 'Pabradė', 'Zarasai', 'Dusetos', 'Krekenava');
     for (const query of towns) expect([query, uncoveredCitySearch(query)]).toEqual([query, undefined]);
+  });
+
+  it('knows the city in an address, without its street', () => {
+    expect(uncoveredCityOf(['kaunas'])).toBe('kaunas');
+    expect(uncoveredCityOf(['zverynas', 'vilniaus m sav'])).toBe('vilnius');
+    // A place near the city, and the district.
+    expect(uncoveredCityOf(['riese', 'vilnius'])).toBeUndefined();
+    expect(uncoveredCityOf(['riese', 'vilniaus r'])).toBeUndefined();
+    expect(uncoveredCityOf([])).toBeUndefined();
   });
 });

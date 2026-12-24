@@ -212,6 +212,12 @@ it('says that Vilnius city is not covered', async () => {
   expect(screen.queryByText(i18n.t('setup.locationNone', { areas: i18n.t('coverage.areas') }))).toBeNull();
 });
 
+it('says that Vilnius city is not covered for an address in it', async () => {
+  await renderRouter(routes, { initialUrl: '/setup/location' });
+  await search('Gedimino pr. 9, Vilnius');
+  expect(await screen.findByText(i18n.t('setup.locationVilniusCity'))).toBeOnTheScreen();
+});
+
 it('says that Šiauliai city is not covered above a village of that name', async () => {
   // A village of Jurbarko r. is called Šiauliai.
   const village = { id: 'g1', name: 'Šiauliai', type: 'k.', district: 'Veliuonos', provider: 'jurbarkas' };

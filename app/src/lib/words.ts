@@ -19,6 +19,8 @@ export const HOUSE_NUMBER = /^(\d+[a-z]?(-\d+[a-z]?)?|lt-?\d+)$/;
 export const POSTCODE = /^(lt-?\d+|\d{5})$/;
 
 const setOf = (words: string) => new Set(words.split(' '));
+/** What a house number or a flat is called: "Nr. 5", "5 bt. 3", "5 korp. 2". */
+export const HOUSE_WORDS = setOf('nr namas bt but butas kab korp korpusas');
 
 /** What a settlement is called after its name, as typed -> as the data writes it, without the full stop. */
 export const SETTLEMENT_TYPES: ReadonlyMap<string, string> = new Map(
@@ -47,10 +49,10 @@ export const isMarker = (word: string) =>
  * The endings of a name, without diacritics, as the register has it, in an address and in "where?":
  * Bajorai, Bajorų, Bajoruose; Riešė, Riešės, Riešėje; Vilnius, Vilniaus; Naujoji, Naujosios.
  */
-const SHORT_ENDINGS = setOf('a ai as e es i ia io is iu o os u us ys');
+const SHORT_ENDINGS = setOf('a ai as e es i ia iai io is iu o os u us ys');
 const LONG_ENDINGS = setOf(
-  'aus iai ias iaus ies ios ius uje iuje yje oje ioje eje uose iuose ose iose ese yse ' +
-    'oji ioji asis ysis ieji osios iosios ojo iojo uju iuju ojoje iojoje ajame iajame uosiuose iuosiuose osiose iosiose',
+  'aus ias iaus ies ios ius uje iuje yje oje ioje eje uose iuose ose iose ese yse ' +
+    'oji ioji asis iasis ysis ieji osios iosios ojo iojo uju iuju ojoje iojoje ajame iajame uosiuose iuosiuose osiose iosiose',
 );
 
 /**
@@ -64,7 +66,7 @@ const LONG_ENDINGS = setOf(
 export function stems(word: string): string[] {
   if (/\d|^[ivx]+$/.test(word)) return [word];
   const found: string[] = [];
-  for (const [endings, longest, shortest, left] of [[LONG_ENDINGS, 9, 3, 3], [SHORT_ENDINGS, 2, 1, 2]] as const) {
+  for (const [endings, longest, shortest, left] of [[LONG_ENDINGS, 9, 3, 3], [SHORT_ENDINGS, 3, 1, 2]] as const) {
     let length: number = longest;
     while (length >= shortest && (word.length - length < left || !endings.has(word.slice(-length)))) length -= 1;
     if (length >= shortest) found.push(word.slice(0, -length).replace(/dz$/, 'd').replace(/c$/, 't'));
