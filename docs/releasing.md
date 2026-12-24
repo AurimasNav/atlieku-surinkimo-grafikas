@@ -71,7 +71,8 @@ See [Versions](#versions) for how releases are numbered.
   bundle, and the bundle carries the symbol tables of the native libraries built with the app
   (`app/plugins/with-native-debug-symbols.js`), so Play Console shows readable Java and native
   stack traces where symbols exist. Release builds compile Expo Core, JSI and SQLite from source
-  because the prebuilt versions in bundle 840 lacked symbol tables.
+  because the prebuilt versions in bundle 840 lacked symbol tables. Hermes' symbols come from the
+  unstripped copy in its own package, which the same plugin adds to the bundle.
 
 ### Native symbol warnings
 
@@ -86,9 +87,10 @@ The Release artifact includes a backup `native-debug-symbols-<versionCode>.zip` 
 symbols. Use it only if the matching version's symbol asset is missing. Re-uploading identical
 symbols cannot restore information stripped by a dependency.
 
-Hermes, Fresco, AndroidX and zstd ship binaries without matching symbol tables in the current
-build. These specific filenames are listed in `PRESTRIPPED`. Play may still warn about partial
-coverage. Review the dependency and its published symbols before adding any exception.
+Fresco, AndroidX and zstd ship binaries without matching symbol tables in the current build.
+These specific filenames are listed in `PRESTRIPPED`. Play may still warn about partial coverage.
+Before adding any exception, review the dependency and its published symbols, including
+the `prefab/` folder of its AAR, which can hold an unstripped copy with the same build ID.
 Never use another build's ZIP, even for the same version name.
 
 ## Android recommendations to recheck

@@ -15,8 +15,6 @@ ABIS = {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}
 PRESTRIPPED = {
     "libandroidx.graphics.path.so",
     "libdatastore_shared_counter.so",
-    "libhermestooling.so",
-    "libhermesvm.so",
     "libzstd-kmp.so",
     # Fresco
     "libgifimage.so",
