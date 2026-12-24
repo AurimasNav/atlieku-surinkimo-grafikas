@@ -6,7 +6,18 @@ import json
 import pytest
 from test_live_builds import module_providers
 
-from schedule_pipeline import aratc, registry, snapshot, sratc, svara
+from schedule_pipeline import (
+    aratc,
+    ecoservice,
+    maatc,
+    pratc,
+    registry,
+    snapshot,
+    sratc,
+    svara,
+    taurage,
+    tratc,
+)
 from schedule_pipeline.build import merge_parts
 from schedule_pipeline.live_builds import BUILDS
 from schedule_pipeline.locations import build_locations
@@ -64,6 +75,21 @@ def test_every_place_of_a_provider_with_several_municipalities_is_in_one():
     places = aratc.town_elderships(snapshot.load_registry(snapshot.ALYTUS_REGISTRY_FILE)[0])
     found = {aratc.PROVIDER.municipality_of(place.district) for place in places.settlements}
     assert found == {label(name) for name, _ in snapshot.ALYTUS_MUNICIPALITIES}
+    # Their one snapshot doesn't tell whose an eldership is: one of each.
+    of = aratc.PROVIDER.municipality_of
+    assert of("Krokialaukio") == "Alytaus r."
+    assert of("Jiezno") == of("Šilavoto") == "Prienų r."
+    assert of("Veisiejų") == "Lazdijų r."
+    assert of("Merkinės") == "Varėnos r."
+    assert of("Leipalingio") == "Druskininkų sav."
+    assert of("Birštono miesto") == "Birštono sav."
+
+
+@pytest.mark.parametrize("module", [ecoservice, maatc, pratc, taurage, tratc])
+def test_job_summaries_and_failures_name_the_municipality(module):
+    labels = [municipality.label for municipality in module.MUNICIPALITIES]
+    assert labels == [m.provider.municipality for m in module.MUNICIPALITIES]
+    assert all(labels)
 
 
 def place(code, name, district):

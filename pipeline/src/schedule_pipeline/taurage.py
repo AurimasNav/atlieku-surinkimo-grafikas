@@ -137,7 +137,6 @@ class Municipality:
     min_address_points: int
     folder: str  # of the site
     title: str  # of the job summary
-    label: str = ""  # of its notes in the job summary
     link_kinds: tuple[tuple[str, Kind], ...] = LINK_KINDS
     file_kinds: dict[Kind, tuple[Kind, ...]] = field(default_factory=lambda: FILE_KINDS)
     # The tables have their places above the dates (parse_places_first), not below.
@@ -145,6 +144,11 @@ class Municipality:
     # Routes a next year's file of the town or of the villages (SourceFile.group) must have, of
     # each kind, where the two have files of their own.
     min_group_areas: dict[tuple[Kind, str], int] = field(default_factory=dict)
+
+    @property
+    def label(self) -> str:
+        """Its name, for the notes in the job summary."""
+        return self.provider.municipality
 
 
 JURBARKAS = Municipality(
