@@ -26,6 +26,12 @@ describe('addNativeDebugSymbols', () => {
     expect(gradle).toMatch(/debug \{\s+signingConfig\s+(?:=\s*)?signingConfigs\.debug\s+\}/);
   });
 
+  it('adds the symbols of the prebuilt React Native libraries', () => {
+    const gradle = addNativeDebugSymbols(TEMPLATE);
+    expect(gradle).toContain("it.name == 'extractReleaseNativeSymbolTables'");
+    expect(gradle).toContain("'com.facebook.hermes'");
+  });
+
   it('is idempotent', () => {
     const once = addNativeDebugSymbols(TEMPLATE);
     expect(addNativeDebugSymbols(once)).toBe(once);
