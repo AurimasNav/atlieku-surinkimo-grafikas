@@ -65,8 +65,7 @@ describe('a place written as in an address', () => {
     expect(ids('Upyna Telšiai')).toEqual(['upyna-t']);
     expect(ids('Gudeliai, Varėnos rajonas')).toEqual(['gudeliai-v']);
     expect(ids('Vilniaus r.')).toContain('bajorai');
-    // A name of two words, and no word of it is a street.
-    expect(search('Jankai, Kazlų Rūdos sav.')).toEqual({ places: [{ location: locations.find(({ id }) => id === 'jankai') }], street: undefined });
+    expect(ids('Jankai, Kazlų Rūdos sav.')).toEqual(['jankai']);
   });
 
   it('is found with its eldership', () => {
@@ -80,7 +79,9 @@ describe('a place written as in an address', () => {
   it('is not lost because of a municipality or an eldership it is not in', () => {
     // One no place is in, one it isn't in, and data that doesn't say yet.
     expect(ids('Gudeliai, Klaipėdos r.')).toEqual(['gudeliai-a', 'gudeliai-v']);
+    // None of their words is a street.
     expect(search('Gudeliai, Klaipėdos r.').street).toBeUndefined();
+    expect(search('Gudeliai, Kazlų Rūdos sav.').street).toBeUndefined();
     expect(ids('Gudeliai, Telšių r.')).toEqual(['gudeliai-a', 'gudeliai-v']);
     expect(ids('Gudeliai, Upynos sen., Alytaus r.')).toEqual(['gudeliai-a']);
     expect(ids('Gudeliai, Merkinės sen., Telšių r.')).toEqual(['gudeliai-v']);

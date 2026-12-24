@@ -62,6 +62,9 @@ function indexOf<T extends object>(items: readonly T[], sortName: (item: T) => s
   return { entries, elderships: all('eldership'), municipalities: all('municipality'), names };
 }
 
+/** "silales r." -> "silales": what it is isn't a word of its name (the "R." of "Telšiai R. Kalantos g."). */
+const withoutKind = (text: string) => text.replace(/ \S+\.$/, '');
+
 /** The same few elderships, types and companies are on thousands of places. */
 function remembered<K>(find: (key: K) => string): (key: K) => string {
   const seen = new Map<K, string>();
@@ -80,6 +83,7 @@ function indexOfLocations(locations: readonly Location[], providers: Provider[] 
   const known = locationIndexes.get(locations);
   if (known && known.providers === providers) return known.index;
   const normalize = remembered(normalizeForSearch);
+  const municipalityName = remembered((name: string) => withoutKind(normalizeForSearch(name)));
   const ofProvider = remembered((id: string | undefined) => providerMunicipality(providers, id) ?? '');
   const index = indexOf(
     locations,
@@ -94,7 +98,7 @@ function indexOfLocations(locations: readonly Location[], providers: Provider[] 
         parts: [name.split(' ')],
         type: SETTLEMENT_TYPES.get(type.replace('.', '')),
         eldership,
-        municipality: normalize(location.municipality ?? ofProvider(location.provider)),
+        municipality: municipalityName(location.municipality ?? ofProvider(location.provider)),
         text: `${name} ${eldership} ${type}`,
       };
     },
@@ -121,8 +125,8 @@ function indexOfTowns(towns: readonly KaunoTown[]): Index {
         names,
         parts: names.map((text) => text.split(' ')),
         type: known,
-        eldership,
-        municipality: normalizeForSearch(municipalityOf(town)),
+        eldership: withoutKind(eldership),
+        municipality: withoutKind(normalizeForSearch(municipalityOf(town))),
         text: `${names.join(' ')} ${eldership} ${type ?? ''}`,
       };
     },
