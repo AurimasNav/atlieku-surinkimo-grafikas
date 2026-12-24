@@ -869,6 +869,7 @@ PROVIDER = Provider(
     id=PROVIDER_ID,
     name=COMPANY,
     url=PAGE_URL,
+    municipality=LABEL,
     elderships=ELDERSHIPS,
     kinds=("household", "packaging", "glass", "green", "food"),
     reader=Rows,
@@ -881,7 +882,6 @@ MUNICIPALITY = maatc.Municipality(
     min_areas={"household": 200, "packaging": 200, "glass": 200},
     min_household_places=200,
     min_address_points=10_000,
-    label=LABEL,
     # A file per kind (Year, FoodFile): none has more than one.
     file_kinds={},
 )

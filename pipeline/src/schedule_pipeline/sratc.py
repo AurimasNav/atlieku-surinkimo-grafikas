@@ -1131,6 +1131,7 @@ PROVIDER = Provider(
     id="siauliai",
     name="UAB „Šiaulių regiono atliekų tvarkymo centras“",
     url=PAGE_URL,
+    municipalities=tuple((m.name, m.elderships) for m in MUNICIPALITIES),
     elderships=frozenset().union(*(m.elderships for m in MUNICIPALITIES)),
     # Places the lists write in a way they can't be read: a street before its village, a
     # village's street in brackets before the village; and names spelled other than the
@@ -1467,6 +1468,7 @@ RADVILISKIO = Provider(
     id="radviliskis",
     name="UAB „Šiaulių regiono atliekų tvarkymo centras“",
     url=RADVILISKIO_R.page,
+    municipality=RADVILISKIO_R.name,
     elderships=RADVILISKIO_R.elderships,
     reader=Sections,
     kinds=("household", "packaging", "glass", "green"),

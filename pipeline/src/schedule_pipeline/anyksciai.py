@@ -297,6 +297,7 @@ PROVIDER = Provider(
     id="anyksciai",
     name=COMPANY,
     url=PAGE_URL,
+    municipality=LABEL,
     # Every eldership of the municipality (register names).
     elderships=ELDERSHIPS,
     aliases=(
@@ -329,7 +330,6 @@ MUNICIPALITY = maatc.Municipality(
     min_household_places=220,
     # About 14,900 addresses in 2026.
     min_address_points=10_000,
-    label=LABEL,
     file_kinds=FILE_KINDS,
 )
 

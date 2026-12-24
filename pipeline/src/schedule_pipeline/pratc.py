@@ -717,7 +717,6 @@ class Municipality:
     register: tuple[str, int]  # the Address Register's name and code
     registry_file: Path
     addresses_file: Path
-    label: str  # for the job summary and the warnings
     town: str  # its town (nominative), whose streets the lists name without it
     # Fewer rows of a kind than this, this year or in next year's file, means the format
     # changed and the parser or the matching missed rows.
@@ -732,15 +731,26 @@ class Municipality:
     # spreadsheet: Panevėžio r.'s mixed waste, a document in 2026 and a spreadsheet in 2027.
     documents: tuple[Kind, ...] = ()
 
+    @property
+    def label(self) -> str:
+        """Its name, for the job summary and the warnings."""
+        return self.provider.municipality
+
 
 def _provider(
-    id: str, elderships: set[str], kinds: tuple[Kind, ...], reader: type = Places, **more
+    id: str,
+    municipality: str,
+    elderships: set[str],
+    kinds: tuple[Kind, ...],
+    reader: type = Places,
+    **more,
 ) -> Provider:
     """`kinds`: also the kinds of the files read (Panevėžio r.: not its food waste)."""
     return Provider(
         id=id,
         name=COMPANY,
         url=PAGE_URL,
+        municipality=municipality,
         elderships=frozenset(elderships),
         reader=reader,
         kinds=kinds,
@@ -751,6 +761,7 @@ def _provider(
 PASVALYS = Municipality(
     _provider(
         "pasvalys",
+        "Pasvalio r.",
         {
             "Daujėnų",
             "Joniškėlio apylinkių",
@@ -770,7 +781,6 @@ PASVALYS = Municipality(
     snapshot.PASVALIO_R_MUNICIPALITY,
     snapshot.PASVALIO_R_REGISTRY_FILE,
     snapshot.PASVALIO_R_ADDRESSES_FILE,
-    label="Pasvalio r.",
     town="Pasvalys",
     # 2026: 31 mixed waste routes, 10 packaging and 30 glass routes and one food waste route
     # (Pasvalys and two villages), which gave a mixed waste schedule to 259 of the 391
@@ -785,6 +795,7 @@ PASVALYS = Municipality(
 ROKISKIS = Municipality(
     _provider(
         "rokiskis",
+        "Rokiškio r.",
         {
             "Juodupės",
             "Jūžintų",
@@ -821,7 +832,6 @@ ROKISKIS = Municipality(
     snapshot.ROKISKIO_R_MUNICIPALITY,
     snapshot.ROKISKIO_R_REGISTRY_FILE,
     snapshot.ROKISKIO_R_ADDRESSES_FILE,
-    label="Rokiškio r.",
     town="Rokiškis",
     # 2026: 18 mixed waste routes (and 4 of shared containers, not read), 14 packaging and 42
     # glass routes and 2 food waste routes (Rokiškis and a few villages), which gave a mixed
@@ -837,6 +847,7 @@ ROKISKIS = Municipality(
 BIRZAI = Municipality(
     _provider(
         "birzai",
+        "Biržų r.",
         {
             "Biržų miesto",
             "Nemunėlio Radviliškio",
@@ -854,7 +865,6 @@ BIRZAI = Municipality(
     snapshot.BIRZU_R_MUNICIPALITY,
     snapshot.BIRZU_R_REGISTRY_FILE,
     snapshot.BIRZU_R_ADDRESSES_FILE,
-    label="Biržų r.",
     town="Biržai",
     # 2026: 46 places, each with mixed waste, packaging and glass dates, and 3 food waste
     # routes (Biržai and three villages), which gave a mixed waste schedule to 292 of the 531
@@ -869,6 +879,7 @@ BIRZAI = Municipality(
 PANEVEZIO_R = Municipality(
     _provider(
         "panevezio-r",
+        "Panevėžio r.",
         {
             "Karsakiškio",
             "Krekenavos",
@@ -890,7 +901,6 @@ PANEVEZIO_R = Municipality(
     snapshot.PANEVEZIO_R_MUNICIPALITY,
     snapshot.PANEVEZIO_R_REGISTRY_FILE,
     snapshot.PANEVEZIO_R_ADDRESSES_FILE,
-    label="Panevėžio r.",
     town="",
     # 2026: 26 mixed waste routes in 29 rows (pratc_word; route 3 is four), 16 packaging and 48
     # glass routes, which gave a mixed waste schedule to 248 of the 737 settlements (97 of them

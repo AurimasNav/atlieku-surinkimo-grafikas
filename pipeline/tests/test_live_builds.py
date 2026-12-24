@@ -134,19 +134,15 @@ def test_prints_the_matrix_on_one_line(capsys):
     } in jobs
 
 
-def module_sources(build):
-    """The sources a build's module defines: its providers' ids (status.py names a source by its
-    provider), Kauno švara's municipalities and Ekonovus' part of Kauno r., each Ecoservice
-    folder's municipalities."""
+def module_providers(build):
+    """The providers a build's module defines, each Ecoservice folder's municipalities."""
     module = importlib.import_module(build.module)
     if build.module == "schedule_pipeline":
-        return {source.provider.id for source in schedule_build.SOURCES}
-    if module is svara:
-        return {municipality.id for municipality in svara.MUNICIPALITIES} | {ekonovus.SOURCE}
+        return [source.provider for source in schedule_build.SOURCES]
     if module is ecoservice:
         region = ecoservice.REGIONS[build.args[build.args.index("--region") + 1]]
-        return {municipality.provider.id for municipality in region.municipalities}
-    found: set[str] = set()
+        return [municipality.provider for municipality in region.municipalities]
+    found: dict[str, Provider] = {}
     seen: set[int] = set()
 
     def walk(value, depth=0):
@@ -154,7 +150,7 @@ def module_sources(build):
             return
         seen.add(id(value))
         if isinstance(value, Provider):
-            found.add(value.id)
+            found[value.id] = value
         elif isinstance(value, (list, tuple, set, frozenset)):
             for item in value:
                 walk(item, depth + 1)
@@ -168,7 +164,15 @@ def module_sources(build):
     for name, value in vars(module).items():
         if not name.startswith("_") and not isinstance(value, ModuleType):
             walk(value)
-    return found
+    return list(found.values())
+
+
+def module_sources(build):
+    """The sources a build's module defines: its providers' ids (status.py names a source by its
+    provider), Kauno švara's municipalities and Ekonovus' part of Kauno r."""
+    if importlib.import_module(build.module) is svara:
+        return {municipality.id for municipality in svara.MUNICIPALITIES} | {ekonovus.SOURCE}
+    return {provider.id for provider in module_providers(build)}
 
 
 def test_every_build_names_the_sources_its_module_defines():

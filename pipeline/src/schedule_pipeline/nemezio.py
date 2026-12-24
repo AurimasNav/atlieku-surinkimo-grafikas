@@ -52,6 +52,7 @@ PROVIDER = Provider(
     id="nemezio",
     name="UAB „Nemėžio komunalininkas“",
     url=PAGE_URL,
+    municipality="Vilniaus r.",
     # Register names. The other 12 elderships of the district are served by Nemenčinė.
     elderships=frozenset(
         {

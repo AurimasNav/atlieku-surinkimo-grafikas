@@ -374,6 +374,7 @@ PROVIDER = Provider(
     id="utena",
     name=COMPANY,
     url=PAGE_URL,
+    municipality=LABEL,
     elderships=ELDERSHIPS | {TOWN},
     kinds=("household", "packaging", "glass", "green"),
     reader=Routes,
@@ -390,7 +391,6 @@ MUNICIPALITY = maatc.Municipality(
     min_household_places=450,
     # About 17,800 addresses in 2026, 4,700 of them in the town.
     min_address_points=12_000,
-    label=LABEL,
     file_kinds=FILE_KINDS,
 )
 

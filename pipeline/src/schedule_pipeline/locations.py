@@ -2080,6 +2080,8 @@ def build_locations(
         }
         if provider and not provider.legacy:
             location["provider"] = provider.id
+        if provider and (municipality := provider.municipality_of(settlement.district)):
+            location["municipality"] = municipality
         if street_keys:
             # The user needs to pick a street only where some schedule splits by street.
             location["streets"] = [[street_key(t), t.label] for t in settlement.streets] + [

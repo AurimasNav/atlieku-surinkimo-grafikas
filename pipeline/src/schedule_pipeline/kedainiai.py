@@ -174,6 +174,7 @@ PROVIDER = Provider(
     id="kedainiai",
     name=PUBLISHER,
     url=PAGE_URL,
+    municipality="Kėdainių r.",
     elderships=ELDERSHIPS,
     kinds=("household", "packaging", "glass"),
     reader=Routes,
@@ -190,7 +191,6 @@ MUNICIPALITY = Municipality(
     min_household_places=250,
     # About 21,400 addresses in 2026.
     min_address_points=15_000,
-    label="Kėdainių r.",
     file_kinds=FILE_KINDS,
 )
 

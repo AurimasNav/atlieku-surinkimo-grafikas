@@ -44,6 +44,7 @@ PROVIDER = Provider(
     id="klaipedos",
     name="VšĮ „Gargždų švara“",
     url=PAGE_URL,
+    municipality="Klaipėdos r.",
     # Every eldership of the municipality (register names).
     elderships=frozenset(
         {

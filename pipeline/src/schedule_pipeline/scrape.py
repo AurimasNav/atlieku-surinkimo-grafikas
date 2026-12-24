@@ -15,6 +15,7 @@ PROVIDER = Provider(
     id="nemencine",
     name="UAB „Nemenčinės komunalininkas“",
     url=PAGE_URL,
+    municipality="Vilniaus r.",
     # Register names; https://nemenkom.lt/apie-mus. The other 11 are Nemėžio komunalininkas'.
     elderships=frozenset(
         {

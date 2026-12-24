@@ -1258,6 +1258,7 @@ PROVIDER = Provider(
     id="alytus",
     name=NAME,
     url=PAGE_URL,
+    municipalities=tuple((m.label, m.elderships) for m in MUNICIPALITIES),
     elderships=frozenset().union(*(m.elderships for m in MUNICIPALITIES)),
     # Typos too far from the register's names to be taken for them.
     aliases=(
