@@ -44,6 +44,13 @@ warnings only upstream can fix.
 
 ## Building and releasing
 
+Keep native symbols in every Android release. When Play Console reports missing symbols,
+inspect the signed AAB for that version with `scripts/native_symbols.py`. Preserve the release
+check before upload. Resolve new gaps by building from source or obtaining matching symbols.
+Only exempt a specific library after verifying its upstream binary is stripped and documenting
+why its exact symbols are unavailable. Remove exemptions when upstream provides symbols.
+Never reuse symbols from a different build or package stripped libraries as symbols.
+
 This project doesn't use EAS. Releases are built, signed and uploaded to Google Play by
 `.github/workflows/release.yml` on GitHub Actions (`npx expo prebuild` + Gradle), with release
 signing added by `plugins/with-release-signing.js`. See `docs/releasing.md`.

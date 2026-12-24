@@ -2,6 +2,13 @@
   "name": "siuksliaveze",
   "main": "index.ts",
   "version": "0.0.1",
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": ["expo-sqlite"]
+      }
+    }
+  },
   "dependencies": {
     "@expo-google-fonts/manrope": "^0.4.2",
     "@expo/ui": "~58.1.0",

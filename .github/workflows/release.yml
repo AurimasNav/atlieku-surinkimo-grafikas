@@ -12,7 +12,7 @@ on:
     branches: [main]
     paths: ["app/**", ".github/workflows/release.yml"]
   pull_request:
-    paths: [".github/workflows/release.yml"]
+    paths: [".github/workflows/release.yml", "app/scripts/native_symbols.py", "app/plugins/with-native-debug-symbols.js"]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -153,7 +153,12 @@ jobs:
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
         # All four architectures (Google Play serves each phone its own). --build-cache reuses
         # compiled Java and Kotlin from earlier builds; Gradle gets 4 of the runner's 16 GB.
-        run: ./gradlew bundleRelease --build-cache "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+        # Expo Core's prebuilt Core and JSI libraries have already lost their symbols.
+        run: ./gradlew bundleRelease --build-cache -Pexpo.core.buildFromSource=true "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+      - name: Verify native symbols against the release binaries
+        run: |
+          python3 scripts/native_symbols.py android/app/build/outputs/bundle/release/app-release.aab \
+            android/app/build/outputs/native-debug-symbols-${VERSION_CODE}.zip
       - name: Check the bundle is signed with the upload key
         if: env.ANDROID_UPLOAD_STORE_FILE != ''
         run: |
@@ -166,6 +171,7 @@ jobs:
           path: |
             app/android/app/build/outputs/bundle/release/app-release.aab
             app/android/app/build/outputs/mapping/release/mapping.txt
+            app/android/app/build/outputs/native-debug-symbols-${{ env.VERSION_CODE }}.zip
           retention-days: 30
       - name: Upload to Google Play (internal testing)
         if: env.PUBLISH == 'true'

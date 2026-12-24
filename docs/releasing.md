@@ -70,9 +70,26 @@ See [Versions](#versions) for how releases are numbered.
 - **Crash reports stay readable:** the Release workflow uploads R8's mapping file with each
   bundle, and the bundle carries the symbol tables of the native libraries built with the app
   (`app/plugins/with-native-debug-symbols.js`), so Play Console shows readable Java and native
-  stack traces. Prebuilt libraries such as Hermes come already stripped, so Play Console still
-  warns that the bundle "contains native code, and you've not uploaded debug symbols". The
-  warning doesn't block a release; ignore it.
+  stack traces where symbols exist. Release builds compile Expo Core, JSI and SQLite from source
+  because the prebuilt versions in bundle 840 lacked symbol tables.
+
+### Native symbol warnings
+
+Before any Play upload, Release runs `python3 scripts/native_symbols.py app-release.aab native-debug-symbols.zip`
+from `app/`. It requires the app library for all four ABIs, checks ELF symbol tables and build IDs,
+and blocks new missing symbols. It uses GNU readelf on Ubuntu. Set `READELF` to the NDK's
+`llvm-readelf` executable elsewhere. The job summary records coverage.
+
+Google Play [reads symbols directly from the AAB](https://developer.android.com/build/include-native-symbols).
+If Play reports a warning, check the exact version's Downloads tab in App bundle explorer.
+The Release artifact includes a backup `native-debug-symbols-<versionCode>.zip` with the same
+symbols. Use it only if the matching version's symbol asset is missing. Re-uploading identical
+symbols cannot restore information stripped by a dependency.
+
+Hermes, Fresco, AndroidX and zstd ship binaries without matching symbol tables in the current
+build. These specific filenames are listed in `PRESTRIPPED`. Play may still warn about partial
+coverage. Review the dependency and its published symbols before adding any exception.
+Never use another build's ZIP, even for the same version name.
 
 ## Android recommendations to recheck
 

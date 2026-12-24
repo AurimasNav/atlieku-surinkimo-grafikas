@@ -2,10 +2,8 @@
 // native stack traces for crashes and ANRs. Gradle extracts them into the bundle's metadata; the
 // libraries in the app stay stripped, so the download size doesn't change.
 //
-// Only libraries built with the app get symbols (React Native, Reanimated, the Expo modules, ...).
-// Prebuilt ones come already stripped from their packages (Hermes, expo-sqlite, Fresco's image
-// libraries, ...), so Play Console still warns that the bundle "contains native code, and you've
-// not uploaded debug symbols". The warning doesn't block a release.
+// The release workflow checks the final AAB with scripts/native_symbols.py. Some dependencies
+// (Hermes, Fresco) ship stripped. Build Expo Core and SQLite from source to keep their symbols.
 //
 // expo-build-properties (SDK 58) has no option for this, only `doNotStrip`.
 // SYMBOL_TABLE (function names) rather than FULL keeps the bundle small; it is what Play needs to
