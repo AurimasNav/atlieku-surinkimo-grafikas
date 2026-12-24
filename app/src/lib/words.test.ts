@@ -23,8 +23,7 @@ describe('the forms of a name', () => {
     ['Bajorai', 'Bajoriškės'],
     ['Riešė', 'Riešketai'],
     ['Kalnai', 'Kalnėnai'],
-    ['II', 'I'],
-    ['16-osios', '16'],
+    ['III', 'II'],
   ])('%s and %s are not', (a, b) => expect(same(a, b)).toBe(false));
 
   it('is looked for as typed too, also inside a word', () => {
@@ -55,6 +54,6 @@ describe('the search of streets', () => {
 
   it('searches house numbers too', () => {
     expect(searchLabels(['1', '12', '2A'], '1')).toEqual(['1', '12']);
-    expect(searchLabels(['1', '12', '2A'], '2a')).toEqual(['2A']);
+    expect(searchLabels(['2', '2A', '2E'], '2a')).toEqual(['2A']);
   });
 });

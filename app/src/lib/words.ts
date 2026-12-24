@@ -85,9 +85,11 @@ export function searchWord(word: string): SearchWord {
   return { word, stems: found, core: found[0].replace(/t$/, '') };
 }
 
-/** Whether another normalized word is a form of this one: "bajorai" of "bajoru". One letter has none. */
-export const isForm = (other: string, { stems: mine, core }: SearchWord): boolean =>
-  mine[0].length > 1 && other.startsWith(core) && stems(other).some((stem) => mine.includes(stem));
+/** Whether another normalized word is a form of this one: "bajorai" of "bajoru". */
+export const isForm = (other: string, { word, stems: mine, core }: SearchWord): boolean =>
+  other === word ||
+  // One letter has no other forms: not to look for them in thousands of names that start with it.
+  (word.length > 1 && other.startsWith(core) && stems(other).some((stem) => mine.includes(stem)));
 
 /** The words to look for of a search: "Riešės k., Bajorų g." -> rieses, bajoru. */
 export function searchWords(query: string): SearchWord[] {

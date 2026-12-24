@@ -302,9 +302,10 @@ describe('a town of the Kauno švara data', () => {
     expect(router.getPathname()).toBe('/setup/address');
     expect(await screen.findByDisplayValue('Ganyklų g.')).toBeOnTheScreen();
     expect(screen.queryByText('Sodų g.')).toBeNull();
+    await act(async () => fireEvent.changeText(screen.getByDisplayValue('Ganyklų g.'), 'gany'));
     await press('Ganyklų g.');
     // The house step starts empty: every house of the street.
-    expect(screen.queryByDisplayValue('Ganyklų g.')).toBeNull();
+    expect(screen.getByPlaceholderText(i18n.t('setup.housePlaceholder')).props.value).toBe('');
     expect(screen.getByText('4')).toBeOnTheScreen();
   });
 });

@@ -231,14 +231,9 @@ function readAddress(query: string, lists: Index[]): Address {
 
   for (const street of streets) {
     let words = tokens.slice(street.from, street.at).filter(isUnread);
-    // "Telšiai Respublikos g.": with nothing else to be the place, the street is the last word
-    // and the initials before it, but not the number of a village: "Airėnai I Sodų g.".
-    const isInitial = ({ word, end }: Token) => word.length === 1 && (query[end] === '.' || !/[ivx]/.test(word));
-    if (words.length > 1 && !others(words)) {
-      let first = words.length - 1;
-      while (first > 1 && isInitial(words[first - 1])) first -= 1;
-      words = words.slice(first);
-    }
+    // "Telšiai Respublikos g.": with nothing else to be the place, the street is the last word,
+    // until the search tells which words before it are the place's (typedStreet).
+    if (words.length > 1 && !others(words)) words = words.slice(-1);
     // "Riešė 5": the place itself.
     if (street.sure || others(words)) for (const word of words) word.role = 'street';
   }
@@ -320,12 +315,13 @@ export function searchPlaces(
       // Without a name, the words of the eldership or the municipality order the places.
       const order = required.length ? required : [...narrow.eldership, ...narrow.municipality];
       if (!order.length) continue;
+      const phrase = order.map(({ word }) => word).join(' ');
       const buckets: FoundPlace[][] = Array.from({ length: RANKS }, () => []);
       for (const entry of candidates) {
         if (!narrow.municipality.every((word) => hasForm(entry.municipality, word))) continue;
         if (!narrow.eldership.every((word) => hasWord(entry.eldership, word))) continue;
-        if (!explains(entry, required)) continue;
-        const place = rank(entry, order, typed, typing, type);
+        if (!explains(entry, required, whole)) continue;
+        const place = rank(entry, order, phrase, typed, typing, type);
         if (!whole || isWhole(place)) buckets[place].push(entry.place);
       }
       const found = buckets.flat();
@@ -355,18 +351,20 @@ export function searchPlaces(
 /**
  * Whether a place has every word: as typed anywhere in its text, or in another form in its name,
  * each in a word of its own, and the rest in its eldership or municipality ("Šakiai Šakių" is
- * Šakiai of Šakių sen., not every Šakiai).
+ * Šakiai of Šakių sen., not every Šakiai). `whole`: only words, not parts of them; the "A." of
+ * "Riešė A. Smetonos" is not in "Avižienių".
  */
-function explains({ parts, eldership, municipality, text }: Entry, words: SearchWord[]): boolean {
-  if (words.every(({ word }) => text.includes(word))) return true;
+function explains({ parts, eldership, municipality, text }: Entry, words: SearchWord[], whole: boolean): boolean {
+  const typedIn = (place: string, { word }: SearchWord) => !whole && place.includes(word);
+  if (words.every((word) => typedIn(text, word))) return true;
   return parts.some((name) => {
     const free = [...name];
     const left = words.filter((word) => {
-      const at = free.findIndex((part) => part.includes(word.word) || isForm(part, word));
+      const at = free.findIndex((part) => typedIn(part, word) || isForm(part, word));
       if (at >= 0) free.splice(at, 1);
       return at < 0;
     });
-    return left.length < words.length && left.every((word) => text.includes(word.word) || hasForm(eldership, word) || hasForm(municipality, word));
+    return left.length < words.length && left.every((word) => typedIn(text, word) || hasForm(eldership, word) || hasForm(municipality, word));
   });
 }
 
@@ -385,16 +383,17 @@ const isWhole = (found: number) => ![STARTS, FIRST, REST].includes(found);
 function rank(
   { names, parts: ofNames, type }: Entry,
   words: SearchWord[],
+  phrase: string,
   typed: Set<string>,
   typing: string | undefined,
   wanted: string | undefined,
 ): number {
   const starts = (text: string) => names.some((name) => name.startsWith(text));
-  let best = starts(words.map(({ word }) => word).join(' ')) ? STARTS : starts(words[0].word) ? FIRST : REST;
+  let best = starts(phrase) ? STARTS : starts(words[0].word) ? FIRST : REST;
   for (const parts of ofNames) {
     if (!words.some(({ core }) => parts[0].startsWith(core))) continue;
     const exact = parts.every((part) => typed.has(part));
-    const forms = parts.map((part) => words.filter((word) => word.word === part || isForm(part, word)));
+    const forms = parts.map((part) => words.filter((word) => isForm(part, word)));
     if (!exact && !forms.every((found) => found.length)) continue;
     const used = new Set(forms.flat());
     const more = words.some((word) => !used.has(word));
