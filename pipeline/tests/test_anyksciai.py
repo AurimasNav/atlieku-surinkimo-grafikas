@@ -15,7 +15,8 @@ from schedule_pipeline.model import Area
 from schedule_pipeline.registry import Registry, Settlement
 
 TODAY = date(2026, 11, 21)
-UPLOADS = "http://anykom.lt/assets/uploads"
+# The page links them by http://, read by https://.
+UPLOADS = "https://anykom.lt/assets/uploads"
 VILLAGES = f"{UPLOADS}/2026/03/421f0ee1.pdf"
 TOWN = f"{UPLOADS}/2025/12/02c3dd29.pdf"
 # The files the page links, and their copies in fixtures/anyksciai.
@@ -54,7 +55,7 @@ def test_missing_links_use_the_copy_but_a_missing_group_still_fails(monkeypatch,
     assert status.used_the_copy(notes[0])
     with pytest.raises(OSError, match="no schedule links"):
         anyksciai.save_copy(tmp_path)
-    partial_page = serve(anyksciai.PAGE_URL).replace(VILLAGES.encode(), b"missing")
+    partial_page = serve(anyksciai.PAGE_URL).replace(b"421f0ee1.pdf", b"missing")
     monkeypatch.setattr(anyksciai.http, "get", lambda *a, **kw: partial_page)
     with pytest.raises(build.ValidationError, match="villages"):
         anyksciai.download(TODAY, 31)

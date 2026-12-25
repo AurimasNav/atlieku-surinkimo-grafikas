@@ -404,7 +404,8 @@ def find_files(html: str, page_url: str = PAGE_URL) -> list[ScheduleFile]:
     collector.close()
     files: list[ScheduleFile] = []
     for href, text, paragraph in collector.links:
-        url = urljoin(page_url, href)
+        # The page links its files by http; the job that copies them may only open https.
+        url = re.sub(r"^http://(?=anykom\.lt/)", "https://", urljoin(page_url, href))
         path = unquote(urlsplit(url).path)
         match = _LINK.search(fold(text))
         if not path.lower().endswith(".pdf") or not match or any(f.url == url for f in files):
