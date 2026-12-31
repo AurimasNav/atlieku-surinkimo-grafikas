@@ -15,6 +15,7 @@ from test_parsers import REGISTRY, fixture
 from schedule_pipeline import address_list, build
 from schedule_pipeline.address_list import Address, AddressList
 from schedule_pipeline.build import NEMENCINE, build_dataset, merge_parts
+from schedule_pipeline.locations import build_locations
 from schedule_pipeline.model import Area, ListedPlace, ParseResult, SourceFile
 from schedule_pipeline.registry import Street
 
@@ -494,6 +495,19 @@ def test_the_last_pickups_of_a_list_the_next_years_has_replaced():
     assert APARTMENTS in {row.get("group") for row in rows(part, "Arvydai", "Bezdonių")}
 
 
+def test_published_rows_have_the_places_they_were_published_with():
+    data = as_published(january()[0])
+    rows = build.published_rows(data, NEMENCINE.provider, lambda row: True)
+    published = {row["id"]: row for row in data["areas"]}
+    assert len(rows) == len(published)
+    known = {(p["id"], k): s for p in data["locations"] for k, s in p.get("schedule", {}).items()}
+    again, _ = build_locations(REGISTRY, rows, NEMENCINE.provider)
+    assert {(p["id"], k): s for p in again for k, s in p.get("schedule", {}).items()} == known
+    assert {row.id for row in rows if row.from_addresses} == {
+        id for id, row in published.items() if row.get("fromAddresses")
+    }
+
+
 def test_the_first_day_without_published_data():
     part, warnings = dataset(lists() + last_quarter(), YEAR_END, min_areas={})
     assert rows(part, "Blūdikalnis", "Bezdonių") == []
@@ -580,6 +594,9 @@ def test_the_row_before_is_the_one_all_the_streets_had():
     assert before("s2") is None
     # A street the schedule didn't name had the rows of the settlement.
     assert before("s1", "s9") == "a" and before("s9") is None
+    one = {"area": "a", "streets": {"s1": ["b"]}}
+    assert address_list._row_before(one, frozenset({"s9"}), set()) == "a"
+    assert address_list._row_before(one, frozenset({"s1", "s9"}), set()) is None
     # An apartment building's row isn't the houses'.
     assert before("s2", apartments=["b"]) == "a"
     assert before(apartments=["a"]) == "b" and before() is None
