@@ -1148,6 +1148,12 @@ def _keep_unlisted(
                 (shared if eldership else named)[code] |= area.dates
     own = set(named)  # the places with a row of their own for the year
     in_data: set[int] = set()  # and those with one in the data of any year
+    rows_of_data: set[int] = set()  # and those with one in the year's
+    for file, result in household:
+        if isinstance(file, Year) and file.year == year:
+            for area in result.areas:
+                found, eldership = places(area)
+                rows_of_data |= set() if eldership else found.keys()
     warnings: list[str] = []
     before: list[tuple[int, Area, dict[int, Settlement], bool]] = []
     for file, result in household:
@@ -1161,6 +1167,8 @@ def _keep_unlisted(
                 before.append((file.year, area, found, eldership))
                 continue
             for code, place in found.items():
+                if eldership and code in rows_of_data:
+                    continue  # the data's row of the place itself is what it says about it
                 theirs = {d for d in named[code] if d.year == year}
                 if theirs and not (area.dates <= theirs or theirs <= area.dates):
                     warnings.append(
@@ -1212,14 +1220,51 @@ def _goes_on(before: set[date], after: set[date]) -> bool:
     return len(days) == 6 and all((d - days[0]).days % 14 == 0 for d in days)
 
 
+# The eldership in a location's name: "Kriaučiškių k. (Kruonio seniūnija)".
+_ELDERSHIP_IN_NAME = re.compile(r"(?P<name>.+?)\s*\((?P<eldership>[^()]+ seniūnija)\)\.?")
+
+
+def give_eldership(parsed: list[tuple[SourceFile, ParseResult]], registry: Registry) -> None:
+    """The locations added with 2027's mixed waste (31 December 2026) have no eldership in its
+    field. Those whose name has it in brackets get that one; the others that of the only
+    eldership with a place of the name ("Kruonio mstl."), or, if none has one, with a place that
+    close to it ("Pašulų k."). A name two elderships have stays without: not linked."""
+    reader = Rows(Index(registry), PROVIDER, defaultdict(dict))
+    exact: dict[str, set[str]] = defaultdict(set)
+    for place in reader.places:
+        for name in (place.name, place.genitive):
+            exact[fold(name)].add(place.district)
+    for _, result in parsed:
+        for area in result.areas:
+            if area.district is not None:
+                continue
+            if match := _ELDERSHIP_IN_NAME.fullmatch(area.name):
+                try:
+                    area.district = food_eldership(match["eldership"])
+                except ValueError:
+                    continue
+                area.name = match["name"]
+                continue
+            head = _ROW_HEAD.match(area.name)
+            found = exact.get(fold(head["name"] if head else area.name), set()) or {
+                district
+                for district in ELDERSHIPS
+                if any(not c.fallback for _, c in reader.read(replace(area, district=district))[0])
+            }
+            if len(found) == 1:
+                (area.district,) = found
+
+
 def combine(
     parsed: list[tuple[SourceFile, ParseResult]], registry: Registry, today: date
 ) -> list[str]:
-    """Gives the rows of a street written without its initial, and of a village written in two
-    ways, one name (same_street, same_village). Warns about the places rows of the newest year
-    with other dates name the same way, with the dates the build keeps (the daily job's 31 days).
-    Rows of one name of every year are one (build.merge_areas). Places the mixed waste PDFs
-    leave out keep their last dates (keep_unlisted)."""
+    """Gives the rows without an eldership theirs (give_eldership), and the rows of a street
+    written without its initial, and of a village written in two ways, one name (same_street,
+    same_village). Warns about the places rows of the newest year with other dates name the same
+    way, with the dates the build keeps (the daily job's 31 days). Rows of one name of every year
+    are one (build.merge_areas). Places the mixed waste PDFs leave out keep their last dates
+    (keep_unlisted)."""
+    give_eldership(parsed, registry)
     same_street(parsed, registry)
     same_village(parsed, registry)
     warnings = keep_unlisted(parsed, registry)

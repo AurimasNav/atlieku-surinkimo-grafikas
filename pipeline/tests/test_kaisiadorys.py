@@ -352,7 +352,9 @@ def test_a_day_that_doesnt_exist_doesnt_stop_the_build():
 
     registry = Registry.load(FIXTURES / REGISTRY)
     for today in (TODAY, date(2027, 1, 5)):
-        files, _ = kaisiadorys.download(today, 31, get, answers, lambda seconds: None)
+        # In January with 2027's mixed waste PDFs on the page (december).
+        site = get if today == TODAY else december
+        files, _ = kaisiadorys.download(today, 31, site, answers, lambda seconds: None)
         data, warnings = build_dataset(files, registry, today, 31, kaisiadorys.SOURCE)
         assert warnings.count(TYPO) == 1
         by_id = {a["id"]: a for a in data["areas"]}
@@ -1238,3 +1240,55 @@ def test_a_year_in_pdfs_after_a_year_in_pdfs():
     for today, expected in ((date(2028, 1, 10), {2027, 2028}), (date(2029, 1, 10), {2028})):
         files = kaisiadorys._mixed(linked, today, True, lambda url: b"", lambda s: None, False)
         assert {file.year for file, _ in files} == expected
+
+
+def test_locations_without_an_eldership():
+    """Those the company added with 2027's mixed waste: the eldership is in the name, or is the
+    only one with a place of that name."""
+    days_ = {date(2027, 1, 11)}
+    names = {
+        "Kriaučiškių k. (Kruonio seniūnija)": ("Kriaučiškių k.", "Kruonio"),
+        "Burbiškių k. (Žiežmarių apylinkės seniūnija)": ("Burbiškių k.", "Žiežmarių apylinkės"),
+        "Kruonio mstl.": ("Kruonio mstl.", "Kruonio"),
+        "Užtakų k. (išskyrus Nedėjos g.)": ("Užtakų k. (išskyrus Nedėjos g.)", "Rumšiškių"),
+        # Close to one eldership's name only.
+        "Pašulų k.": ("Pašulų k.", "Palomenės"),
+        # Two elderships have a Kriaučiškės, none a garden community, and there is no such one.
+        "Kriaučiškių k.": ("Kriaučiškių k.", None),
+        "SB „Girelė“.": ("SB „Girelė“.", None),
+        "Kriaučiškių k. (Kauno seniūnija)": ("Kriaučiškių k. (Kauno seniūnija)", None),
+    }
+    areas = [kaisiadorys.Area(kind="household", name=name, dates=set(days_)) for name in names]
+    # A row that has its eldership keeps it.
+    areas.append(kaisiadorys.Area(kind="household", name="Pavuolio k.", district="Kruonio"))
+    parsed = [(kaisiadorys.Year(2027, "", "household"), kaisiadorys.ParseResult(areas, []))]
+    kaisiadorys.give_eldership(parsed, Registry.load(FIXTURES / REGISTRY))
+    assert [(a.name, a.district) for a in areas] == [*names.values(), ("Pavuolio k.", "Kruonio")]
+
+
+def test_an_eldership_row_of_the_data_isnt_compared_for_places_with_their_own():
+    """2027's data names most villages of Kaišiadorių apylinkės and, for the others, the whole
+    eldership with other days: only a village's own row can disagree with the PDFs."""
+
+    def area(name, *january):
+        return kaisiadorys.Area(
+            kind="household",
+            name=name,
+            district="Kaišiadorių apylinkės",
+            dates={date(2027, 1, day) for day in january},
+        )
+
+    pdf = [area("Bartaičių k.", 14, 28), area("Kurniškių k.", 12, 26)]
+    data = [
+        area("Bartaičių k.", 14),
+        area("Kurniškių k.", 13),
+        area("Visos Kaišiadorių apylinkės seniūnijos gyvenamosios vietovės", 7),
+    ]
+    parsed = [
+        (kaisiadorys.Year(2027, "", "household"), kaisiadorys.ParseResult(data, [])),
+        (kaisiadorys.MixedFile("a.pdf", 2027, 2), kaisiadorys.ParseResult(pdf, [])),
+    ]
+    assert kaisiadorys.keep_unlisted(parsed, Registry.load(FIXTURES / REGISTRY)) == [
+        "Kurniškės k. (Kaišiadorių apylinkės sen.): the 2027 data has other mixed waste days than"
+        " the PDF; both are given"
+    ]
