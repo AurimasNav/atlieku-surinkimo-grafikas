@@ -129,6 +129,69 @@ def test_next_years_files_on_the_page_about_waste(monkeypatch):
     assert [f.file_name for f, _ in files] == list(COPIES_2027) and warnings == []
 
 
+def page(*links):
+    return "".join(f'<p><a href="/{name}">{text}</a></p>' for name, text in links).encode()
+
+
+def test_the_post_is_read_while_it_can_have_a_file(monkeypatch):
+    """The page about waste has 2027's files; the post, which comes and goes, those of 2026."""
+    asked = []
+
+    def serve_post(answer):
+        def get(url, timeout=0):
+            asked.append(url)
+            return answer(url) if url == skuodas.PAGE_URL else serve_2027(url)
+
+        asked.clear()
+        monkeypatch.setattr(skuodas.http, "get", get)
+
+    serve_post(serve)
+    skuodas.download(date(2027, 11, 30), 31)
+    assert skuodas.PAGE_URL not in asked
+    # Next year's may be in it again.
+    skuodas.download(date(2027, 12, 1), 31)
+    assert skuodas.PAGE_URL in asked
+    # Deleted, or another page in its place: the files of the page about waste do.
+    for answer in (refused, lambda url: NOT_THE_PAGE):
+        serve_post(answer)
+        for today in (date(2027, 12, 20), date(2028, 1, 5)):
+            files, warnings = skuodas.download(today, 31)
+            assert [f.file_name for f, _ in files] == list(COPIES_2027)
+            assert not any("copy" in w for w in warnings)
+
+
+def test_the_copy_of_a_year_without_the_post(monkeypatch, tmp_path):
+    def no_post(url, timeout=0):
+        return refused(url) if url == skuodas.PAGE_URL else serve_2027(url)
+
+    monkeypatch.setattr(skuodas.http, "get", no_post)
+    copy = tmp_path / "copy"
+    assert skuodas.save_copy(copy, date(2027, 1, 1))
+    monkeypatch.setattr(skuodas, "COPY_DIR", copy)
+    monkeypatch.setattr(skuodas.http, "get", refused)
+    files, warnings = skuodas.download(date(2028, 1, 5), 31)
+    assert [f.year for f, _ in files] == [2027] * 3 and "used the copy" in warnings[0]
+
+
+def test_of_two_files_for_a_year_the_page_about_waste_has_the_one_to_read(monkeypatch):
+    kinds = ("mišrių", "popieriaus", "stiklo")
+    posted = page(*((f"{i}.xlsx", f"{kind} 2026 m.") for i, kind in enumerate(kinds)))
+    posted += page(("5.xlsx", "Kitos atliekos 2026 m."))
+    listed = page(("new.xlsx", "stiklo 2026 m."), (skuodas.PAGE_URL, "grafikas"))
+
+    def get(url, timeout=0):
+        pages = {skuodas.LIST_URL: listed, skuodas.PAGE_URL: posted}
+        return pages.get(url, fixture("skuodas/stiklo-2026.xlsx"))
+
+    files, warnings = skuodas._download(TODAY, get)
+    assert [f.file_name for f, _ in files] == ["0.xlsx", "1.xlsx", "new.xlsx"]
+    assert [w.split(":")[0].split(" ")[0] for w in warnings] == ["5.xlsx", "2.xlsx"]
+    # A page about waste with spreadsheets of no kind we read is that page, not another one.
+    listed = page(("6.xlsx", "Kitos atliekos 2026 m."))
+    files, warnings = skuodas._download(TODAY, get)
+    assert len(files) == 3 and any(w.startswith("6.xlsx") for w in warnings)
+
+
 def test_the_schedules_of_2027():
     def rows(name, kind):
         file = skuodas.ScheduleFile(kind, f"{UPLOADS}{name}", name, year=2027)

@@ -234,11 +234,12 @@ rows have those days as text instead of dates, with a build warning, and until t
 2026's dates only (`ScheduleDataRunsOut` doesn't count them). Installed apps find `moletu-r/` through
 `regions.json` (below).
 
-`skuodas` is Skuodo r., from the municipality's three spreadsheets (mixed waste, packaging,
-glass), a year at a time. Its page about waste links 2027's, and the post that has 2026's, which is
-read while that page has no file of this year for some kind. Its own step builds `skuodo-r/`; if it
-fails, yesterday's folder is kept. Next year's file of a kind is read as soon as a page links it;
-until its year starts, its routes continue this year's whose places they cover. If no newer file is linked
+`skuodas` is Skuodo r., from the municipality's three spreadsheets (mixed waste, packaging, glass),
+a year at a time. Its page about waste links 2027's, and the post that has 2026's, which is read
+while that page has no file of this year for some kind, and in December none of next year's. Its
+own step builds `skuodo-r/`; if it fails, yesterday's folder is kept. Next year's file of a kind is
+read as soon as a page links it; until its year
+starts, its routes continue this year's whose places they cover. If no newer file is linked
 when a year ends, its routes keep their last dates and the build warns ("no mixed waste schedule
 for 2027 on the page"). Installed apps find `skuodo-r/` through `regions.json` (below).
 skuodas.lt sometimes answers GitHub's runners with a page that links no spreadsheet (HTTP 200;

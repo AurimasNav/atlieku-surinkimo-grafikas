@@ -748,9 +748,9 @@ def combine(
                     f"(expected at least {minimum})"
                 )
             keys = {id(area): _key(reader, area) for _, area in years[year]}
-            named: dict[tuple[frozenset, str | None], set[str]] = defaultdict(set)
+            texts: dict[tuple[frozenset, str | None], Counter[str]] = defaultdict(Counter)
             for _, area in years[year]:
-                named[keys[id(area)]].add(area.name)
+                texts[keys[id(area)]][area.name] += 1
             times = Counter(keys.values())
             continued: set[int] = set()
             continuing: set[int] = set()  # next year's routes that continue one of this year's
@@ -761,7 +761,7 @@ def combine(
                 # a place the dates of another route. Several with the same texts in both years
                 # (Skuodas's old and new town, Anykščiai's river banks) are told apart by them.
                 one = len(same) == 1 and times[key] == 1
-                if not one and {route.name for route in same} == named[key]:
+                if not one and Counter(route.name for route in same) == texts[key]:
                     same = [route for route in same if route.name == area.name]
                     one = len(same) == 1
                 if year > base and key[0] and one:

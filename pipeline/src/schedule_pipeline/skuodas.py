@@ -15,9 +15,9 @@ says 2025), which has a paragraph per file, each linking it by "čia" ("here"):
 
 2026's files have names that say nothing (cia-1.xls, cia.xlsx, cia-2.xlsx), so they are found by
 the texts of their paragraphs, with the year these name. The post is read while the page about
-waste has no file of this year for some waste type. The mixed waste file is a legacy Excel
-workbook (.xls, read with xlrd), the others .xlsx (openpyxl). Each is a sheet with a title that
-names the waste type and the year, a row of months, and a row per route, its places in one cell:
+waste has no file of this year for some waste type, and in December none of next year. The mixed
+waste file is a legacy Excel workbook (.xls, read with xlrd), the others .xlsx (openpyxl). Each is
+a sheet with a title that names the waste type and the year, a row of months, and a row per route, its places in one cell:
 
     SKUODO RAJONO GYVENTOJŲ MIŠRIŲ KOMUNALINIŲ ATLIEKŲ SURINKIMO GRAFIKAS 2026 M.
     Aptarnavimas            | Vietovės pavadinimas               | Sausis | Vasaris | ...
@@ -51,7 +51,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import partial
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
@@ -314,13 +314,18 @@ COPY_DIR = snapshot.SKUODAS_COPY_DIR
 _SPREADSHEET = (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", b"PK\x03\x04")
 
 
+def _posted(page: bytes) -> tuple[list[ScheduleFile], list[str]]:
+    return find_files(page.decode("utf-8", errors="replace"))
+
+
 def _download(
     today: date, get: Callable[[str], bytes]
 ) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
     """The files from the pages (get): those of the page about waste, and the post's while that
-    page has none of this year for some waste type. NotThePage where the site answers with a page
-    that links no spreadsheet (nor, the first one, the post), or with something else than a
-    spreadsheet for one."""
+    page has none of this year for some waste type, or in December none of next year. NotThePage
+    where the site answers with a page that links no spreadsheet (nor, the first one, the post),
+    or with something else than a spreadsheet for one. A post that can't be read (it may be
+    deleted one day) isn't missed if the other page has a file of each type."""
     page = get(LIST_URL)
     html = page.decode("utf-8", errors="replace")
     found, warnings = find_files(html, LIST_URL)
@@ -328,14 +333,21 @@ def _download(
         raise snapshot.NotThePage(
             f"no schedule linked on the page (it answered {snapshot.answered(page)})"
         )
-    if {file.kind for file in found if file.year == today.year} != set(KINDS):
-        page = get(PAGE_URL)
-        older, notes = find_files(page.decode("utf-8", errors="replace"))
-        if not older and not notes:
-            raise snapshot.NotThePage(
-                f"no spreadsheet linked on the page (it answered {snapshot.answered(page)})"
-            )
-        found, warnings = older + found, notes + warnings
+    years = {today.year, (today + timedelta(days=31)).year}
+    if not {(kind, year) for kind in KINDS for year in years} <= {(f.kind, f.year) for f in found}:
+        try:
+            page = get(PAGE_URL)
+            posted, notes = _posted(page)
+            if not posted and not notes:
+                raise snapshot.NotThePage(
+                    f"no spreadsheet linked on the page (it answered {snapshot.answered(page)})"
+                )
+            # The page about waste last: of two files for one year, select_files takes its.
+            found, warnings = posted + found, notes + warnings
+        except OSError as error:
+            if {file.kind for file in found if file.year <= today.year} != set(KINDS):
+                raise
+            print(f"{PAGE_URL}: {error}; not needed", file=sys.stderr)
     try:
         chosen, notes = select_files(found, today)
     except build.ValidationError as error:
@@ -364,9 +376,9 @@ def _look_for_more(
     listed = answers[LIST_URL].decode("utf-8", errors="replace")
     linked = [file.url for file in find_files(listed, LIST_URL)[0]]
     found = not_posted.schedule_links(listed, LIST_URL, [PAGE_URL, *linked], CONTENT, latest)
-    if PAGE_URL in answers:
+    if PAGE_URL in answers and any(posted := _posted(answers[PAGE_URL])):
         html = answers[PAGE_URL].decode("utf-8", errors="replace")
-        linked = [file.url for file in find_files(html)[0]]
+        linked = [file.url for file in posted[0]]
         post = not_posted.sweep(html, PAGE_URL, linked, CONTENT, latest)
         found = not_posted.Found(post.warnings + found.warnings, post.later or found.later)
     return not_posted.mark(files, found), found.warnings

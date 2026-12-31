@@ -412,6 +412,9 @@ def test_two_routes_never_continue_one():
     assert sum("has no dates for 2027" in w for w in warnings) == 2
 
 
+TODAY_2026 = date(2026, 12, 1)
+
+
 def test_two_routes_of_the_same_places_continue_by_their_texts():
     def combined(*next_year):
         this_year = routes(
@@ -429,6 +432,20 @@ def test_two_routes_of_the_same_places_continue_by_their_texts():
     december = [date(2026, 12, 7), date(2026, 12, 8)]
     assert combined(("Viekšniai", first), ("Viekšnių m.", second)) == (december, 4)
     assert combined(("Viekšniai", first)) == (december, 3)
+    # One of the texts twice (in two files), in either year: neither does it.
+    parts = ("Viekšniai", first), ("Viekšniai (dalis)", second)
+    assert combined(*parts, ("Viekšniai", second)) == (december, 5)
+
+    def twice(*texts):
+        this_year = routes(*((text, date(2026, 12, 7 + i)) for i, text in enumerate(texts)))
+        file = SourceFile("household", "https://x/h.xlsx", "h.xlsx")
+        next_year = routes(*((text, date(2027, 1, 4 + i)) for i, text in enumerate(texts)))
+        tratc.combine([(file, this_year), (file, next_year)], REGISTRY, TODAY_2026, NO_MINIMUM)
+        return {d.year for a in this_year.areas for d in a.dates}
+
+    assert twice("Viekšniai", "Viekšniai") == {2026}
+    # Nor places we don't recognise.
+    assert twice("Nežinomi", "Nesami") == {2026}
 
 
 def test_next_year_is_checked_when_it_appears():
