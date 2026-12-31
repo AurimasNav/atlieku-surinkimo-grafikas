@@ -703,8 +703,9 @@ def combine(
     and settlements as a row of this year gives that row its dates. So does one that covers all
     of a row's places and more (gained_places). A row with a group continues only a row of its
     group (_key: Jonavos r.'s mixed waste twice and once a month, as a contract says, all of
-    the same places). The rest is left out, with a warning, until its year starts and it
-    becomes the schedule in force.
+    the same places). Several routes of the same places continue those of this year with the same
+    texts, if both years have the same ones. The rest is left out, with a warning, until its year
+    starts and it becomes the schedule in force.
 
     `others`: the routes of the provider's other files, joined on their own (raseiniai.combine:
     one eldership's files at a time), which can share places with these.
@@ -747,6 +748,9 @@ def combine(
                     f"(expected at least {minimum})"
                 )
             keys = {id(area): _key(reader, area) for _, area in years[year]}
+            texts: dict[tuple[frozenset, str | None], Counter[str]] = defaultdict(Counter)
+            for _, area in years[year]:
+                texts[keys[id(area)]][area.name] += 1
             times = Counter(keys.values())
             continued: set[int] = set()
             continuing: set[int] = set()  # next year's routes that continue one of this year's
@@ -754,8 +758,13 @@ def combine(
                 key = keys[id(area)]
                 same = current.get(key, [])
                 # One route of each year, and places we recognise: anything else could give
-                # a place the dates of another route.
-                if year > base and key[0] and len(same) == 1 and times[key] == 1:
+                # a place the dates of another route. Several with the same texts in both years
+                # (Skuodas's old and new town, Anykščiai's river banks) are told apart by them.
+                one = len(same) == 1 and times[key] == 1
+                if not one and Counter(route.name for route in same) == texts[key]:
+                    same = [route for route in same if route.name == area.name]
+                    one = len(same) == 1
+                if year > base and key[0] and one:
                     same[0].dates |= area.dates
                     continued.add(id(same[0]))
                     continuing.add(id(area))

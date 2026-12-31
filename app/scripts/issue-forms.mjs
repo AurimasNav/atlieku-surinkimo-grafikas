@@ -36,7 +36,7 @@ const OFFICIAL_SCHEDULES = [
   'UAB „Ecoservice“, Šalčininkų r.: https://ecoservice.lt/salcininkugrafikai/',
   'Kėdainių rajono savivaldybės administracija: https://www.kedainiai.lt/gyventojui/atlieku-tvarkymas/atlieku-isvezimo-grafikai/1538',
   'UAB „Molėtų švara“: https://www.moletusvara.lt/atlieku-surinkimo-grafikai/',
-  'Skuodo rajono savivaldybė: https://skuodas.lt/atlieku-tvarkymas-ir-surinkimo-grafikai-2025-m/',
+  'Skuodo rajono savivaldybė: https://skuodas.lt/aktuali-informacija/atlieku-tvarkymas/',
   'UAB „Ukmergės autobusų parkas“: https://www.ukmerge.lt/misrios-komunalines-atliekos/',
   'UAB „Anykščių komunalinis ūkis“: https://anykom.lt/paslaugos/komunaliniu-atlieku-tvarkymas/',
   'UAB „Utenos komunalininkas“: https://www.utenoskom.lt/paslaugos/atlieku-tvarkymas',

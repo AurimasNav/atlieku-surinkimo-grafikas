@@ -2,8 +2,10 @@
 Skuodo rajono savivaldybė (skuodas.lt): mixed waste, packaging (paper and plastic) and glass. The
 files give the phone number of UAB „Ekonovus“ (+370 700 77046), which collects the waste.
 
-The municipality's page "Atliekų tvarkymas ir surinkimo grafikai 2026 m." (at an address that
-still says 2025) has a paragraph per file, each linking it by "čia" ("here"):
+The municipality's page about waste (LIST_URL) links 2027's files, each by its name ("2027 m.
+mišrių atliekų grafikas", "2027 m. pakuočių atliekų (be stiklo) surinkimo grafikas"), and next to
+them its post "Atliekų tvarkymas ir surinkimo grafikai 2026 m." (PAGE_URL, an address that still
+says 2025), which has a paragraph per file, each linking it by "čia" ("here"):
 
     2026 m. Skuodo rajono mišrių komunalinių atliekų surinkimo grafiką 2026 m. rasite čia.
     2026 m. Skuodo rajono pakuočių (išskyrus stiklo) ir popieriaus atliekų surinkimo iš
@@ -11,10 +13,12 @@ still says 2025) has a paragraph per file, each linking it by "čia" ("here"):
     2026 m. Skuodo rajono stiklo pakuočių atliekų surinkimo iš individualių namų valdų grafiką
     rasite čia.
 
-The files have names that say nothing (cia-1.xls, cia.xlsx, cia-2.xlsx), so they are found by
-the texts of their paragraphs, with the year these name. The mixed waste file is a legacy Excel
-workbook (.xls, read with xlrd), the others .xlsx (openpyxl). Each is a sheet with a title that
-names the waste type and the year, a row of months, and a row per route, its places in one cell:
+2026's files have names that say nothing (cia-1.xls, cia.xlsx, cia-2.xlsx), so they are found by
+the texts of their paragraphs, with the year these name. The post is read while the page about
+waste has no file of this year for some waste type, and in December none of next year. The mixed
+waste file is a legacy Excel workbook (.xls, read with xlrd), the others .xlsx (openpyxl). Each is
+a sheet with a title that names the waste type and the year, a row of months, and a row per route,
+its places in one cell:
 
     SKUODO RAJONO GYVENTOJŲ MIŠRIŲ KOMUNALINIŲ ATLIEKŲ SURINKIMO GRAFIKAS 2026 M.
     Aptarnavimas            | Vietovės pavadinimas               | Sausis | Vasaris | ...
@@ -32,7 +36,7 @@ and dates mostly off the day of the week their row names (the wrong year) raise.
 
 The places are read by Routes (aratc.Routes). Next year's file of a kind continues the routes of
 this year whose places it covers (tratc.combine). skuodas.lt sometimes answers GitHub's runners
-with a page that links no spreadsheet: the daily job then reads the copy of the page and its files
+with a page that links no spreadsheet: the daily job then reads the copy of the pages and files
 in pipeline/data (COPY_DIR, save_copy), with a warning that says how old it is, as for Ukmergės r.
 Writes <out>/schedule.json and
 <out>/addresses.json in the format of the Vilniaus r. files.
@@ -48,7 +52,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import partial
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
@@ -64,6 +68,8 @@ from .locations import _WORD, Clause, Index, _Stop
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
 from .registry import Registry, Settlement, fold
 
+# The page about waste, which links the schedules or the post they are in; and that post, 2026's.
+LIST_URL = "https://skuodas.lt/aktuali-informacija/atlieku-tvarkymas/"
 PAGE_URL = "https://skuodas.lt/atlieku-tvarkymas-ir-surinkimo-grafikai-2025-m/"
 NAME = "Skuodo rajono savivaldybė"
 LABEL = "Skuodo r."  # every row's `district`
@@ -138,7 +144,7 @@ class Routes(aratc.Routes):
 PROVIDER = Provider(
     id=PROVIDER_ID,
     name=NAME,
-    url=PAGE_URL,
+    url=LIST_URL,
     municipality=LABEL,
     elderships=frozenset(
         {
@@ -220,10 +226,11 @@ class _Links(HTMLParser):
 
 
 def file_kind(text: str) -> Kind | None:
-    """By the text of a file's paragraph (folded): "pakuočių (išskyrus stiklo) ir popieriaus" is
-    packaging, "stiklo pakuočių" glass, "mišrių komunalinių" mixed waste."""
+    """By the text of a file's paragraph (folded): "pakuočių (išskyrus stiklo) ir popieriaus" and
+    "pakuočių atliekų (be stiklo)" are packaging, "stiklo pakuočių" glass, "mišrių komunalinių"
+    mixed waste."""
     folded = fold(text)
-    if "isskyrus stikl" in folded or "popier" in folded or "plastik" in folded:
+    if re.search(r"\b(?:isskyrus|be) stikl", folded) or "popier" in folded or "plastik" in folded:
         return "packaging"
     if "stikl" in folded:
         return "glass"
@@ -262,6 +269,13 @@ def find_files(html: str, page_url: str = PAGE_URL) -> tuple[list[ScheduleFile],
     return files, warnings
 
 
+def _links_the_post(html: str) -> bool:
+    collector = _Links()
+    collector.feed(html)
+    collector.close()
+    return any(urljoin(LIST_URL, href) == PAGE_URL for href, _ in collector.links)
+
+
 def select_files(files: list[ScheduleFile], today: date) -> tuple[list[ScheduleFile], list[str]]:
     """Of each kind, the files of this year and later, so next year's file is read as soon as
     it's linked; if there are none, the newest one, whose routes keep their last dates. Of two
@@ -291,27 +305,50 @@ def _get(url: str) -> bytes:
     return http.get(url, timeout=120)
 
 
-# A copy of the page and the files the daily job reads from it, taken from a machine in
+# A copy of the pages and the files the daily job reads from it, taken from a machine in
 # Lithuania (save_copy, run daily by snapshot.py --copies). skuodas.lt answers some of GitHub's
 # runners with a page that has none of its links ("no mixed waste schedule on the page"): in 5 of
 # 56 main runs from 25 November to 16 December 2026, each time with eku.lt (elektrenai), on the
-# same servers. The page and its files then come from the copy.
+# same servers. The pages and their files then come from the copy.
 COPY_DIR = snapshot.SKUODAS_COPY_DIR
 # The first bytes of an .xls (an OLE2 file) and an .xlsx (a zip).
 _SPREADSHEET = (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", b"PK\x03\x04")
 
 
+def _posted(page: bytes) -> tuple[list[ScheduleFile], list[str]]:
+    return find_files(page.decode("utf-8", errors="replace"))
+
+
 def _download(
     today: date, get: Callable[[str], bytes]
 ) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
-    """The files from the page (get), or NotThePage where the site answers with a page that
-    links no spreadsheet, or with something else than a spreadsheet for one."""
-    page = get(PAGE_URL)
-    found, warnings = find_files(page.decode("utf-8", errors="replace"))
-    if not found and not warnings:
+    """The files from the pages (get): those of the page about waste, and the post's while that
+    page has none of this year for some waste type, or in December none of next year. NotThePage
+    where the site answers with a page that links no spreadsheet (nor, the first one, the post),
+    or with something else than a spreadsheet for one. A post that can't be read (it may be
+    deleted one day) isn't missed if the other page has a file of each type."""
+    page = get(LIST_URL)
+    html = page.decode("utf-8", errors="replace")
+    found, warnings = find_files(html, LIST_URL)
+    if not found and not warnings and not _links_the_post(html):
         raise snapshot.NotThePage(
-            f"no spreadsheet linked on the page (it answered {snapshot.answered(page)})"
+            f"no schedule linked on the page (it answered {snapshot.answered(page)})"
         )
+    years = {today.year, (today + timedelta(days=31)).year}
+    if not {(kind, year) for kind in KINDS for year in years} <= {(f.kind, f.year) for f in found}:
+        try:
+            page = get(PAGE_URL)
+            posted, notes = _posted(page)
+            if not posted and not notes:
+                raise snapshot.NotThePage(
+                    f"no spreadsheet linked on the page (it answered {snapshot.answered(page)})"
+                )
+            # The page about waste last: of two files for one year, select_files takes its.
+            found, warnings = posted + found, notes + warnings
+        except OSError as error:
+            if {file.kind for file in found if file.year <= today.year} != set(KINDS):
+                raise
+            print(f"{PAGE_URL}: {error}; not needed", file=sys.stderr)
     try:
         chosen, notes = select_files(found, today)
     except build.ValidationError as error:
@@ -327,35 +364,29 @@ def _download(
     return files, warnings + notes
 
 
-# The post the schedules are in, and the page that lists each with its year ("Skuodo rajono
-# mišrių komunalinių atliekų surinkimo grafikas 2026 m."): next year's may be a new post.
-LIST_URL = "https://skuodas.lt/aktuali-informacija/atlieku-tvarkymas/"
 CONTENT = not_posted.Content("div", "entry-content")
 
 
 def _look_for_more(
-    files: list[tuple[SourceFile, bytes]], page: bytes, get: Callable[[str], bytes]
+    files: list[tuple[SourceFile, bytes]], answers: dict[str, bytes]
 ) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
-    """The files, marked if neither the post (`page`) nor the list has anything of a later
-    period (not_posted.py), and warnings about what they have. The site gives some runners other
-    pages than asked for: no list, or one without the schedules, shows nothing, and isn't worth
-    a warning."""
+    """The files, marked if neither the page about waste nor the post, where it was read
+    (`answers`), has anything of a later period (not_posted.py), and warnings about what they
+    have. Next year's schedules may be in a new post."""
     latest = max(file.year for file, _ in files)
-    html = page.decode("utf-8", errors="replace")
-    linked = [file.url for file in find_files(html)[0]]
-    found = not_posted.sweep(html, PAGE_URL, linked, CONTENT, latest)
-    try:
-        listed = get(LIST_URL).decode("utf-8", errors="replace")
-        more = not_posted.schedule_links(listed, LIST_URL, [PAGE_URL], CONTENT, latest)
-    except OSError as error:
-        print(f"{LIST_URL}: {error}", file=sys.stderr)
-        more = not_posted.Found(later=True)
-    found = not_posted.Found(found.warnings + more.warnings, found.later or more.later)
+    listed = answers[LIST_URL].decode("utf-8", errors="replace")
+    linked = [file.url for file in find_files(listed, LIST_URL)[0]]
+    found = not_posted.schedule_links(listed, LIST_URL, [PAGE_URL, *linked], CONTENT, latest)
+    if PAGE_URL in answers and any(posted := _posted(answers[PAGE_URL])):
+        html = answers[PAGE_URL].decode("utf-8", errors="replace")
+        linked = [file.url for file in posted[0]]
+        post = not_posted.sweep(html, PAGE_URL, linked, CONTENT, latest)
+        found = not_posted.Found(post.warnings + found.warnings, post.later or found.later)
     return not_posted.mark(files, found), found.warnings
 
 
 def download(today: date, keep_days: int) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
-    """The files of this year and later from the page, or where the site doesn't answer, or
+    """The files of this year and later from the pages, or where the site doesn't answer, or
     answers with a page that links no spreadsheet, and there is a copy (COPY_DIR), the copy's,
     with a warning that says how old it is, as ukmerge.download does."""
     answers: dict[str, bytes] = {}
@@ -366,33 +397,43 @@ def download(today: date, keep_days: int) -> tuple[list[tuple[SourceFile, bytes]
 
     try:
         files, warnings = _download(today, get)
-        files, more = _look_for_more(files, answers[PAGE_URL], get)
+        files, more = _look_for_more(files, answers)
         return files, warnings + more
     except OSError as error:
         if not (COPY_DIR / snapshot.SITE_COPY_INDEX).exists():
             raise
         files, warnings = _download(today, partial(snapshot.site_copy, COPY_DIR))
-        note = snapshot.site_copy_note(PAGE_URL, error, COPY_DIR, today)
+        note = snapshot.site_copy_note(LIST_URL, error, COPY_DIR, today)
         print(note, file=sys.stderr)
         # The copy says nothing of what the site has today.
         return files, [note, *(w for w in warnings if not not_posted.waiting(w))]
 
 
 def save_copy(folder: Path | None = None, today: date | None = None) -> bool:
-    """Saves the page and the files the daily job would read from it in `folder` (COPY_DIR),
+    """Saves the pages and the files the daily job would read from them in `folder` (COPY_DIR),
     for download when the site answers the runner without them: python -m
     schedule_pipeline.snapshot --copies, daily, so next year's files (December) come within a
     day. Each file is read first, so a page or file the job can't read fails the refresh. False
     if the files were those of the copy already there, which is then left as it is."""
     today = today or snapshot.utc_today()
-    page = _get(PAGE_URL)
-    files, warnings = _download(today, lambda url: page if url == PAGE_URL else _get(url))
+    pages: dict[str, bytes] = {}
+
+    def get(url: str) -> bytes:
+        content = _get(url)
+        if url in (LIST_URL, PAGE_URL):
+            pages[url] = content
+        return content
+
+    files, warnings = _download(today, get)
     for warning in warnings:
         print(f"Skuodo r.: {warning}", file=sys.stderr)
     for source, content in files:
         parse_file(source, content)
     contents = [(source.url, content) for source, content in files]
-    return snapshot.save_site_copy(folder or COPY_DIR, PAGE_URL, page, contents, today)
+    listed = pages.pop(LIST_URL)
+    return snapshot.save_site_copy(
+        folder or COPY_DIR, LIST_URL, listed, [*pages.items(), *contents], today, other_pages=pages
+    )
 
 
 # --- the sheets ------------------------------------------------------------------
