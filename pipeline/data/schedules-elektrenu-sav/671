@@ -210,7 +210,7 @@
 					</li>
 			<li ><a class="" href="/silumos-tiekimas/informacija-nsg/nepriklausomo-silumos-gamintojo-nsg-prijungimui-prie-silumos-tinklu-salygoms-gauti/622">Nepriklausomo šilumos gamintojo (NŠG) prijungimui prie šilumos tinklų</a>
 					</li>
-			<li ><a class="" href="/silumos-tiekimas/informacija-nsg/preliminarus-silumos-gamybos-grafikai/619">Preliminarūs šilumos gamybos grafikai</a>
+			<li ><a class="" href="/silumos-tiekimas/informacija-nsg/preliminarus-silumos-gamybos-grafikai/680">Preliminarūs šilumos gamybos grafikai</a>
 					</li>
 			<li ><a class="" href="/silumos-tiekimas/informacija-nsg/prie-elektrenu-silumos-perdavimo-tinklo-prijungti-gamybos-saltiniai/620">Prie Elektrėnų šilumos perdavimo tinklo prijungti gamybos šaltiniai</a>
 					</li>
@@ -299,6 +299,18 @@
 			
 			<div class="content_template"> 					<div class="childlist_cont">
 		<ul class="menu-list">
+			<li >
+			<a class="" href="/atlieku-isvezimo-grafikai/2027-m./rusiuoju-buitines-atliekas/676">
+				<span class="text">Rūšiuoju buitines atliekas</span>
+				<span class="icon icon-chevron-right"></span>
+			</a>
+		</li>
+			<li >
+			<a class="" href="/atlieku-isvezimo-grafikai/2027-m./nerusiuoju-buitiniu-atlieku/678">
+				<span class="text">Nerūšiuoju buitinių atliekų</span>
+				<span class="icon icon-chevron-right"></span>
+			</a>
+		</li>
 			<li >
 			<a class="" href="/atlieku-isvezimo-grafikai/2027-m./dideliu-gabaritu-atlieku-surinkimo-grafikai/672">
 				<span class="text">Didelių gabaritų atliekų surinkimo grafikai</span>
@@ -481,7 +493,7 @@
 					</li>
 			<li ><a class="" href="/silumos-tiekimas/informacija-nsg/nepriklausomo-silumos-gamintojo-nsg-prijungimui-prie-silumos-tinklu-salygoms-gauti/622">Nepriklausomo šilumos gamintojo (NŠG) prijungimui prie šilumos tinklų</a>
 					</li>
-			<li ><a class="" href="/silumos-tiekimas/informacija-nsg/preliminarus-silumos-gamybos-grafikai/619">Preliminarūs šilumos gamybos grafikai</a>
+			<li ><a class="" href="/silumos-tiekimas/informacija-nsg/preliminarus-silumos-gamybos-grafikai/680">Preliminarūs šilumos gamybos grafikai</a>
 					</li>
 			<li ><a class="" href="/silumos-tiekimas/informacija-nsg/prie-elektrenu-silumos-perdavimo-tinklo-prijungti-gamybos-saltiniai/620">Prie Elektrėnų šilumos perdavimo tinklo prijungti gamybos šaltiniai</a>
 					</li>
