@@ -26,7 +26,16 @@ from . import addresses as address_points
 from . import registry as address_register
 from .handover import hand_over
 from .locations import build_locations
-from .model import SCHEMA_VERSION, Area, Kind, ParseResult, Provider, SourceFile, interval_days
+from .model import (
+    SCHEMA_VERSION,
+    Area,
+    Kind,
+    ListedPlace,
+    ParseResult,
+    Provider,
+    SourceFile,
+    interval_days,
+)
 from .pdf_parser import parse_pdf
 from .registry import Registry
 from .scrape import PAGE_URL, fetch, find_schedule_files
@@ -311,11 +320,32 @@ def published_part(published: dict, provider: Provider) -> dict | None:
     return part
 
 
+def _published_places(part: dict) -> dict[str, list[ListedPlace]]:
+    """The places of the rows that know them (Area.listed), by row id."""
+    listed = {row["id"] for row in part["areas"] if row.get("listed")}
+    places: dict[str, list[ListedPlace]] = {}
+    for location in part["locations"] if listed else []:
+        labels = dict(location.get("streets", []))
+        for schedule in location.get("schedule", {}).values():
+            whole = {schedule.get("area"), *schedule.get("candidates", [])}
+            streets_of: dict[str, set[str]] = {id: set() for id in whole}
+            for street, ids in schedule.get("streets", {}).items():
+                for id in ids:
+                    streets_of.setdefault(id, set()).add(street)
+            for id in streets_of.keys() & listed:
+                streets = streets_of[id]
+                own = {s: labels[s] for s in streets if s.startswith("v")}
+                place = ListedPlace(int(location["id"][1:]), frozenset(streets), id in whole, own)
+                places.setdefault(id, []).append(place)
+    return places
+
+
 def published_rows(published: dict, provider: Provider, keep: Callable[[dict], bool]) -> list[Area]:
     """The rows of a provider's part of the data published before that `keep` selects, as they
     were: for a file of a source that can't be read today, so its places keep yesterday's rows
     and the other files are still updated (raseiniai, jonava)."""
     part = published_part(published, provider)
+    places = _published_places(part) if part else {}
     rows: list[Area] = []
     for row in part["areas"] if part else []:
         area = Area(
@@ -330,6 +360,7 @@ def published_rows(published: dict, provider: Provider, keep: Callable[[dict], b
             interval_days=row.get("intervalDays"),
             files=row.get("files", row["kind"]),
             from_document=row.get("fromDocument", False),
+            listed=places.get(row["id"], []) if row.get("listed") else None,
             from_addresses=row.get("fromAddresses", False),
         )
         # The same id, or it isn't the same row.

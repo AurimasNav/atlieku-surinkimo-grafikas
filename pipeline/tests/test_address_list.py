@@ -4,6 +4,7 @@ import copy
 import dataclasses
 import io
 import json
+import re
 from datetime import date, timedelta
 from functools import cache
 
@@ -14,7 +15,8 @@ from test_parsers import REGISTRY, fixture
 from schedule_pipeline import address_list, build
 from schedule_pipeline.address_list import Address, AddressList
 from schedule_pipeline.build import NEMENCINE, build_dataset, merge_parts
-from schedule_pipeline.model import Area, ParseResult, SourceFile
+from schedule_pipeline.model import Area, ListedPlace, ParseResult, SourceFile
+from schedule_pipeline.registry import Street
 
 HOUSEHOLD = (
     "2026 m gruodis\xa0 \xa0 \xa0 \xa0 2027 m- sausis-birželis mėn  \xa0Buitinių atliekų surinkimo "
@@ -355,10 +357,32 @@ def test_apartment_buildings_stay_a_choice(build_of):
 @pytest.mark.parametrize("kind", ["household", "packaging", "glass"])
 def test_a_village_the_list_does_not_have_keeps_its_row(build_of, kind):
     part, _ = build_of()
-    before = rows(december(), "Blūdikalnis", "Bezdonių", kind)
-    kept = rows(part, "Blūdikalnis", "Bezdonių", kind)
-    assert [row["id"] for row in kept] == [row["id"] for row in before] != []
-    assert all(row["current"] and row["dates"][-1] <= "2026-12-31" for row in kept)
+    [before] = rows(december(), "Blūdikalnis", "Bezdonių", kind)
+    [kept] = rows(part, "Blūdikalnis", "Bezdonių", kind)
+    assert kept["current"] and kept["dates"][-1] == before["dates"][-1] <= "2026-12-31"
+    # Last quarter's row of packaging and glass has many villages: this one gets its own.
+    assert kept["name"] == "Blūdikalnis" and kept["district"] == "Bezdonių"
+    assert (kept["id"] == before["id"]) == (kind == "household")
+
+
+@pytest.mark.parametrize("build_of", [new_year, january])
+def test_a_row_chosen_before_is_gone_where_the_list_has_others(build_of):
+    # The app keeps showing a chosen row while it is current. If it stayed for another village,
+    # the person who chose it here would get no dates of 2027 and wouldn't be asked again.
+    def offered(part):
+        apartments = {a["id"] for a in part["areas"] if a.get("group") == APARTMENTS}
+        result = {}
+        for place in part["locations"]:
+            for schedule in place.get("schedule", {}).values():
+                for id in set(re.findall(r"[hpg]-\w{10}", json.dumps(schedule))) - apartments:
+                    result.setdefault(id, set()).add(place["id"])
+        return result
+
+    before, after = offered(december()), offered(build_of()[0])
+    old = {a["id"] for a in build_of()[0]["areas"] if not a.get("fromAddresses")}
+    assert before.keys() & old
+    for id in before.keys() & old:
+        assert before[id] <= after.get(id, set())
 
 
 def test_no_place_loses_a_waste_type():
@@ -383,6 +407,30 @@ def test_a_garden_community_on_a_route_of_its_own_keeps_it(build_of):
     station = rows(part, "Skersabaliai", "Bezdonių", street="geležinkelio stotis")
     assert any(r.get("fromAddresses") for r in station)
     assert not any("stotis" in r["name"] for r in station)
+
+
+@pytest.mark.parametrize("build_of", [new_year, january])
+def test_a_village_without_a_list_has_the_same_streets_as_before(build_of):
+    # Its rows are published under its own name, some of them for a few streets only: a street
+    # that had no row doesn't get one of those.
+    def shape(part, id, kind):
+        dates = {a["id"]: max(a["dates"], default="") for a in part["areas"]}
+        place = next(p for p in part["locations"] if p["id"] == id)
+        schedule = place.get("schedule", {}).get(kind, {})
+        whole = [schedule["area"]] if "area" in schedule else schedule.get("candidates", [])
+        streets = schedule.get("streets", {}).items()
+        return sorted(dates[i] for i in whole), {s: sorted(dates[i] for i in v) for s, v in streets}
+
+    part, _ = build_of()
+    lists = {a["id"] for a in part["areas"] if a.get("fromAddresses")}
+    checked = 0
+    for place in part["locations"]:
+        for kind, schedule in place.get("schedule", {}).items():
+            if any(id in json.dumps(schedule) for id in lists):
+                continue
+            assert shape(part, place["id"], kind) == shape(december(), place["id"], kind)
+            checked += "streets" in schedule
+    assert checked
 
 
 def test_rows_no_place_needs_are_not_published():
@@ -428,7 +476,8 @@ def test_the_last_pickups_of_a_list_the_next_years_has_replaced():
     published = as_published(january()[0])
     for row in published["areas"]:
         if row["kind"] == "packaging" and row.get("fromAddresses"):
-            row["dates"] = ["2027-12-29" if "Draugystės g. 8," in row["name"] else "2027-12-30"]
+            first = "Draugystės g. 8," in row["name"] or row["name"] == "Bezdonys k."
+            row["dates"] = ["2027-12-29" if first else "2027-12-30"]
     household, (packaging, name), _ = lists()
     packaging.file_name = PACKAGING.replace("2027", "2028")
     part, _ = dataset([household, (packaging, name)], date(2027, 12, 28), published, min_areas={})
@@ -437,6 +486,10 @@ def test_the_last_pickups_of_a_list_the_next_years_has_replaced():
     # A settlement of one schedule, which a row of the 2026 PDF names too.
     [row] = rows(part, "Pikeliškės", "Riešės", "packaging", "Beržų g.")
     assert row["dates"][0] == "2027-12-30" and row["dates"][-1] > "2028-03"
+    # The rows know their places: a name doesn't tell the village from the town.
+    for house_type, last in (("k.", "2027-12-29"), ("mstl.", "2027-12-30")):
+        found = rows(part, "Bezdonys", "Bezdonių", "packaging", house_type=house_type)
+        assert [row["dates"][0] for row in found if row["dates"][-1] > "2028"] == [last]
     # The apartment buildings of 2026 are still a choice of their own.
     assert APARTMENTS in {row.get("group") for row in rows(part, "Arvydai", "Bezdonių")}
 
@@ -444,7 +497,10 @@ def test_the_last_pickups_of_a_list_the_next_years_has_replaced():
 def test_the_first_day_without_published_data():
     part, warnings = dataset(lists() + last_quarter(), YEAR_END, min_areas={})
     assert rows(part, "Blūdikalnis", "Bezdonių") == []
-    assert not any(w.startswith("household: ") and "rows of the schedule" in w for w in warnings)
+    # It would stay so: a warning, or nobody would know.
+    assert [w.partition(";")[0] for w in warnings if "no schedule before" in w] == [
+        "household: no schedule before the list of addresses found"
+    ]
 
 
 # --- two lists, a quarter each ---------------------------------------------------------
@@ -510,6 +566,74 @@ def test_from_the_first_day_of_the_list_only_its_dates_count():
     address_list.join(parsed, REGISTRY, NEMENCINE.provider, pytest.fail)
     [row] = listed.areas
     assert row.id == old.id and row.dates == {date(2027, 1, 2), JAN}
+
+
+def test_the_row_before_is_the_one_all_the_streets_had():
+    schedule = {"candidates": ["a", "b"], "streets": {"s1": ["a"], "s2": ["a", "b"], "s3": ["b"]}}
+
+    def before(*streets, apartments=()):
+        return address_list._row_before(schedule, frozenset(streets), set(apartments))
+
+    assert before("s1", "s2") == "a"
+    assert before("s1", "s3") is None
+    # Two rows, and nothing says which one: neither.
+    assert before("s2") is None
+    # A street the schedule didn't name had the rows of the settlement.
+    assert before("s1", "s9") == "a" and before("s9") is None
+    # An apartment building's row isn't the houses'.
+    assert before("s2", apartments=["b"]) == "a"
+    assert before(apartments=["a"]) == "b" and before() is None
+
+
+def test_the_newest_older_file_counts():
+    def old(name, day):
+        area = Area("household", name, district="Bezdonių", group=HOUSES, dates={day})
+        return SourceFile("household", name, ""), ParseResult([area])
+
+    summer, autumn = old("Blūdikalnis", date(2026, 9, 1)), old("Blūdikalnis ", date(2026, 12, 1))
+    summer[1].areas[0].weekday = "Antradienis"
+    summer[1].areas[0].name = "Blūdikalnis (visi)"
+    listed = AddressList([], addresses=[address("", "1", JAN, settlement="Aleksandravo k.")])
+    parsed = [autumn, summer, (SourceFile("household", "new", ""), listed)]
+    ids, _ = address_list.join(parsed, REGISTRY, NEMENCINE.provider, pytest.fail)
+    assert ids == {a.id for a in autumn[1].areas} and not summer[1].areas
+
+
+def test_only_rows_in_force_of_another_schedule_come_from_the_published_data():
+    asked = []
+    listed = AddressList([], addresses=[address("Ryto g.", "1", JAN)])
+    parsed = [(SourceFile("packaging", "", ""), listed)]
+    address_list.join(parsed, REGISTRY, NEMENCINE.provider, lambda keep: asked.append(keep) or [])
+    [keep] = asked
+    row = {"kind": "packaging", "current": True}
+    assert keep(row)
+    assert not keep({**row, "current": False}) and not keep({**row, "fromAddresses": True})
+    assert not keep({**row, "kind": "glass"})
+
+
+def test_streets_by_the_register():
+    places = address_list._Places(REGISTRY, NEMENCINE.provider)
+    village = next(s for s in REGISTRY.settlements if s.name == "Tarandė")
+    twins = dataclasses.replace(
+        village,
+        code=1,
+        streets=[
+            Street(1, "Liepų", "g."),
+            Street(2, "Liepų", "g."),
+            Street(3, "Adomo Mickevičiaus", "g."),
+        ],
+    )
+    # Two of one name: not one of them at random. An initial can only be the full name.
+    assert places.street(twins, "Liepų g.") is None
+    assert places.street(twins, "A. Mickevičiaus g.").code == 3
+
+
+def test_a_row_read_twice_knows_its_places():
+    plain = Area("packaging", "Tarandė", district="Avižienių", dates={JAN})
+    known = Area("packaging", "Tarandė", district="Avižienių", dates={FEB})
+    known.listed, known.from_addresses = [ListedPlace(38686)], True
+    [row] = build.merge_areas([plain, known])
+    assert row.dates == {JAN, FEB} and row.listed and row.from_addresses
 
 
 def test_without_a_list_nothing_changes():

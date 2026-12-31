@@ -13,8 +13,9 @@ from test_parsers import REGISTRY, all_sources, fixture
 
 from schedule_pipeline import build, nemezio, status
 from schedule_pipeline.build import NEMENCINE, NEMEZIO, Source, ValidationError, build_dataset
+from schedule_pipeline.handover import hand_over
 from schedule_pipeline.locations import garden_label, split_places
-from schedule_pipeline.model import SourceFile
+from schedule_pipeline.model import Area, ParseResult, SourceFile
 
 HOUSEHOLD = "Grafikas mišrių 2026 (10-12).xlsx - 2026 (10-12).pdf"
 PACKAGING = "Grafikas pakuočių 2026 (10-12).xlsx - 2026 (10-12).pdf"
@@ -326,6 +327,66 @@ def test_no_place_loses_a_pickup_of_the_last_day():
         }
 
     assert last_day(before) and last_day(before) <= last_day(after)
+
+
+OLD, NEW, LATER = date(2026, 12, 31), date(2027, 1, 7), date(2027, 1, 14)
+
+
+def handed(old, new, today=date(2026, 12, 30)):
+    """The dates of the new rows, the old rows left and those that stay in force, by name."""
+
+    def result(rows):
+        return SourceFile("household", "", ""), ParseResult(
+            [Area("household", n, district="Rukainių", group=g, dates=set(d)) for n, g, d in rows]
+        )
+
+    parsed = [result(old), result(new)]
+    names = {a.id: a.name for a in parsed[0][1].areas}
+    stay = hand_over(parsed, REGISTRY, NEMEZIO.provider, today)
+    after = [{(a.name, a.group): a.dates for a in r.areas} for _, r in parsed]
+    return after[1], [name for name, _ in after[0]], sorted(names[id] for id in stay)
+
+
+HOUSES, APARTMENTS = "Individualūs namai", "Daugiabučiai namai"
+
+
+def test_a_street_with_a_new_row_of_its_own_takes_the_last_pickup_too():
+    new = [("Rukainiai", HOUSES, [NEW]), ("Rukainiai (Ateities g.)", HOUSES, [LATER])]
+    after, left, stay = handed([("Rukainiai", HOUSES, [OLD])], new)
+    assert after == {
+        ("Rukainiai", HOUSES): {OLD, NEW},
+        ("Rukainiai (Ateities g.)", HOUSES): {OLD, LATER},
+    }
+    assert left == stay == []
+
+
+def test_houses_and_apartment_buildings_hand_over_apart():
+    sooner = date(2026, 12, 30)
+    old = [("Rukainiai", HOUSES, [OLD]), ("Rukainiai", APARTMENTS, [sooner])]
+    new = [("Rukainiai", HOUSES, [NEW]), ("Rukainiai", APARTMENTS, [LATER])]
+    after, left, _ = handed(old, new)
+    assert after == {("Rukainiai", HOUSES): {OLD, NEW}, ("Rukainiai", APARTMENTS): {sooner, LATER}}
+    assert left == []
+
+
+def test_the_old_row_of_a_place_the_new_file_lacks_stays_until_its_schedule_ends():
+    old = [("Rukainiai", HOUSES, [OLD]), ("Juodiškės", HOUSES, [OLD])]
+    new = [("Rukainiai", HOUSES, [NEW])]
+    assert handed(old, new)[1:] == (["Juodiškės"], ["Juodiškės"])
+    # Its last day has passed: it isn't in force any more.
+    assert handed(old, new, today=date(2027, 1, 1))[2] == []
+
+
+def test_from_its_first_day_only_the_new_file_counts():
+    after, _, _ = handed([("Rukainiai", HOUSES, [OLD, LATER])], [("Rukainiai", HOUSES, [NEW])])
+    assert after == {("Rukainiai", HOUSES): {OLD, NEW}}
+
+
+def test_a_title_above_the_mixed_waste_table_is_read_too(monkeypatch):
+    # The company's packaging file was printed that way, its mixed waste not yet.
+    monkeypatch.setattr(nemezio, "_above_the_table", lambda page: "2028 m. sausio - kovo mėnesių")
+    result = nemezio.parse_household(fixture("nemezio-household-2027-q1.pdf"), "buitinių.pdf")
+    assert {d.year for a in result.areas for d in a.dates} == {2028}
 
 
 def test_unknown_day_format_fails_loudly():

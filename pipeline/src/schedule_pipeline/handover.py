@@ -68,7 +68,9 @@ def hand_over(
             dates_of[row.id] |= {d for d in row.dates if d < start}
         shared: dict[str, set[date]] = {}
         for slot, ids in will_be.items():
-            for before in was.get(slot, ()):
+            # A street with a row of its own now had the row of the whole place before.
+            place, _, group = slot
+            for before in was.get(slot) or was.get((place, "", group), ()):
                 for id in ids:
                     dates = dates_of[before]
                     shared[id] = shared[id] & dates if id in shared else set(dates)

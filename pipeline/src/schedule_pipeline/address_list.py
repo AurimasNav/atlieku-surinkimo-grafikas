@@ -26,9 +26,9 @@ Without that, an apartment building would get the days of the houses around it w
 from __future__ import annotations
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 from .dates import WEEKDAY_NAMES, assign_years, find_year, parse_days, parse_month
@@ -315,13 +315,11 @@ def _rows(kind: Kind, lists: list[AddressList], places: _Places) -> list[str]:
             place = []
             if settlement:
                 keys = {street for street, _ in group if street}
-                variants = {k: labels[where][k] for k in keys if k.startswith("v")}
-                one = len(schedules) == 1
-                place = [
-                    ListedPlace(settlement.code, None)
-                    if one
-                    else ListedPlace(settlement.code, frozenset(keys), variants)
-                ]
+                # Of several rows each is a choice for the streets the list doesn't have.
+                place = [ListedPlace(settlement.code)]
+                if len(schedules) > 1:
+                    variants = {k: labels[where][k] for k in keys if k.startswith("v")}
+                    place = [ListedPlace(settlement.code, frozenset(keys), labels=variants)]
             name = base
             if len(schedules) > 1:
                 name += f" ({_name(group, labels[where], split)})"
@@ -361,14 +359,14 @@ def _all(schedule: dict) -> set[str]:
     return _whole(schedule).union(*schedule.get("streets", {}).values())
 
 
-def _row_before(schedule: dict, streets: frozenset[str] | None, apartments: set[str]) -> str | None:
-    """The one row that all these streets had, or the whole settlement (None). A street that had
-    none doesn't count."""
+def _row_before(schedule: dict, streets: frozenset[str], apartments: set[str]) -> str | None:
+    """The one row that all these streets had, or without streets the whole settlement. A street
+    that had none doesn't count."""
     by_street = schedule.get("streets", {})
     places = (
-        [_all(schedule)]
-        if streets is None
-        else [set(by_street.get(street, _whole(schedule))) for street in streets]
+        [set(by_street.get(street, _whole(schedule))) for street in streets]
+        if streets
+        else [_all(schedule)]
     )
     rows = [ids - apartments for ids in places if ids - apartments]
     common = set.intersection(*rows) if rows else set()
@@ -380,9 +378,14 @@ def _keep_before(
     rows: list[Area],
     registry: Registry,
     provider: Provider,
+    places: _Places,
 ) -> list[Area]:
     """The rows of the schedule before the lists that are still needed. The list's rows get the
-    dates from before its first one, where all their streets had the same row in that schedule."""
+    dates from before its first one, where all their streets had the same row in that schedule.
+
+    A row that also served places the list has now is replaced by a row for each settlement that
+    still needs it. Under its old id it would stay in force for everyone who once chose it, and
+    the app would go on showing it instead of the list's."""
     before: dict[str, list[Area]] = defaultdict(list)
     for row in rows:
         before[row.id].append(row)
@@ -390,8 +393,11 @@ def _keep_before(
     apartments = {id for id, same in before.items() if same[0].group == APARTMENTS}
     locations, _ = build_locations(registry, rows, provider)
     schedules = {int(place["id"][1:]): place.get("schedule", {}) for place in locations}
-    needed: set[str] = set()
+    labels = {int(place["id"][1:]): dict(place.get("streets", [])) for place in locations}
+    kept: list[Area] = []
     for kind, results in lists.items():
+        needed: dict[str, set[int]] = defaultdict(set)
+        elsewhere: set[str] = set()
         areas = [area for result in results for area in result.areas]
         start = min(d for area in areas for d in area.dates)
         listed: dict[int, set[date]] = defaultdict(set)
@@ -403,16 +409,55 @@ def _keep_before(
                     area.dates |= {d for d in dates[was] if d < start}
         for code, by_kind in schedules.items():
             schedule = by_kind.get(kind, {})
-            if code not in listed:
-                needed |= _all(schedule)
-                continue
-            beside = _all(schedule) & apartments
-            for street, ids in schedule.get("streets", {}).items():
+            stay = _all(schedule)
+            if code in listed:
                 # A garden community, which has no street of the register: "S/B Žalesėlis".
-                if street.startswith("v"):
-                    beside |= {id for id in ids if dates[id] and max(dates[id]) not in listed[code]}
-            needed |= beside
-    return [row for id in before if id in needed for row in before[id]]
+                gardens: set[str] = set()
+                streets: set[str] = set()
+                for street, ids in schedule.get("streets", {}).items():
+                    (gardens if street.startswith("v") else streets).update(ids)
+                own = {id for id in gardens if dates[id] and max(dates[id]) not in listed[code]}
+                stay = (stay & apartments) | own
+                elsewhere |= streets | (_all(schedule) - stay)
+            for id in sorted(stay):  # the same names every day (_own_rows)
+                needed[id].add(code)
+        names: Counter[tuple[int, str]] = Counter()
+        for id, codes in needed.items():
+            if id in elsewhere - apartments:
+                for code in sorted(codes):
+                    kept += _own_rows(
+                        before[id], code, schedules[code][kind], labels[code], places, names
+                    )
+            else:
+                kept += before[id]
+    return kept
+
+
+def _own_rows(
+    rows: list[Area],
+    code: int,
+    schedule: dict,
+    labels: dict[str, str],
+    places: _Places,
+    names: Counter[tuple[int, str]],
+) -> list[Area]:
+    """A row of the schedule before for one settlement on its own: "Blūdikalnis", with the
+    streets where only some of them had it. A second one of that name is "Blūdikalnis (2)": they
+    are different routes (`names`: how many each name has)."""
+    settlement = places.settlements[code]
+    streets = {s for s, ids in schedule.get("streets", {}).items() if rows[0].id in ids}
+    name = places.name(settlement)
+    if streets:
+        name += f" ({', '.join(sorted((labels[s] for s in streets), key=fold))})"
+    names[code, name] += 1
+    if (count := names[code, name]) > 1:
+        name += f" ({count})"
+    own = {s: labels[s] for s in streets if s.startswith("v")}
+    place = ListedPlace(code, frozenset(streets), rows[0].id in _whole(schedule), own)
+    return [
+        replace(row, name=name, district=settlement.district, dates=set(row.dates), listed=[place])
+        for row in rows
+    ]
 
 
 def join(
@@ -443,6 +488,7 @@ def join(
         warnings += _rows(kind, results[kind], places)
 
     rows: list[Area] = []
+    newest: dict[Kind, ParseResult] = {}
     for kind in lists:
         files = [
             result
@@ -451,22 +497,33 @@ def join(
         ]
         # The newest one: a quarter ago's rows are the same places on other days.
         ends = [max((d for a in r.areas for d in a.dates), default=date.min) for r in files]
-        text = files[ends.index(max(ends))].areas if files else []
-        if not files:
-            text = published(
-                lambda row, kind=kind: (
-                    row["kind"] == kind and row.get("current") and not row.get("fromAddresses")
+        if files:
+            newest[kind] = files[ends.index(max(ends))]
+        else:
+            newest[kind] = ParseResult(
+                published(
+                    lambda row, kind=kind: (
+                        row["kind"] == kind and row.get("current") and not row.get("fromAddresses")
+                    )
                 )
             )
-            if text:
+            if newest[kind].areas:
                 source = SourceFile(kind=kind, url="", file_name=f"{kind} before")
-                parsed.append((source, ParseResult(text)))
-        rows += text
-    kept = _keep_before(results, rows, registry, provider)
+                parsed.append((source, newest[kind]))
+        if not newest[kind].areas:
+            # They would stay away for good: nothing else has these rows any more.
+            warnings.append(
+                f"{kind}: no schedule before the list of addresses found; places and apartment "
+                "buildings it doesn't have are left out"
+            )
+        rows += newest[kind].areas
+    kept = _keep_before(results, rows, registry, provider, places)
     ids = {row.id for row in kept}
     for kind in lists:
         for file, result in parsed:
-            if file.kind == kind and not isinstance(result, AddressList):
+            if result is newest[kind]:
+                result.areas = [row for row in kept if row.kind == kind]
+            elif file.kind == kind and not isinstance(result, AddressList):
                 result.areas = [area for area in result.areas if area.id in ids]
         if count := len({row.id for row in kept if row.kind == kind}):
             warnings.append(

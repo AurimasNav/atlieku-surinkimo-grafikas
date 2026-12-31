@@ -383,8 +383,7 @@ def household_clauses(
 def listed_places(
     registry: Registry, area: Area, variants: dict[int, dict[str, str]]
 ) -> list[tuple[Settlement, Clause]]:
-    """The places of a row joined from a list of addresses (address_list.py). In a settlement
-    with several rows each is also a choice for the streets the list doesn't have."""
+    """The places of a row that knows them (address_list.py)."""
     settlements = {s.code: s for s in registry.settlements}
     found = []
     for place in area.listed or []:
@@ -392,26 +391,22 @@ def listed_places(
         variants[settlement.code].update(place.labels)
         if place.streets:
             found.append((settlement, Clause(area.id, set(place.streets))))
-        found.append((settlement, Clause(area.id, None)))
+        if place.whole:
+            found.append((settlement, Clause(area.id, None)))
     return found
 
 
 def newest_list(clauses: list[Clause], areas: dict[str, Area]) -> list[Clause]:
     """What applies to a settlement that a list of addresses has (address_list.py): the list's
-    rows, before those of last year's list (read by their names) and any other schedule's. Next
-    to them only what a list of private houses leaves out: apartment buildings, and a garden
-    community the older rows name, which has no street of the register."""
-
-    def rank(clause: Clause) -> int:
-        area = areas[clause.area_id]
-        return 2 if area.listed is not None else 1 if area.from_addresses else 0
+    rows. Next to them only what a list of private houses leaves out: apartment buildings, and a
+    garden community the older rows name, which has no street of the register."""
 
     def beside(clause: Clause) -> bool:
         garden = clause.streets and all(key.startswith("v") for key in clause.streets)
         return areas[clause.area_id].group == "Daugiabučiai namai" or bool(garden)
 
-    best = max(map(rank, clauses), default=0)
-    return [c for c in clauses if rank(c) == best or (rank(c) == 0 and beside(c))]
+    listed = any(areas[c.area_id].from_addresses for c in clauses)
+    return [c for c in clauses if not listed or areas[c.area_id].from_addresses or beside(c)]
 
 
 def listed_clauses(
@@ -2054,9 +2049,7 @@ def build_locations(
             ]
             if area.kind == "household" and (district := index.district(area.district or "")):
                 served.add(district)
-        elif area.kind == "household" or area.district:
-            # With an eldership of its own, a row of the other waste types is a list of
-            # addresses' published before (address_list.py), named like a household row.
+        elif area.kind == "household":
             found = household_clauses(index, area, variants)
             if area.district and (district := index.district(area.district)):
                 served.add(district)

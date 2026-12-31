@@ -36,8 +36,10 @@ class ListedPlace:
     """What a row has of a settlement, by the register's codes (address_list.py)."""
 
     settlement: int
-    # Street keys (locations.street_key); None: all of it.
-    streets: frozenset[str] | None
+    # Street keys (locations.street_key).
+    streets: frozenset[str] = frozenset()
+    # Also for the streets that no row names: all of the settlement, or a choice there.
+    whole: bool = True
     # The names of its streets that the register doesn't have, by their keys.
     labels: dict[str, str] = field(default_factory=dict, compare=False)
 
@@ -75,9 +77,11 @@ class Area:
     # build knows whose rows to keep when this year's file is gone (build.LastDates).
     # No part of the row's id. Published when it isn't the kind alone.
     files: str | None = field(default=None, compare=False, repr=False)
-    # Joined from a list of addresses (address_list.py), whose rows know their places: `listed`,
-    # empty for a settlement the register doesn't have. Published, so that yesterday's rows of a
-    # list aren't taken for the schedule before it; no part of the id.
+    # A row that knows its places (address_list.py), so they aren't read from its name; empty for
+    # a settlement the register doesn't have. Only that it does is published: the places are read
+    # back from the published ones (build.published_rows). `from_addresses`: joined from a list of
+    # addresses; published, so that yesterday's rows of a list aren't taken for the schedule
+    # before it. Neither is a part of the id.
     listed: list[ListedPlace] | None = field(default=None, compare=False, repr=False)
     from_addresses: bool = field(default=False, compare=False, repr=False)
 
@@ -106,6 +110,8 @@ class Area:
             data["files"] = self.files
         if self.from_document:
             data["fromDocument"] = True
+        if self.listed is not None:
+            data["listed"] = True
         if self.from_addresses:
             data["fromAddresses"] = True
         return data
