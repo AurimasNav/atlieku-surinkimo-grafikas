@@ -628,14 +628,14 @@ def test_an_apartment_buildings_row_by_street_keeps_its_id():
         Area("household", "Tarandė", district="Avižienių", group=HOUSES, dates={date(2026, 12, 1)}),
         Area(
             "household",
-            "Tarandės k. (Ryto g.)",
+            "Tarandės k. (Kelpių g.)",
             district="Avižienių",
             group=APARTMENTS,
             dates={date(2026, 12, 2)},
         ),
     ]
     ids = [row.id for row in old]
-    listed = AddressList([], addresses=[address("Ryto g.", "1", JAN)])
+    listed = AddressList([], addresses=[address("Kelpių g.", "1", JAN)])
     parsed = [
         (SourceFile("household", "old", ""), ParseResult(old)),
         (SourceFile("household", "new", ""), listed),
