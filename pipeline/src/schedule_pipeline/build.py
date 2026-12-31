@@ -469,8 +469,12 @@ class LastDates:
         for group, rows in sorted(gone.items()):
             end = starts[group] - timedelta(days=1)
             last = max((d for a in rows for d in a.dates if self.today <= d <= end), default=None)
-            if last is None:
-                continue  # none of them has a pickup left before the next file's
+            if last is None:  # none of them has a pickup left before the next file's
+                if group in ahead and self._misses_pickups(parsed, group, starts[group]):
+                    warnings.append(
+                        f"{group}: no schedule for today; the next starts on {starts[group]}"
+                    )
+                continue
             for area in rows:
                 recent = {d for d in area.dates if d <= end}
                 if area.dates and not recent:
@@ -486,6 +490,24 @@ class LastDates:
                 f"pickups of its {len(rows)} rows until {last} {LAST_DATES_KEPT}"
             )
         return warnings
+
+    def _misses_pickups(
+        self, parsed: list[tuple[SourceFile, ParseResult]], group: str, start: date
+    ) -> bool:
+        """Whether a file between the last one and the next is missing: there is time for two
+        pickups until the next one starts. For one there can be, days after the last pickup."""
+        intervals = sorted(
+            days
+            for file, result in parsed
+            if file.file_group == group
+            for area in result.areas
+            if (days := interval_days(area.dates))
+        )
+        return (
+            bool(intervals)
+            and not _is_season(group, start)
+            and (start - self.today).days > 2 * intervals[len(intervals) // 2]
+        )
 
     def _file(self, like: SourceFile, group: str, periods: list[_Period], end: date) -> SourceFile:
         """The file that stands in until `end`: of its group and this year, after any file of it

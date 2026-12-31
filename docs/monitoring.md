@@ -573,7 +573,10 @@ Nobody has to act on it, so it is never new. If the data published before can't 
 provider's build fails rather than drop the pickups, and yesterday's data is kept. A schedule that
 starts later and has no rows published before gives a new warning ("packaging: no schedule until
 2027-01-01, and none was published before"), on that day only: the next day the next file's rows are
-the ones published before.
+the ones published before. A schedule with no file for today and no pickup left to keep gives a
+new warning every day ("packaging: no schedule for today; the next starts on 2027-07-01") while
+there is time for more than two of its pickups before the next file starts: the file between them is
+missing or wasn't found.
 
 Not covered within a year, only at its turn: Jurbarko r.'s packaging (a file per quarter in 2027)
 and Panevėžio r.'s mixed waste (January-July in 2027). Their readers take one file per year of each

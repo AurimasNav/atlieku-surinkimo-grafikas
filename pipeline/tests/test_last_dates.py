@@ -388,6 +388,33 @@ def test_a_waste_type_that_moves_to_another_file_within_a_year():
     assert [w.split(":")[0] for w in kept(warnings)] == ["glass"]
 
 
+def test_a_quarter_without_a_file_is_said_until_it_is_nearly_over():
+    # January-March's file has ended and the page has July-September's: April-June's is missing.
+    fortnightly = "2027-07-06", "2027-07-20", "2027-08-03"
+    summer = date(2027, 7, 1), date(2027, 9, 30)
+    said = ["packaging: no schedule for today; the next starts on 2027-07-01"]
+
+    def warnings(today, before, *days, kind="packaging"):
+        parsed = [quarter(summer, *(days or fortnightly), kind=kind)]
+        found = stood_in(parsed, lambda: before, today)
+        assert found[0] == {}
+        return found[1]
+
+    # The day after, the rows published before are those of the next file: still said.
+    following = published(area("packaging", "Beržų k.", *fortnightly))
+    for before in (first_quarter(), following):
+        assert warnings(date(2027, 4, 5), before) == said
+        assert warnings(date(2027, 6, 2), before) == said
+        # Time for one pickup, or two: none need be missing.
+        assert warnings(date(2027, 6, 3), before) == []
+    assert not status.routine(said[0])
+    # Collected every two months, or once: nothing says that a pickup is missing.
+    assert warnings(date(2027, 4, 5), following, "2027-07-06", "2027-09-07") == []
+    assert warnings(date(2027, 4, 5), following, "2027-07-06") == []
+    green = published(area("green", "Beržų k.", *fortnightly))
+    assert warnings(date(2027, 4, 5), green, kind="green") == []
+
+
 def test_a_season_that_hasnt_started_misses_nothing():
     season = date(2027, 4, 1), date(2027, 11, 30)
     others = published(area("household", "Beržų k.", "2027-03-29"))
