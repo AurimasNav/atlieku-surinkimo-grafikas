@@ -253,7 +253,9 @@ waste, November 2026 to April 2027), `pakuotes-2026.pdf`
 "2026_metu_plastiko__popieriaus__metalo__stiklo_pakuociu_surinkimo_is_individualiu_konteineriu_grafikas__atsisiusti_PDF_-1.pdf"
 (packaging and glass, 2026) and `maisto-2026-11-2027-04.pdf`
 "Maisto_atlieku_isvezimo_grafikas_2026-2027m_.pdf" (food waste) (`test_ignalina.COPIES`). With
-the Address Register extract for Ignalinos r. of the same day.
+the Address Register extract for Ignalinos r. of the same day. `pakuociu-2027.html` is the
+packaging page on 2026-12-31, with 2027's file in place of 2026's, and `pakuotes-2027.pdf` that
+file, "Pakuociu_grafikas_2027_metams-13.pdf".
 
 `elektrenai/` has the schedule pages of UAB "Elektrėnų komunalinis ūkis" (Elektrėnų sav.) on
 eku.lt, downloaded on 2026-11-22 (line endings made LF) and named after their titles: `grafikai.html`

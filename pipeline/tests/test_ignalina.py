@@ -36,10 +36,15 @@ def page_files(url):
 (MIXED,), _ = page_files(ignalina.PAGES[0])
 (PACKAGING,), _ = page_files(ignalina.PAGES[1])
 (FOOD,), _ = page_files(ignalina.PAGES[2])
+# The packaging page on 31 December 2026, with 2027's file in place of 2026's, and that file.
+(PACKAGING_2027,), _ = ignalina.find_files(
+    fixture("ignalina/pakuociu-2027.html").decode("utf-8"), ignalina.PAGES[1]
+)
+COPIES_2027 = {"Pakuociu_grafikas_2027_metams-13.pdf": "pakuotes-2027.pdf"}
 
 
 def content(file):
-    return fixture(f"ignalina/{COPIES[file.file_name]}")
+    return fixture(f"ignalina/{(COPIES | COPIES_2027)[file.file_name]}")
 
 
 def test_page_failure_uses_one_complete_copy_but_a_missing_pdf_still_fails(monkeypatch, tmp_path):
@@ -71,6 +76,21 @@ def test_page_failure_uses_one_complete_copy_but_a_missing_pdf_still_fails(monke
     )
     with pytest.raises(OSError, match="404"):
         ignalina.download(TODAY, 31)
+
+
+def test_the_committed_copy_can_be_built(monkeypatch, copy_day):
+    """The copy in pipeline/data, as the daily job reads it when a page doesn't answer (it is
+    refreshed, so only that it builds: build_dataset checks the counts)."""
+
+    def refused(url, timeout=0):
+        raise OSError("HTTP Error 404: Not Found")
+
+    monkeypatch.setattr(ignalina.http, "get", refused)
+    today = copy_day(snapshot.IGNALINA_COPY_DIR)
+    files, warnings = ignalina.download(today, 31)
+    assert "used the copy from" in warnings[0]
+    assert {f.kind for f, _ in files} >= set(ignalina.REQUIRED)
+    build_dataset(files, REGISTRY, today, 31, ignalina.SOURCE)
 
 
 def parsed(file):
@@ -311,6 +331,92 @@ def test_packaging_and_glass_of_2026():
     assert kazitiskis.dates == {date(2026, 6, 17), date(2026, 10, 15)}
 
 
+def test_packaging_and_glass_of_2027():
+    # "Atliekų rūšis | Sausis ... Gruodis" for "MĖNUO | 01 ... 12", "Plastikas, Popierius, Metalas"
+    # for "POP/PLAST/M".
+    assert (PACKAGING_2027.start, PACKAGING_2027.end) == (date(2027, 1, 1), date(2027, 12, 31))
+    result = parsed(PACKAGING_2027)
+    kinds = Counter(a.kind for a in result.areas)
+    assert kinds == {"packaging": 62, "glass": 62} and result.warnings == []
+
+    def dates(start, kind):
+        rows = [a for a in result.areas if a.kind == kind and a.name.startswith(start)]
+        assert len(rows) == 1
+        return sorted((d.month, d.day) for d in rows[0].dates)
+
+    # The town by its streets: the last Tuesday of the month, and glass twice a year.
+    town = "Ignalinos m.: Agarinio g., Ažušilės g., Budrių g., "
+    assert dates(town, "packaging") == [
+        *[(1, 26), (2, 23), (3, 30), (4, 27), (5, 25), (6, 29)],
+        *[(7, 27), (8, 31), (9, 28), (10, 26), (11, 30), (12, 28)],
+    ]
+    assert dates(town, "glass") == [(4, 28), (9, 29)]
+    # Its label over two rows, with the days in the second ("Plastikas," | "Popierius, Metalas" |
+    # days) and glass's in a row without a label.
+    start = "Ignalinos sen.: Ceikinėliai, "
+    assert dates(start, "packaging")[:4] == [(1, 7), (2, 4), (3, 4), (4, 1)]
+    assert dates(start, "glass") == [(5, 28), (9, 23)]
+    # The days between the label's two rows ("Plastikas," | "" and days | "Popierius, Metalas").
+    start = "Kazitiškio sen.: Kazitiškis, "
+    assert dates(start, "packaging")[:4] == [(1, 12), (2, 9), (3, 9), (4, 13)]
+    assert dates(start, "glass") == [(6, 16), (10, 21)]
+    # As printed, where the villages next to it have a pickup: none in October.
+    assert [m for m, _ in dates("Mielagėnų sen.: Ryžiškė, ", "packaging")] == [
+        *[1, 3, 5, 6, 7, 8, 9, 11, 12]
+    ]
+
+
+class _Table:
+    bbox = (0, 0, 1, 1)
+
+    def __init__(self, rows):
+        self.rows = rows
+
+    def extract(self):
+        return self.rows
+
+
+class _Pdf:
+    """A packaging file of 2027: the rows of labels and days of each of its places."""
+
+    def __init__(self, places, header="Atliekų rūšis"):
+        months = "Sausis Vasaris Kovas Balandis Gegužė Birželis Liepa Rugpjūtis Rugsėjis Spalis"
+        table = [
+            ["PAKUOČIŲ SURINKIMO 2027 METŲ GRAFIKAS*", *[None] * 13],
+            ["DŪKŠTO SENIŪNIJA", header, *months.split(), "Lapkritis", "Gruodis"],
+        ]
+        for name, rows in places.items():
+            for i, (label, *days) in enumerate(rows):
+                table.append([None if i else name, label, *days, *[""] * (12 - len(days))])
+        page = _Page("")
+        page.find_tables = lambda: [_Table(table)]
+        self.pages = [page]
+
+
+def test_the_rows_of_a_waste_type():
+    def read(*rows, header="Atliekų rūšis"):
+        _, (block,), _ = ignalina._read(_Pdf({"Medeišiai": rows}, header), PACKAGING_2027)
+        return {kind: sorted(d.isoformat() for d in days) for kind, days in block.dates.items()}
+
+    whole = "Plastikas,\nPopierius, Metalas"
+    expected = {"packaging": ["2027-01-18"], "glass": ["2027-02-15"]}
+    glass = ("Stiklas", "", "15")
+    assert read((whole, "18"), glass) == expected
+    assert read(("Plastikas,",), ("Popierius, Metalas", "18"), glass) == expected
+    assert read(("Plastikas,",), ("", "18"), ("Popierius, Metalas",), glass) == expected
+    # Days of plastic and of paper apart: not one schedule.
+    with pytest.raises(ValueError, match="two rows of packaging days for 'Medeišiai'"):
+        read(("Plastikas,", "18"), ("Popierius, Metalas", "", "15"), glass)
+    with pytest.raises(ValueError, match="a row of no waste type we read: 'Tekstilė'"):
+        read((whole, "18"), ("Tekstilė", "15"))
+    with pytest.raises(ValueError, match="above the first section"):
+        read((whole, "18"), header="Kiekis")
+    # Days above a place's first label: not those of the last label of the place before it.
+    before_the_label = {"Medeišiai": [(whole, "18")], "Čižiūnai": [("", "18"), (whole,), glass]}
+    with pytest.raises(ValueError, match="days of no waste type: 'Čižiūnai'"):
+        ignalina._read(_Pdf(before_the_label), PACKAGING_2027)
+
+
 def test_food_waste_from_november_to_april():
     result = parsed(FOOD)
     assert [a.name for a in result.areas] == [
@@ -358,6 +464,9 @@ def test_the_packaging_file_linked_as_mixed_waste_fails():
     other = schedule_file("household", date(2026, 1, 1), date(2026, 12, 31), PACKAGING.file_name)
     with pytest.raises(ValueError, match="above the first section"):
         ignalina.parse_file(other, content(PACKAGING))
+    other = schedule_file("household", date(2027, 1, 1), date(2027, 12, 31), "x.pdf")
+    with pytest.raises(ValueError, match="for the months"):
+        ignalina.parse_file(other, content(PACKAGING_2027))
 
 
 def test_too_few_rows_fail(monkeypatch):
@@ -378,6 +487,11 @@ def test_too_few_rows_fail(monkeypatch):
             lambda: ignalina._months(["Lapkritis", "Gruodis", "Pastaba"], "household", "here"),
             "for the months",
         ),
+        (
+            lambda: ignalina._months(["Atliekų rūšis", "Sausis", "Pastaba"], "packaging", "here"),
+            "for the months",
+        ),
+        (lambda: ignalina._months(["MĖNUO", "01", "Vasaris"], "packaging", "here"), "the months"),
     ],
 )
 def test_cells_we_don_t_know_fail(call, message):
@@ -413,6 +527,7 @@ def test_notes_next_to_the_tables():
         "Klientai konsultuojami tel.: +370 665 94 192; +370 386 52 107\n"
         "Konteineriai turi būti išstatyti prie važiuojamosios kelio dalies iki 7 val. ryto.\n"
         "*Grafikas gali būti koreguojamas dėl nenumatytų aplinkybių.\n"
+        "Pastaba: Dėl techninių gedimų neaptarnautą konteinerį prašome gyventojų palikti\n"
     )
     assert ignalina._notes(_Page(usual), [], "file.pdf") == []
     changed = usual + "Gruodžio 24 d. atliekos bus surenkamos gruodžio 23 d.\n"
@@ -643,6 +758,54 @@ def test_next_year_s_packaging_continues_this_year_s():
     assert ignalina.combine(files, REGISTRY, date(2026, 12, 20)) == []
     assert following.areas == []
     assert max(by_name(current, VILNIAUS, "packaging").dates) == date(2027, 12, 28)
+
+
+def built(day, before):
+    """The part built from the pages of 31 December 2026: 2027's packaging file alone."""
+    files = [(f, content(f)) for f in (MIXED, PACKAGING_2027, FOOD)]
+    return build_dataset(files, REGISTRY, day, 31, ignalina.SOURCE, before)
+
+
+def test_next_year_s_packaging_in_place_of_this_year_s(part):
+    data, known = part
+    before = merge_parts([(ignalina.PROVIDER, data)])
+    # 31 December: 2026's last pickups were on the 29th, so nothing is lost and nobody has to act.
+    data, warnings = built(date(2026, 12, 31), lambda: before)
+    assert sorted(warnings) == sorted(known)
+    assert all(a["dates"][0] > "2027" for a in data["areas"] if a["kind"] in ("packaging", "glass"))
+    # Every place of 2026's file is in 2027's.
+    for kind in ("packaging", "glass"):
+        then, now = (
+            {loc["id"] for loc in d["locations"] if kind in loc.get("schedule", {})}
+            for d in (before, data)
+        )
+        assert then <= now
+    # The town's streets, two of them of the 2026 file's quarters.
+    for street, start in (
+        ("Vilniaus g.", "Ignalinos m.: Agarinio g., "),
+        ("Smėlio g.", "Ignalinos m.: Alyvų g., "),
+        ("Laisvės g.", "Ignalinos m.: Alyvų g., "),
+    ):
+        assert [n[: len(start)] for n in rows_of(data, "Ignalina", "packaging", street)] == [start]
+    streets = place(data, "Ignalina")["schedule"]["packaging"]["streets"]
+    assert len(streets) == 39 and all(len(rows) == 1 for rows in streets.values())
+
+
+def test_this_year_s_last_packaging_pickups_stay(part):
+    before = merge_parts([(ignalina.PROVIDER, part[0])])
+    # 28 December: two routes still have theirs.
+    data, warnings = built(date(2026, 12, 28), lambda: before)
+    left = {
+        a["name"]: [d for d in a["dates"] if "2026-12-28" <= d < "2027"]
+        for a in data["areas"]
+        if a["kind"] == "packaging"
+    }
+    assert left[VILNIAUS] == ["2026-12-29"] and left[GELEZINKELIO] == ["2026-12-28"]
+    assert not any("no packaging schedule for today" in w for w in warnings)
+    # Without them in the published data they are lost, and the build says so.
+    others = [a for a in before["areas"] if a["kind"] in ("household", "food")]
+    _, warnings = built(date(2026, 12, 28), lambda: {**before, "areas": others})
+    assert "packaging: no schedule for 2026, and none was published before" in warnings
 
 
 def test_a_half_year_that_ends_without_the_next():
