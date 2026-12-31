@@ -425,16 +425,19 @@ page: the page's script asks the site for a year's data (`admin-ajax.php`, with 
 page), every location (a village, a street of Kaišiadorys, a garden community) with its dates
 of mixed waste, packaging, glass and green waste. This year and the next are read, one request
 every 10 seconds (the site's crawl delay): next year's schedules are read the day the site has
-them. Food waste isn't in that data: the company collects it (from November 2026, in one bin
+them. Next year's mixed waste may be on the page as PDFs first (31 December 2026: one of pickups
+every two weeks, one of every four), found by their links' texts and read next to the data. The
+PDFs name fewer places than the data: the others keep their last dates, with a build warning each
+until the data has the year. Food waste isn't in that data: the company collects it (from November 2026, in one bin
 with green waste) in Kaišiadorys, Žiežmariai, Rumšiškės, Gudiena, Pravieniškės, Aviliai and
 Stasiūnai. The page links food waste PDFs by their schedule titles. The winter table prints
 years above the months. The annual table puts the year in the title and lists January through
 December in one header. The build combines matching places across the PDFs, counting shared
 pickup dates once. A PDF the page doesn't link, or that can't be downloaded or read, keeps yesterday's
-food waste rows with a build warning (`ScheduleDataNewWarnings`); the live check of a pull
-request fails instead. A location the Address Register doesn't have in its eldership is a build
+food waste rows with a build warning (`ScheduleDataNewWarnings`), as a mixed waste PDF that can't
+be read keeps the mixed waste rows; the live check of a pull request fails instead. A location the Address Register doesn't have in its eldership is a build
 warning (`ScheduleDataNewWarnings`), as are typos it matched; too few schedules of a kind (under
-200 of mixed waste, packaging or glass), an answer that isn't the year's data, or no schedules
+200 of packaging or glass, 150 of mixed waste), an answer that isn't the year's data, or no schedules
 for either year fail the build, and yesterday's `kaisiadoriu-r/` is kept (`ScheduleDataStale`).
 The schedules are a year at a time: in November 2026 they ended on 31 December (mixed waste;
 packaging 23 December, glass 17 December, green waste 24 December; the food waste PDF runs to 18

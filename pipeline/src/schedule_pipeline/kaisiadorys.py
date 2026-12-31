@@ -1186,8 +1186,8 @@ MUNICIPALITY = maatc.Municipality(
     snapshot.KAISIADORIU_MUNICIPALITY,
     snapshot.KAISIADORIU_REGISTRY_FILE,
     snapshot.KAISIADORIU_ADDRESSES_FILE,
-    # The data has 370 or so rows of each; the mixed waste PDFs of 2027 have 157, and 47 rows of
-    # the places they don't name are kept next to them.
+    # The data has 370 or so rows of each; the mixed waste PDFs of 2027 have 156, all there is if
+    # the site drops the year before while the data has no mixed waste.
     min_areas={"household": 150, "packaging": 200, "glass": 200},
     min_household_places=200,
     min_address_points=10_000,
