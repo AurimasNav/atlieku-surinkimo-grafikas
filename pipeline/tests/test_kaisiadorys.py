@@ -1268,6 +1268,23 @@ def test_locations_without_an_eldership():
     assert [(a.name, a.district) for a in areas] == [*names.values(), ("Pavuolio k.", "Kruonio")]
 
 
+def test_a_location_without_an_eldership_is_its_villages_row(next_year):
+    """ "Kruonio mstl." of the 2027 data goes with the PDFs' row of that name."""
+    answer = json.loads(DATA_2027)
+    answer["data"]["wasteTypes"] = json.loads(DATA)["data"]["wasteTypes"]
+    answer["data"]["locations"].append({"id": 9999, "name": "Kruonio mstl.", "seniunija_name": ""})
+    answer["data"]["schedules"]["9999"] = {"1": {"1": [11]}}
+
+    def ask(url, form):
+        return json.dumps(answer).encode() if form["year"] == "2027" else december_post(url, form)
+
+    data, warnings = december_build(post=ask)
+    before, _ = next_year
+    assert rows(data, place(data, "Kruonis")) == rows(before, place(before, "Kruonis"))
+    assert days(data, place(data, "Kruonis")) == days(before, place(before, "Kruonis"))
+    assert not any("Kruonio mstl." in w for w in warnings)
+
+
 def test_an_eldership_row_of_the_data_isnt_compared_for_places_with_their_own():
     """2027's data names most villages of Kaišiadorių apylinkės and, for the others, the whole
     eldership with other days: only a village's own row can disagree with the PDFs."""
