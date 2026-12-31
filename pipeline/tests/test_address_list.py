@@ -14,7 +14,7 @@ from test_parsers import REGISTRY, fixture
 from schedule_pipeline import address_list, build
 from schedule_pipeline.address_list import Address, AddressList
 from schedule_pipeline.build import NEMENCINE, build_dataset, merge_parts
-from schedule_pipeline.model import ParseResult, SourceFile
+from schedule_pipeline.model import Area, ParseResult, SourceFile
 
 HOUSEHOLD = (
     "2026 m gruodis\xa0 \xa0 \xa0 \xa0 2027 m- sausis-birželis mėn  \xa0Buitinių atliekų surinkimo "
@@ -257,6 +257,11 @@ def test_two_settlements_of_one_name():
         if r.get("fromAddresses")
     ]
     assert (village["name"], town["name"]) == ("Bezdonys k.", "Bezdonys mstl.")
+    # The type decides, also for a line without a street.
+    places = address_list._Places(REGISTRY, NEMENCINE.provider)
+    for kind in ("k.", "mstl."):
+        [found] = places.find("Bezdonių", f"Bezdonių {kind}", set())
+        assert found.abbr == kind
 
 
 def test_a_name_without_its_number():
@@ -483,6 +488,28 @@ def test_an_address_of_one_quarter_that_fits_two_schedules_is_its_own_row():
         "Tarandė (Kelpių g., Lubinų g.)": [JAN, MAY],
     }
     assert joined(third, second)[0] == {"Tarandė (Gailašių g.)": [JAN]}
+
+
+def test_from_the_first_day_of_the_list_only_its_dates_count():
+    # The old schedule's pickup of 2 January stays, the one of 19 January is the list's to give.
+    old = Area(
+        kind="household",
+        name="Aleksandravas",
+        district="Avižienių",
+        group=HOUSES,
+        dates={date(2027, 1, 2), date(2027, 1, 19)},
+    )
+    listed = AddressList(
+        areas=[],
+        addresses=[address("Aleksandravo g.", "11", JAN, settlement="Aleksandravo k.")],
+    )
+    parsed = [
+        (SourceFile("household", "old", ""), ParseResult([old])),
+        (SourceFile("household", "new", ""), listed),
+    ]
+    address_list.join(parsed, REGISTRY, NEMENCINE.provider, pytest.fail)
+    [row] = listed.areas
+    assert row.id == old.id and row.dates == {date(2027, 1, 2), JAN}
 
 
 def test_without_a_list_nothing_changes():
