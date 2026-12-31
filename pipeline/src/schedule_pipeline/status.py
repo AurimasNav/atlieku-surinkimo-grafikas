@@ -301,9 +301,9 @@ def used_the_copy(text: str) -> bool:
 
 
 def routine(text: str) -> bool:
-    """Whether nobody has to act on a warning, whichever day it comes: a site's copy used, or this
-    year's last pickups kept because next year's file has replaced this year's (build.LastDates;
-    no pickup is lost, and it ends with the year). Never new, and never listed as known."""
+    """Whether nobody has to act on a warning, whichever day it comes: a site's copy used, or the
+    last pickups kept of a file the next one has replaced (build.LastDates; no pickup is lost,
+    and it ends when the next file starts). Never new, and never listed as known."""
     return used_the_copy(text) or text.endswith(LAST_DATES_KEPT)
 
 

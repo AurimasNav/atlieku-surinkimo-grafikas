@@ -1,5 +1,5 @@
-"""This year's last pickups when next year's file has replaced this year's before 31 December
-(build.LastDates)."""
+"""The last pickups of a file that the next one has replaced before it ended: next year's before 31
+December, the next quarter's before the end of March (build.LastDates)."""
 
 import ast
 import copy
@@ -20,12 +20,14 @@ from schedule_pipeline import (
     http,
     ignalina,
     jonava,
+    kretinga,
     moletai,
     raseiniai,
     sirvintos,
     status,
     ukmerge,
     utena,
+    zarasai,
 )
 from schedule_pipeline.build import LAST_DATES_KEPT, LastDates
 from schedule_pipeline.model import Area, ParseResult, Provider, SourceFile
@@ -294,7 +296,9 @@ def test_a_type_of_another_place_doesnt_stand_for_it():
     parsed = [next_year("glass", municipality="Pasvalio r.")]
     rows, warnings, _ = stood_in(parsed, lambda: before)
     assert rows == {}
-    assert warnings == ["glass|Pasvalio r.: no schedule until 2027-01-01, and none was published before"]
+    assert warnings == [
+        "glass|Pasvalio r.: no schedule until 2027-01-01, and none was published before"
+    ]
 
 
 def test_a_file_without_dates_is_no_file_of_next_year():
@@ -318,6 +322,143 @@ def test_the_file_that_stands_in_is_of_this_year(module):
     assert (kept_file.start, kept_file.end) == (date(2026, 1, 1), date(2026, 12, 31))
     assert (next_file.start, next_file.end) == (date(2027, 1, 1), date(2027, 12, 31))
 
+
+# --- within a year -------------------------------------------------------------------------
+
+MARCH = date(2027, 3, 25)
+Q4, Q1, Q2 = (
+    (date(2026, 10, 1), date(2026, 12, 31)),
+    (date(2027, 1, 1), date(2027, 3, 31)),
+    (date(2027, 4, 1), date(2027, 6, 30)),
+)
+
+
+def quarter(period, *days, kind="packaging", **fields):
+    """A file whose table has the months of `period`."""
+    file = SourceFile(kind, "https://acme.lt/q.pdf", "q.pdf", **fields)
+    return file, ParseResult([area(kind, "Beržų k.", *days)], period=period)
+
+
+def first_quarter():
+    return published(area("packaging", "Beržų k.", "2027-03-16", "2027-03-30", "2027-04-02"))
+
+
+def test_the_next_quarter_in_place_of_this_one():
+    parsed = [quarter(Q2, "2027-04-13")]
+    rows, warnings, _ = stood_in(parsed, first_quarter, MARCH)
+    # 2 April was in an older version of the next file.
+    assert rows == {"Beržų k.": ["2027-03-16", "2027-03-30"]}
+    assert warnings == [
+        "packaging: the schedule from 2027-04-01 has replaced the one before it; the pickups of "
+        "its 1 rows until 2027-03-30 are kept from the data published before"
+    ]
+    assert status.new_warnings(warnings, set()) == []
+
+
+@pytest.mark.parametrize(
+    ("files", "today"),
+    [
+        # Its only pickup left is on the 31st: the 30th was moved, and doesn't come back.
+        ([quarter(Q1, "2027-03-31")], MARCH),
+        ([quarter(Q1, "2027-03-31"), quarter(Q2, "2027-04-13")], MARCH),
+        # Nothing says from when it is: not its first pickup.
+        ([quarter(None, "2027-04-13")], MARCH),
+        ([quarter(Q2, "2027-04-13")], date(2027, 3, 31)),
+        ([quarter(Q2, "2027-04-13")], date(2027, 4, 1)),
+    ],
+    ids=["corrected", "both", "no period", "no pickup left", "the next one has started"],
+)
+def test_nothing_is_kept_within_a_year(files, today):
+    assert stood_in(copy.deepcopy(files), first_quarter, today)[:2] == ({}, [])
+
+
+def test_a_file_that_has_ended_says_nothing_about_today():
+    # 31 December 2026: nkom.lt had the third quarter's files and the next one's, not the fourth's.
+    parsed = [quarter(Q4, "2026-12-29"), quarter(Q2, "2027-04-13")]
+    rows, _, _ = stood_in(parsed, first_quarter, MARCH)
+    assert rows == {"Beržų k.": ["2027-03-16", "2027-03-30"]}
+
+
+def test_a_waste_type_that_moves_to_another_file_within_a_year():
+    file, result = quarter(Q2, "2027-04-13")
+    result.areas.append(area("glass", "Beržų k.", "2027-05-20"))
+    before = published(area("glass", "Beržų k.", "2027-03-29", files="glass"))
+    rows, warnings, _ = stood_in([(file, result)], lambda: before, MARCH)
+    assert rows == {"Beržų k.": ["2027-03-29"]}
+    assert [w.split(":")[0] for w in kept(warnings)] == ["glass"]
+
+
+def test_a_season_that_hasnt_started_misses_nothing():
+    season = date(2027, 4, 1), date(2027, 11, 30)
+    others = published(area("household", "Beržų k.", "2027-03-29"))
+    ended = published(area("green", "Beržų k.", "2026-11-17"))
+    for before in (others, ended):
+        parsed = [quarter(season, "2027-04-06", kind="green")]
+        assert stood_in(parsed, lambda before=before: before, date(2027, 2, 10))[:2] == ({}, [])
+    # Any other waste is collected all year.
+    parsed = [quarter(Q2, "2027-04-13", kind="glass")]
+    assert stood_in(parsed, lambda: others, MARCH)[1] == [
+        "glass: no schedule until 2027-04-01, and none was published before"
+    ]
+
+
+def half_year(year, months):
+    return kretinga.ScheduleFile("household", "", "", year=year, months=months)
+
+
+@pytest.mark.parametrize(
+    ("files", "today", "year", "months", "period"),
+    [
+        ([half_year(2027, (7, 12))], "2027-06-22", 2027, (1, 6), ("2027-01-01", "2027-06-30")),
+        ([half_year(2027, (1, 6))], "2026-12-22", 2026, None, ("2026-01-01", "2026-12-31")),
+        # The first half year has just ended: the file for the second is the one that is gone.
+        (
+            [half_year(2027, (1, 6)), half_year(2028, (1, 6))],
+            "2027-07-20",
+            2027,
+            (7, 12),
+            ("2027-07-01", "2027-12-31"),
+        ),
+        # Such a file has the months of one year: this one's, whatever is left of the next.
+        ([half_year(2027, (4, 9))], "2026-12-22", 2026, None, ("2026-01-01", "2026-12-31")),
+    ],
+)
+def test_the_period_of_the_file_that_stands_in(files, today, year, months, period):
+    before = published(area("household", "Beržų k.", "2026-12-28", "2027-06-29", "2027-12-28"))
+    parsed = [(f, ParseResult([area("household", "Beržų k.", f"{f.start}")])) for f in files]
+    stood_in(parsed, lambda: before, date.fromisoformat(today))
+    [file] = [f for f, _ in parsed if all(f is not other for other in files)]
+    assert (file.year, file.months) == (year, months)
+    assert (str(file.start), str(file.end)) == period
+    assert file.end < files[-1].start
+
+
+def test_a_period_across_the_new_year():
+    # Ignalinos r.: May to October is linked in December in place of November to April.
+    file = ignalina.ScheduleFile("household", "", "")
+    file.start, file.end = date(2027, 5, 1), date(2027, 10, 31)
+    before = published(area("household", "Beržų k.", "2026-12-28", "2027-01-11", "2027-04-26"))
+    parsed = [(file, ParseResult([area("household", "Beržų k.", "2027-05-10")]))]
+    rows, _, _ = stood_in(parsed, lambda: before)
+    assert rows == {"Beržų k.": ["2026-12-28", "2027-01-11", "2027-04-26"]}
+    assert (parsed[0][0].start, parsed[0][0].end) == (date(2026, 1, 1), date(2027, 4, 30))
+
+
+def test_the_periods_the_links_name():
+    assert half_year(2027, (7, 12)).period == (date(2027, 7, 1), date(2027, 12, 31))
+    assert half_year(2027, None).period == (date(2027, 1, 1), date(2027, 12, 31))
+    for module in (ignalina, sirvintos):
+        file = module.ScheduleFile("household", "", "")
+        file.start, file.end = Q2
+        assert file.period == Q2
+    scan = zarasai.ScheduleFile("household", "", "", since=Q2[0])
+    assert scan.period == (Q2[0], date.max)
+    assert dataclasses.replace(scan, until=Q2[1]).period == Q2
+    assert zarasai.ScheduleFile("household", "", "").period is None
+    assert SourceFile("household", "", "").period is None
+
+
+# --- the readers ------------------------------------------------------------------------------
 
 ELDERSHIP_FILES = [
     (anyksciai, [("household", group) for group in anyksciai.KINDS]),

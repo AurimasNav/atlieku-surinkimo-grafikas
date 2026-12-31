@@ -762,13 +762,13 @@ def test_a_period_that_ends_without_the_next():
 
 
 def test_the_next_period_in_place_of_the_last():
-    # Linked in place of the last before it starts: the last one's December dates are lost.
+    # Linked in place of the last before it starts: whether its December dates are missing is
+    # build.LastDates' to say, which has the data published before.
     later = replace(JUNE, start=date(2027, 1, 1), end=date(2027, 6, 30))
     result = parsed(JUNE)
     for area in result.areas:
         area.dates = {d.replace(year=2027, month=d.month - 5) for d in area.dates}
-    warnings = sirvintos.combine([(later, result)], REGISTRY, date(2026, 12, 20))
-    assert warnings == ["no mixed waste schedule for today; the next starts on 2027-01-01"]
+    assert sirvintos.combine([(later, result)], REGISTRY, date(2026, 12, 20)) == []
 
 
 # --- the published folder --------------------------------------------------------

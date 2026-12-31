@@ -125,6 +125,7 @@ def test_household_without_street_column():
     # The November 2026 version dropped the empty "Gatvė" column, shifting the others left.
     name = "2026 m- birželis-gruodis mėn  Buitinių atliekų surinkimo grafikasP.xlsx"
     result = parse_xlsx(fixture("household-2026-11-09.xlsx"), "household", name)
+    assert result.period == (date(2026, 6, 1), date(2026, 12, 31))
     area = by_name(result.areas, "Aleksandravas")
     assert area.name == "Aleksandravas"
     assert area.weekday == "Ketvirtadienis"
@@ -152,6 +153,7 @@ def test_household_without_weekday_header_fails():
 
 def test_packaging_pdf():
     result = parse_pdf(fixture("packaging-2026-q4.pdf"), "packaging", "2026 m- spalio.pdf")
+    assert result.period == (date(2026, 10, 1), date(2026, 12, 31))
     assert len(result.areas) > 30
     area = by_name(result.areas, "Avižienių sen. kaimai: Avižienių mstl. Avižų g.")
     # Letter-spaced cells in the PDF ("1 5 d .") must still parse.

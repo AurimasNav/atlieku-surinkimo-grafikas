@@ -322,6 +322,19 @@ def test_validity_on_the_page_limits_the_dates():
     assert min(d for a in areas for d in a.dates) == date(2026, 12, 1)
 
 
+def test_a_file_says_the_months_of_its_table():
+    def period(copy, **source):
+        file = aratc.ScheduleFile("household", f"{UPLOADS}{copy}", copy, **source)
+        return tuple(map(str, aratc.parse_file(file, fixture(f"aratc/{copy}")).period))
+
+    # A contract year, whatever its first pickup is (the 2nd of March).
+    assert period("alytaus-r-mka.pdf") == ("2026-03-01", "2027-02-28")
+    assert period("lazdiju-pa.pdf") == ("2026-08-01", "2027-02-28")
+    # The page can say from when, or until when, it applies.
+    assert period("lazdiju-pa.pdf", valid_from=date(2026, 12, 1)) == ("2026-12-01", "2027-02-28")
+    assert period("lazdiju-pa.pdf", valid_until=date(2026, 9, 30)) == ("2026-08-01", "2026-09-30")
+
+
 def record(places="Simno sen.: Simnas", dates=(), other=()):
     return aratc._Record([places], list(dates), list(other))
 

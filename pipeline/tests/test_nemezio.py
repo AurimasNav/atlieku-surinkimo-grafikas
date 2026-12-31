@@ -5,7 +5,7 @@ import dataclasses
 import functools
 import json
 import re
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import unquote
 
 import pytest
@@ -197,6 +197,8 @@ def test_the_title_above_the_table_gives_the_year():
     named = nemezio.parse_packaging(fixture("nemezio-packaging-2027-q1.pdf"), "Pakuočių.pdf")
     assert {d.year for a in named.areas for d in a.dates} == {2027}
     assert len(named.areas) == 90
+    # So does the period, by the months of the table.
+    assert named.period == (date(2027, 1, 1), date(2027, 3, 31))
 
 
 def test_the_packaging_of_2027():
@@ -216,7 +218,7 @@ def test_the_mixed_waste_of_2027():
     result, _ = next_quarter()
     assert len(result.areas) == 143
     dates = {d for a in result.areas for d in a.dates}
-    assert (min(dates), max(dates)) == (date(2027, 1, 1), date(2027, 3, 31))
+    assert (min(dates), max(dates)) == result.period == (date(2027, 1, 1), date(2027, 3, 31))
 
 
 def test_months_without_a_waste_type_fail(monkeypatch):
@@ -327,6 +329,53 @@ def test_no_place_loses_a_pickup_of_the_last_day():
         }
 
     assert last_day(before) and last_day(before) <= last_day(after)
+
+
+@functools.cache
+def in_spring(url):
+    """The files of both quarters, 13 weeks later: those of January-March and April-June."""
+    parsed = {f.url: nemezio.parse_file(f, content) for f, content in nemezio_sources()}
+    parsed |= dict(zip(("h27", "p27"), next_quarter(), strict=True))
+    result = copy.deepcopy(parsed[url])
+    if result.period[0].year == 2026:
+        result.period = date(2027, 1, 1), date(2027, 3, 31)
+    else:
+        result.period = date(2027, 4, 1), date(2027, 6, 30)
+    for area in result.areas:
+        moved = {d + timedelta(weeks=13) for d in area.dates}
+        area.dates = {d for d in moved if result.period[0] <= d <= result.period[1]}
+    return result
+
+
+def test_the_next_quarter_in_place_of_this_one():
+    # 25 March 2027: April-June's files, a third of their rows reworded, and January-March's gone.
+    def built(day, files, before=None):
+        source = dataclasses.replace(NEMEZIO, parse=lambda f, _: copy.deepcopy(in_spring(f.url)))
+        return build_dataset([(f, b"") for f in files], REGISTRY, day, 31, source, before)
+
+    old = [f for f, _ in nemezio_sources()]
+    new = [SourceFile("household", "h27", "h.pdf"), SourceFile("packaging", "p27", "p.pdf")]
+    assert in_spring("h27").period == (date(2027, 4, 1), date(2027, 6, 30))
+    assert in_spring(old[0].url).period == (date(2027, 1, 1), date(2027, 3, 31))
+
+    def left(part, day):
+        """The pickups each place is offered until the end of March."""
+        rows = {
+            a["id"]: [d for d in a["dates"] if str(day) <= d < "2027-04"] for a in part["areas"]
+        }
+        return {row: days for row, days in rows.items() if days}
+
+    part, _ = built(date(2027, 3, 24), old)
+    for day in (date(2027, 3, 25), date(2027, 3, 26), date(2027, 3, 30), date(2027, 3, 31)):
+        published = build.merge_parts([(NEMEZIO.provider, part)])
+        both, _ = built(day, old + new)
+        part, warnings = built(day, new, lambda p=published: p)
+        assert left(part, day) == left(both, day) != {}
+        assert part["locations"] == both["locations"]
+        assert all(status.routine(w) for w in warnings if "published before" in w)
+    published = build.merge_parts([(NEMEZIO.provider, part)])
+    part, _ = built(date(2027, 4, 1), new, lambda: published)
+    assert part["areas"] == built(date(2027, 4, 1), new)[0]["areas"]
 
 
 OLD, NEW, LATER = date(2026, 12, 31), date(2027, 1, 7), date(2027, 1, 14)

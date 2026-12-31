@@ -717,10 +717,10 @@ def test_a_half_year_that_ends_without_the_next():
 
 
 def test_the_next_half_year_in_place_of_the_last():
-    # Linked in place of the last before it starts: the last one's December dates are lost.
+    # Linked in place of the last before it starts: whether its December dates are missing is
+    # build.LastDates' to say, which has the data published before.
     next_half = shifted(parsed(H1), years=1)
-    warnings = kretinga.combine([(H1, next_half)], REGISTRY, date(2026, 12, 20))
-    assert warnings == ["no mixed waste schedule for today; the next starts on 2027-01-01"]
+    assert kretinga.combine([(H1, next_half)], REGISTRY, date(2026, 12, 20)) == []
 
 
 def test_overlapping_files_fail():
