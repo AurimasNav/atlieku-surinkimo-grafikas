@@ -625,20 +625,21 @@ def test_the_next_quarter_in_place_of_this_one_gives_the_same_rows_as_both():
     assert {a["id"] for a in part["areas"]} == {a["id"] for a in published["areas"]}
 
 
+def rows_of(*files):
+    rows = {}
+    for mine in joined(*files):
+        assert not rows.keys() & mine.keys()  # no row twice
+        rows |= mine
+    return rows
+
+
 def replaced(before, after):
     """The rows when the list `after` is in place of `before`, whose rows are the published ones:
     the same as with both on the page."""
-
-    def joined(parsed):
-        address_list.join(parsed, REGISTRY, NEMENCINE.provider, lambda keep: [])
-        rows = [(a.name, sorted(a.dates)) for _, result in parsed for a in result.areas]
-        assert len(rows) == len(dict(rows))
-        return dict(rows)
-
     file, first = quarter(*before)
-    joined([(file, first)])
-    rows = joined([(file, ParseResult(first.areas)), quarter(*after)])
-    assert rows == joined([quarter(*before), quarter(*after)])
+    joined((file, first))
+    rows = rows_of((file, ParseResult(first.areas)), quarter(*after))
+    assert rows == rows_of(quarter(*before), quarter(*after))
     return rows
 
 
@@ -724,6 +725,29 @@ def replaced(before, after):
 )
 def test_the_last_pickups_of_each_address(before, after, rows):
     assert replaced([address(*a) for a in before], [address(*a) for a in after]) == rows
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "rows"),
+    [
+        # One line without a street next to others is a building of its own, not the settlement.
+        (
+            [("", "", JAN), ("Ryto g.", "1", FEB)],
+            [("Ryto g.", "1", APR), ("Lubinų g.", "1", MAY)],
+            {"Tarandė (Ryto g.)": [FEB, APR], "Tarandė (Lubinų g.)": [MAY]},
+        ),
+        (
+            [("Ryto g.", "", JAN), ("Ryto g.", "1", FEB)],
+            [("Ryto g.", "1", APR), ("Ryto g.", "3", MAY)],
+            {"Tarandė (Ryto g. 1)": [FEB, APR], "Tarandė (Ryto g. 3)": [MAY]},
+        ),
+    ],
+)
+def test_a_line_without_a_number_next_to_others_says_nothing_about_them(before, after, rows):
+    assert (
+        rows_of(quarter(*(address(*a) for a in before)), quarter(*(address(*a) for a in after)))
+        == rows
+    )
 
 
 def test_the_last_pickups_of_places_the_register_or_the_next_list_lacks():

@@ -413,6 +413,10 @@ def test_a_quarter_without_a_file_is_said_until_it_is_nearly_over():
     assert warnings(date(2027, 4, 5), following, "2027-07-06") == []
     green = published(area("green", "Beržų k.", *fortnightly))
     assert warnings(date(2027, 4, 5), green, kind="green") == []
+    # Only its own pickups count: those of another file are every two months.
+    seldom = quarter(summer, "2027-07-06", "2027-09-07", kind="glass")
+    parsed = [seldom, copy.deepcopy(seldom), quarter(summer, *fortnightly)]
+    assert stood_in(parsed, lambda: following, date(2027, 4, 5))[1][-1:] == said
 
 
 def test_a_season_that_hasnt_started_misses_nothing():
@@ -422,7 +426,11 @@ def test_a_season_that_hasnt_started_misses_nothing():
     for before in (others, ended):
         parsed = [quarter(season, "2027-04-06", kind="green")]
         assert stood_in(parsed, lambda before=before: before, date(2027, 2, 10))[:2] == ({}, [])
-    # Any other waste is collected all year.
+    # A file for the whole year is no season's, and any other waste is collected all year.
+    year = date(2027, 1, 1), date(2027, 12, 31)
+    assert stood_in([quarter(year, "2027-04-06", kind="green")], lambda: others, TODAY)[1] == [
+        "green: no schedule until 2027-01-01, and none was published before"
+    ]
     parsed = [quarter(Q2, "2027-04-13", kind="glass")]
     assert stood_in(parsed, lambda: others, MARCH)[1] == [
         "glass: no schedule until 2027-04-01, and none was published before"

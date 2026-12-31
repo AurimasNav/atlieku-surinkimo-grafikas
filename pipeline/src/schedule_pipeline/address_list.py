@@ -317,11 +317,10 @@ def _read_back(
             houses[where].setdefault(("", ""), {})[0] = set(row.dates)
         for place in row.listed or []:
             settlement = places.settlements[place.settlement]
-            named = {street_key(t): t.label for t in settlement.streets} | place.labels
-            mine = {key: label for key, label in named.items() if key in place.streets}
-            for line in _lines(row, places.name(settlement), {"": NO_STREET, **mine}):
+            streets = {street_key(t): t.label for t in settlement.streets} | place.labels
+            for line in _lines(row, places.name(settlement), {"": NO_STREET, **streets}):
                 houses[settlement.code].setdefault(line, {})[0] = set(row.dates)
-            for key, label in mine.items():
+            for key, label in streets.items():
                 labels[settlement.code].setdefault(key, label)
 
 
@@ -406,7 +405,7 @@ def _rows(kind: Kind, lists: list[AddressList], places: _Places) -> list[str]:
             weekdays = {d.weekday() for d in area.dates}
             if kind == "household" and len(weekdays) == 1:
                 area.weekday = WEEKDAY_NAMES[weekdays.pop()]
-            newest = max((i for i, dates in enumerate(schedule) if dates), default=0)
+            newest = max(i for i, dates in enumerate(schedule) if dates)
             lists[newest].areas.append(area)
     names = sorted(
         places.name(places.settlements[w]) if isinstance(w, int) else w[1] for w in twice
