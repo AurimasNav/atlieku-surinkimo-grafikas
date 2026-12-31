@@ -294,34 +294,41 @@ def part(built, **more):
 
 
 def published(tmp_path, built, texts=(), kinds=("household",)):
+    """The data, and the source's part of status.json and the evidence in metrics.txt as the daily
+    job's command writes them."""
     data = build.merge_parts(
         [(skuodas.PROVIDER, part(built, warningTexts=list(texts), notPosted=list(kinds)))]
     )
     folder = tmp_path / "skuodo-r"
     folder.mkdir(exist_ok=True)
     (folder / "schedule.json").write_text(json.dumps(data), encoding="utf-8")
-    known = {"skuodas": {"on the page and not read: an image '' (logo.png)"}}
-    return data, status.collect(tmp_path, known)
+    known = tmp_path / "known.json"
+    known.write_text(json.dumps({"skuodas": ["on the page and not read: an image '' (logo.png)"]}))
+    assert status.main(["--site", str(tmp_path), "--known", str(known)]) == 0
+    numbers = json.loads((tmp_path / "status.json").read_text(encoding="utf-8"))
+    assert status.collect(tmp_path, status.load_known(known))["sources"] == numbers["sources"]
+    metrics = (tmp_path / "metrics.txt").read_text(encoding="utf-8").splitlines()
+    evidence = [x for x in metrics if x.startswith("siuksliaveze_data_not_posted{")]
+    return data, numbers["sources"]["skuodas"], evidence
 
 
 def test_the_evidence_is_this_runs(tmp_path):
     now = datetime.now(UTC)
-    data, now_ = published(tmp_path, now)
-    assert now_["sources"]["skuodas"]["notPosted"] == ["household"]
-    line = 'siuksliaveze_data_not_posted{source="skuodas",kind="household"} 1\n'
-    assert line in status.metrics(now_)
+    data, numbers, evidence = published(tmp_path, now)
+    assert numbers["notPosted"] == ["household"]
+    assert evidence == ['siuksliaveze_data_not_posted{source="skuodas",kind="household"} 1']
     # A part kept from an earlier build: by the build itself, or its folder as it was published.
     assert "notPosted" not in build.published_part(data, skuodas.PROVIDER)
-    _, old = published(tmp_path, now - timedelta(hours=3))
-    assert "notPosted" not in old["sources"]["skuodas"]
-    assert "siuksliaveze_data_not_posted{" not in status.metrics(old)
+    _, numbers, evidence = published(tmp_path, now - timedelta(hours=3))
+    assert "notPosted" not in numbers and evidence == []
 
 
 def test_a_warning_nobody_has_checked_withholds_the_evidence(tmp_path):
     now = datetime.now(UTC)
     known = "on the page and not read: an image '' (logo.png)"
-    _, checked = published(tmp_path, now, [known])
-    assert checked["sources"]["skuodas"]["notPosted"] == ["household"]
-    _, new = published(tmp_path, now, [known, "on the page and not read: a document 'x' (x.pdf)"])
-    assert new["sources"]["skuodas"]["newWarnings"] == 1
-    assert "notPosted" not in new["sources"]["skuodas"]
+    _, numbers, evidence = published(tmp_path, now, [known])
+    assert numbers["notPosted"] == ["household"] and len(evidence) == 1
+    new = "on the page and not read: a document 'x' (x.pdf)"
+    _, numbers, evidence = published(tmp_path, now, [known, new])
+    assert numbers["newWarnings"] == 1
+    assert "notPosted" not in numbers and evidence == []

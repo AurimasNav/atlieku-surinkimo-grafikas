@@ -681,6 +681,7 @@ def publish(
 ) -> dict:
     """Write the status files and return the warning report for comparison on PRs."""
     count_new(status, texts, known)
+    drop_unproven(status)
     # The register's snapshots are the repository's, not the site's: the builds read them.
     status["registerTakenAt"] = snapshot.register_taken_at()
     report = warnings_report(status, texts, known)
