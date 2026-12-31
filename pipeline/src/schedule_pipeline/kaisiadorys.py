@@ -50,6 +50,23 @@ The PDF may be missing, fail to download or be unreadable: the rest is still rea
 waste rows are yesterday's (parse_or_keep, from the published folder), with a warning; --strict
 (the live check of a pull request) fails instead.
 
+Next year's mixed waste may be on the page as PDFs before it is in that data (31 December 2026:
+„2027 m. Kaišiadorių rajono mišrių komunalinių atliekų grafikas kas 2 savaites.“ and „… kas 4
+savaites.“, while the 2027 answer had packaging and glass only). They are read too (MixedFile,
+found by the links' texts, with the year these name): a table of an eldership, its places, the
+day of the week and the days of each month,
+
+    Seniūnija          Gyvenvietė                  Savaitės diena   Sausis   Vasaris ...
+    Kruonio seniūnija  Kazokų k., Kovaičių k.      ketvirtadienis   7; 21    4; 18
+
+each place a row, as the data's are. Households choose a container emptied every two weeks or
+every four; the four weeks' days are among the two weeks', so a place in both PDFs has the days of
+every two weeks, as in the data of 2026, and one only in the second (the towns) every four. A
+place whose data has other days than the PDFs is a warning, and it gets both. The PDFs name fewer
+places than the data: one that had mixed waste the year before and that they don't name keeps its
+last dates, with a warning (keep_unlisted). A PDF that can't be read keeps yesterday's rows, as
+the food waste PDF's.
+
 The places (Rows, as locations.SettlementRows reads one settlement a row):
 
     Navasodų k.                                     a village of the row's eldership
@@ -117,7 +134,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 import pdfplumber
 
 from . import build, failure, http, maatc, raseiniai, snapshot
-from .dates import WEEKDAY_NAMES, assign_years, find_year, parse_month
+from .dates import WEEKDAY_NAMES, assign_years, find_year, parse_month, parse_weekdays
 from .locations import (
     _ROW_HEAD,
     Clause,
@@ -189,6 +206,24 @@ _TAG = re.compile(r"var\s+tobaltWaste\s*=\s*(\{.*?\});", re.S)
 # žaliųjų atliekų iš individualių konteinerių surinkimo grafikas 2026/2027 m.“; not the shared
 # containers' („bendrojo naudojimo (antžeminių) maisto/virtuvės atliekų konteinerių …“).
 _FOOD_LINK = re.compile(r"\bmaisto\b.*\bindividualiu konteineriu\b")
+# The links to the mixed waste PDFs, by their texts (folded): „2027 m. Kaišiadorių rajono mišrių
+# komunalinių atliekų grafikas kas 2 savaites.“; and the title of each (folded): „Mišrių
+# komunalinių atliekų surinkimo grafikas 2027 m. Aptarnavimas kas 2 savaites“.
+_MIXED_LINK = re.compile(
+    r"\b(?P<year>20\d{2}) m\b.*\bmisriu komunaliniu atlieku\b.*\bgrafikas kas (?P<weeks>\d) "
+    r"savaites\b"
+)
+_MIXED_TITLE = re.compile(
+    r"\bmisriu komunaliniu atlieku surinkimo grafikas (?P<year>20\d{2}) m aptarnavimas kas "
+    r"(?P<weeks>\d) savaites\b"
+)
+# The header of their tables (folded), before the months.
+_MIXED_HEAD = ["seniunija", "gyvenviete", "savaites diena"]
+# Rows of homes in one of them, at least: in 2027, 25 every two weeks and 28 every four.
+MIN_MIXED_ROWS = 15
+# Of a row's dates, at least this share on the day of the week it names (holidays may move a
+# few): those of the wrong year fall on another day.
+SAME_WEEKDAY = 0.75
 # The name of the food waste schedule when the page links none.
 FOOD_FILE = "maisto atliekų grafikas"
 # The header of the PDF's table (folded): the eldership, then the places.
@@ -247,6 +282,17 @@ class FoodFile(SourceFile):
         self.error = error
 
 
+class MixedFile(SourceFile):
+    """A mixed waste PDF the page links (_MIXED_LINK), with the year and the weeks between its
+    pickups its link names, or why it can't be downloaded (`error`), as FoodFile."""
+
+    def __init__(self, url: str, year: int, weeks: int, error: str | None = None):
+        super().__init__("household", url, unquote(PurePosixPath(urlsplit(url).path).name))
+        self.year = year
+        self.weeks = weeks
+        self.error = error
+
+
 @dataclass(frozen=True)
 class _Tag:
     ajax_url: str
@@ -290,14 +336,18 @@ def download(
     tolerant: bool = False,
 ) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
     """The data of each year that has schedules (years), a file per kind it has; a year
-    without is left out. Then the food waste PDF (food_links). `tolerant`: a PDF the page doesn't
-    link or that can't be downloaded is passed on empty, with why (FoodFile.error), and keeps
-    yesterday's rows (parse_or_keep); otherwise it fails the build."""
+    without is left out. While this year's has no mixed waste, last year's is read too: the
+    places the mixed waste PDFs don't name keep its last dates (keep_unlisted). Then the mixed
+    waste PDFs of this year and later (mixed_links) and the food waste PDF (food_links).
+    `tolerant`: a food waste PDF the page doesn't link, or any that can't be downloaded, is passed
+    on empty, with why (`error`), and keeps yesterday's rows (parse_or_keep); otherwise it fails
+    the build."""
     get, post, sleep = get or _get, post or _post, sleep or _wait
     html = get(PAGE_URL).decode("utf-8")
     tag = read_tag(html)
     sources: list[tuple[SourceFile, bytes]] = []
-    for year in years(today, keep_days):
+    asked = years(today, keep_days)
+    for year in asked:
         sleep(CRAWL_DELAY)
         content = post(tag.ajax_url, {"action": ACTION, "nonce": tag.nonce, "year": str(year)})
         data = _data(content, year)
@@ -306,11 +356,36 @@ def download(
             sources += [
                 (Year(year, PAGE_URL, kind, first=i == 0), content) for i, kind in enumerate(kinds)
             ]
+        mixed = any(f.year == year and f.kind == "household" for f, _ in sources)
+        if year == today.year and not mixed and year - 1 not in asked:
+            asked.append(year - 1)
     if not sources:
         raise build.ValidationError(
             f"no schedules for {', '.join(map(str, years(today, keep_days)))}"
         )
+    sources += _mixed(html, today, get, sleep, tolerant)
     return sources + _food(html, get, sleep, tolerant), []
+
+
+def _mixed(
+    html: str,
+    today: date,
+    get: Callable[[str], bytes],
+    sleep: Callable[[float], None],
+    tolerant: bool,
+) -> list[tuple[SourceFile, bytes]]:
+    files: list[tuple[SourceFile, bytes]] = []
+    for url, year, weeks in mixed_links(html):
+        if year < today.year:
+            continue
+        sleep(CRAWL_DELAY)
+        try:
+            files.append((MixedFile(url, year, weeks), get(url)))
+        except OSError as error:
+            if not tolerant:
+                raise
+            files.append((MixedFile(url, year, weeks, f"couldn't be downloaded ({error})"), b""))
+    return files
 
 
 def _food(
@@ -367,6 +442,19 @@ def food_links(html: str) -> list[str]:
         if href and _FOOD_LINK.search(fold(text)) and url not in urls:
             urls.append(url)
     return urls
+
+
+def mixed_links(html: str) -> list[tuple[str, int, int]]:
+    """The mixed waste PDFs the page links, by the links' texts, with the year and the weeks
+    between pickups these name."""
+    parser = _Links()
+    parser.feed(html)
+    found: dict[str, tuple[str, int, int]] = {}
+    for href, text in parser.links:
+        url = urljoin(PAGE_URL, href)
+        if href and (match := _MIXED_LINK.search(fold(text))):
+            found.setdefault(url, (url, int(match["year"]), int(match["weeks"])))
+    return list(found.values())
 
 
 def _data(content: bytes, year: int) -> dict:
@@ -523,19 +611,24 @@ def parse_file(source: SourceFile, content: bytes) -> ParseResult:
 # --- food waste: the PDF ---------------------------------------------------------
 
 
-def parse_food(source: SourceFile, content: bytes) -> ParseResult:
-    """The food waste rows of the PDF (the module's docstring): a row per place of each row of
-    its table, with the row's eldership and the days under each month of a year. A table that
-    isn't there or isn't that, an eldership the register hasn't or a day that doesn't exist
-    raise ValueError."""
-    name = source.file_name
+def _pdf(name: str, content: bytes) -> tuple[list[list[str]], str]:
+    """The rows of every table of a PDF, and the text of its first page."""
     try:
         with pdfplumber.open(io.BytesIO(content)) as pdf:
             tables = [table for page in pdf.pages for table in page.extract_tables()]
             first_page = pdf.pages[0].extract_text() if pdf.pages else ""
     except Exception as error:  # pdfminer's errors: not a PDF, a broken file
         raise ValueError(f"{name}: not a PDF ({type(error).__name__}: {error})") from error
-    cells = [[clean_text(c) for c in row] for table in tables for row in table]
+    return [[clean_text(c) for c in row] for table in tables for row in table], first_page
+
+
+def parse_food(source: SourceFile, content: bytes) -> ParseResult:
+    """The food waste rows of the PDF (the module's docstring): a row per place of each row of
+    its table, with the row's eldership and the days under each month of a year. A table that
+    isn't there or isn't that, an eldership the register hasn't or a day that doesn't exist
+    raise ValueError."""
+    name = source.file_name
+    cells, first_page = _pdf(name, content)
     head = next(
         (i for i, row in enumerate(cells) if [fold(c) for c in row[:2]] == _FOOD_HEAD), None
     )
@@ -581,6 +674,88 @@ def parse_food(source: SourceFile, content: bytes) -> ParseResult:
             )
     if not areas:
         raise ValueError(f"{name}: no rows with dates")
+    return ParseResult(areas, warnings)
+
+
+# --- mixed waste: the PDFs -------------------------------------------------------
+
+
+def parse_mixed(source: SourceFile, content: bytes) -> ParseResult:
+    """The mixed waste rows of a PDF (the module's docstring): a row per place of each row of its
+    table. Strict: a title of another year or rhythm than the link's, a table of other columns, a
+    row without an eldership, places or dates, an eldership the register hasn't, days that aren't
+    days of the month and dates mostly off the row's day of the week raise ValueError; a few off
+    it are warnings, as are the rows that aren't homes."""
+    assert isinstance(source, MixedFile)
+    name = source.file_name
+    cells, first_page = _pdf(name, content)
+    title = _MIXED_TITLE.search(fold(first_page))
+    if not title or (int(title["year"]), int(title["weeks"])) != (source.year, source.weeks):
+        raise ValueError(
+            f"{name}: no title of {source.year}'s mixed waste every {source.weeks} weeks"
+        )
+    if not cells or [fold(c) for c in cells[0][:3]] != _MIXED_HEAD:
+        raise ValueError(f"{name}: no table of elderships, places and days of the week")
+    if [parse_month(c) for c in cells[0][3:]] != list(range(1, 13)):
+        raise ValueError(f"{name}: expected January through December in order")
+    areas: list[Area] = []
+    warnings: list[str] = []
+    not_homes: set[str] = set()
+    eldership = ""
+    rows = 0
+    for row in cells[1:]:
+        if not any(row) or row == cells[0]:  # the header again on the next page
+            continue
+        if len(row) != len(cells[0]):
+            raise ValueError(f"{name}: a row of {len(row)} columns: {row[:2]}")
+        # A merged cell: the eldership of the row above.
+        eldership = row[0] or eldership
+        if _NOT_HOMES.search(row[1]):
+            not_homes.add(row[1])
+            continue
+        if not row[1] or not eldership:
+            raise ValueError(f"{name}: a row without its eldership or places: {row[:2]}")
+        weekdays = parse_weekdays(row[2])
+        if len(weekdays) != 1:
+            raise ValueError(f"{name}: {row[1]}: not a day of the week: {row[2]!r}")
+        dates: set[date] = set()
+        for month, cell in enumerate(row[3:], start=1):
+            for day in _days(cell, f"{name}: {row[1]}"):
+                try:
+                    dates.add(date(source.year, month, day))
+                except ValueError as error:
+                    raise ValueError(
+                        f"{name}: {row[1]}: day {day} of {source.year}-{month}"
+                    ) from error
+        if not dates:
+            raise ValueError(f"{name}: {row[1]}: no dates")
+        off = sorted(d for d in dates if d.weekday() != weekdays[0])
+        if len(off) > (1 - SAME_WEEKDAY) * len(dates):
+            raise ValueError(
+                f"{name}: {row[1]}: the dates aren't on {WEEKDAY_NAMES[weekdays[0]]}: the wrong"
+                " year?"
+            )
+        warnings += [
+            f"{name}: {row[1]}: {d} is a {WEEKDAY_NAMES[d.weekday()]}, not "
+            f"{WEEKDAY_NAMES[weekdays[0]]}"
+            for d in off
+        ]
+        rows += 1
+        district = food_eldership(eldership, name)
+        areas += [
+            Area(
+                kind="household",
+                name=place,
+                district=district,
+                weekday=_weekday(dates),
+                dates=set(dates),
+                provider=PROVIDER_ID,
+            )
+            for place in food_places(row[1])
+        ]
+    if rows < MIN_MIXED_ROWS:
+        raise ValueError(f"{name}: only {rows} rows (expected at least {MIN_MIXED_ROWS})")
+    warnings += [f"not a row of homes; left out: {where}" for where in sorted(not_homes)]
     return ParseResult(areas, warnings)
 
 
@@ -658,20 +833,24 @@ def food_places(text: str) -> list[str]:
 def parse_or_keep(
     source: SourceFile, content: bytes, published: Callable[[], dict] | None = None
 ) -> ParseResult:
-    """parse_file, and parse_food for the food waste PDF: one that can't be read keeps the food
-    waste rows of yesterday's data (`published`; None: raise instead), with a warning, so the
-    rest is still read. The data of the years isn't kept: it fails the build."""
-    if not isinstance(source, FoodFile):
+    """parse_file, and parse_food and parse_mixed for the PDFs: one that can't be read keeps the
+    rows of its kind of yesterday's data (`published`; None: raise instead), with a warning, so
+    the rest is still read. The data of the years isn't kept: it fails the build."""
+    if not isinstance(source, FoodFile | MixedFile):
         return parse_file(source, content)
     try:
         if source.error:
             raise ValueError(source.error)
-        return parse_food(source, content)
-    except Exception as error:  # the food waste PDF must not stop the rest
+        read = parse_food if isinstance(source, FoodFile) else parse_mixed
+        return read(source, content)
+    except Exception as error:  # a PDF must not stop the rest
         if published is None:
             raise
-        kept = build.published_rows(published(), PROVIDER, lambda row: row["kind"] == "food")
-        rows = f"yesterday's {len(kept)} food rows are kept" if kept else "no food rows to keep"
+        kind = "food" if isinstance(source, FoodFile) else "mixed waste"
+        kept = build.published_rows(published(), PROVIDER, lambda row: row["kind"] == source.kind)
+        rows = (
+            f"yesterday's {len(kept)} {kind} rows are kept" if kept else f"no {kind} rows to keep"
+        )
         return ParseResult(
             kept, [f"{source.file_name}: can't be read ({type(error).__name__}: {error}); {rows}"]
         )
@@ -748,8 +927,14 @@ class Rows(SettlementRows):
         """Reads every row, and keeps one of the rows of a kind that say the same about a place
         with the same dates ("Vaidžionys" and "Vadžionių k.", "Kaišiadorių apylinkės" and
         "Visos Kaišiadorių apylinkės seniūnijos gyvenamosios vietovės"). A street whose rows
-        all have the dates of its settlement's row (most streets of Kaišiadorys) needs none of
-        its own: the app doesn't ask for the street then."""
+        all have the dates of its settlement's row (most streets of Kaišiadorys), in the years
+        they have dates of, needs none of its own: the app doesn't ask for the street then. Next
+        year's mixed waste PDF names the town alone, and its streets have this year's rows."""
+
+        def the_towns(dates: frozenset, town: frozenset) -> bool:
+            said = {d.year for d in dates}
+            return dates == {d for d in town if d.year in said}
+
         self.found = {area.id: self.read(area) for area in areas}
         self.same = set()
         whole: dict[tuple, set[frozenset]] = defaultdict(set)
@@ -768,8 +953,11 @@ class Rows(SettlementRows):
             for settlement, clause in found:
                 place = (area.kind, settlement.code)
                 if clause.streets and len(whole[place]) == 1:
+                    (town,) = whole[place]
                     streets = {
-                        key for key in clause.streets if by_street[(*place, key)] != whole[place]
+                        key
+                        for key in clause.streets
+                        if not all(the_towns(dates, town) for dates in by_street[(*place, key)])
                     }
                     if not streets:
                         continue
@@ -811,17 +999,20 @@ def twice(areas: list[Area], registry: Registry) -> list[str]:
 
 def _one_schedule(mine: list[Area], theirs: list[Area]) -> bool:
     """Whether the rows of two names say nothing against each other: they have a kind in common,
-    and each such kind's dates of the one are among the other's."""
+    and each such kind's dates of the one are among the other's, in each year both have (next
+    year's mixed waste PDF writes a village otherwise than this year's data)."""
 
-    def dates(areas: list[Area]) -> dict[Kind, set[date]]:
-        by_kind: dict[Kind, set[date]] = defaultdict(set)
+    def dates(areas: list[Area]) -> dict[tuple[Kind, int], set[date]]:
+        found: dict[tuple[Kind, int], set[date]] = defaultdict(set)
         for area in areas:
-            by_kind[area.kind] |= area.dates
-        return by_kind
+            for day in area.dates:
+                found[(area.kind, day.year)].add(day)
+        return found
 
     a, b = dates(mine), dates(theirs)
-    both = a.keys() & b.keys()
-    return bool(both) and all(a[kind] <= b[kind] or b[kind] <= a[kind] for kind in both)
+    return bool({a_.kind for a_ in mine} & {b_.kind for b_ in theirs}) and all(
+        a[key] <= b[key] or b[key] <= a[key] for key in a.keys() & b.keys()
+    )
 
 
 def same_village(parsed: list[tuple[SourceFile, ParseResult]], registry: Registry) -> None:
@@ -888,19 +1079,90 @@ def same_street(parsed: list[tuple[SourceFile, ParseResult]], registry: Registry
                 area.name = full
 
 
+def keep_unlisted(parsed: list[tuple[SourceFile, ParseResult]], registry: Registry) -> list[str]:
+    """The mixed waste PDFs name fewer places than the data of the year before (2027: 226 of its
+    276), and say nothing of the others. Until the year's data has them, those keep the row and
+    the last dates they had: added to the PDFs' rows, so they are current next to them
+    (build.current_rows) after the year before has ended. A warning for each, and for a place whose
+    data of the PDFs' year has other days than the PDFs.
+
+    A place the PDFs name only with its eldership ("Visos Žaslių seniūnijos gyvenamosios
+    vietovės") and the data by itself gets the eldership's days in its own row: while the year
+    before runs that row is current, and it alone would be the place's."""
+    pdfs = [(file, result) for file, result in parsed if isinstance(file, MixedFile)]
+    if not pdfs:
+        return []
+    year = min(file.year for file, _ in pdfs)
+    reader = Rows(Index(registry), PROVIDER, defaultdict(dict))
+
+    def places(area: Area) -> tuple[dict[int, Settlement], bool]:
+        found = reader.read(area)[0]
+        return {s.code: s for s, _ in found}, any(clause.fallback for _, clause in found)
+
+    listed: dict[int, set[date]] = defaultdict(set)
+    named: dict[int, set[date]] = defaultdict(set)  # by the PDFs' rows of the place itself
+    shared: dict[int, set[date]] = defaultdict(set)  # by those of its eldership
+    own: set[int] = set()  # the places with a row of their own for the year
+    for _, result in pdfs:
+        for area in result.areas:
+            found, eldership = places(area)
+            for code in found:
+                listed[code] |= area.dates
+                (shared if eldership else named)[code] |= area.dates
+    own |= named.keys()
+    warnings: dict[str, None] = {}
+    before: list[tuple[int, Area, dict[int, Settlement], bool]] = []
+    for file, result in parsed:
+        if not isinstance(file, Year) or file.kind != "household":
+            continue
+        for area in result.areas:
+            found, eldership = places(area)
+            if file.year < year:
+                before.append((file.year, area, found, eldership))
+                continue
+            for code, place in found.items():
+                theirs = {d for d in named[code] if d.year == file.year}
+                if theirs and not (area.dates <= theirs or theirs <= area.dates):
+                    warnings[
+                        f"{place.name} {place.abbr} ({place.district} sen.): the {file.year} data"
+                        " has other mixed waste days than the PDF; both are given"
+                    ] = None
+                listed[code] |= area.dates
+                if not eldership:
+                    own.add(code)
+    latest = max((of for of, *_ in before), default=0)
+    for of, area, found, eldership in before:
+        if of == latest and found and not eldership and not found.keys() & own:
+            days = {frozenset(shared[code]) for code in found if code in shared}
+            if len(days) == 1 and found.keys() <= shared.keys():
+                pdfs[-1][1].areas.append(replace(area, dates=set(*days)))
+        unlisted = [place for code, place in found.items() if code not in listed]
+        if of != latest or not unlisted or (len(unlisted) < len(found) and not eldership):
+            continue
+        pdfs[-1][1].areas.append(replace(area, dates=set(area.dates)))
+        for place in unlisted:
+            warnings[
+                f"{place.name} {place.abbr} ({place.district} sen.): no mixed waste days for"
+                f" {year} yet; its last ones of {latest} are kept"
+            ] = None
+    return list(warnings)
+
+
 def combine(
     parsed: list[tuple[SourceFile, ParseResult]], registry: Registry, today: date
 ) -> list[str]:
     """Gives the rows of a street written without its initial, and of a village written in two
     ways, one name (same_street, same_village). Warns about the places rows of the newest year
     with other dates name the same way, with the dates the build keeps (the daily job's 31 days).
-    Rows of one name of every year are one (build.merge_areas)."""
+    Rows of one name of every year are one (build.merge_areas). Places the mixed waste PDFs
+    leave out keep their last dates (keep_unlisted)."""
     same_street(parsed, registry)
     same_village(parsed, registry)
+    warnings = keep_unlisted(parsed, registry)
     current = build.current_rows(parsed, today)
     areas = [replace(a, dates=set(a.dates)) for _, r in parsed for a in r.areas]
     areas = build.drop_old_dates(build.merge_areas(areas), today - timedelta(KEEP_DAYS), current)
-    return twice([a for a in areas if a.id in current], registry)
+    return warnings + twice([a for a in areas if a.id in current], registry)
 
 
 # The days of old dates the daily job keeps (main's --keep-days).
@@ -924,7 +1186,9 @@ MUNICIPALITY = maatc.Municipality(
     snapshot.KAISIADORIU_MUNICIPALITY,
     snapshot.KAISIADORIU_REGISTRY_FILE,
     snapshot.KAISIADORIU_ADDRESSES_FILE,
-    min_areas={"household": 200, "packaging": 200, "glass": 200},
+    # The data has 370 or so rows of each; the mixed waste PDFs of 2027 have 157, and 47 rows of
+    # the places they don't name are kept next to them.
+    min_areas={"household": 150, "packaging": 200, "glass": 200},
     min_household_places=200,
     min_address_points=10_000,
     # A file per kind (Year, FoodFile): none has more than one.

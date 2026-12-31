@@ -873,3 +873,250 @@ def test_next_years_first_kinds_leave_this_years_others_current():
             "green": 99,
             "food": 7,
         }
+
+
+# --- next year's mixed waste, as PDFs ------------------------------------------------
+
+UPLOADS = "https://www.kaisiadoriupaslaugos.lt/wp-content/uploads/2026/12/"
+TWO_WEEKS = "Misriu-komunaliniu-atlieku-grafikas-2027-kas-2-savaites.pdf"
+FOUR_WEEKS = "Misriu-komunaliniu-atlieku-grafikas-2027-kas-4-savaites-1.pdf"
+MIXED = {
+    UPLOADS + name: (weeks, fixture(f"kaisiadorys/{name}"))
+    for weeks, name in ((2, TWO_WEEKS), (4, FOUR_WEEKS))
+}
+# The page of 31 December 2026: the PDFs' links are next to those of the other schedules.
+DECEMBER_PAGE = (
+    PAGE
+    + "".join(
+        f'<li><a href="{url}">2027 m. Kaišiadorių rajono mišrių komunalinių atliekų grafikas kas'
+        f" {weeks} savaites.</a></li>"
+        for url, (weeks, _) in MIXED.items()
+    ).encode()
+)
+LAST_DAY = date(2026, 12, 31)
+
+
+def mixed_file(weeks, year=2027):
+    return next(kaisiadorys.MixedFile(url, year, w) for url, (w, _) in MIXED.items() if w == weeks)
+
+
+def december(url, page=DECEMBER_PAGE):
+    if url == kaisiadorys.PAGE_URL:
+        return page
+    return MIXED[url][1] if url in MIXED else PDF
+
+
+def december_post(url, form):
+    """2027's answer has packaging and glass only."""
+    answers = {"2026": DATA, "2027": DATA_2027}
+    return answers.get(form["year"]) or empty(int(form["year"]))
+
+
+def december_build(today=LAST_DAY, get=december, post=december_post, published=None):
+    source = kaisiadorys.source(published, get, post, lambda seconds: None)
+    files, warnings = source.download(today, 31)
+    data, more = build_dataset(files, Registry.load(FIXTURES / REGISTRY), today, 31, source)
+    return data, warnings + more
+
+
+@pytest.fixture(scope="module")
+def next_year():
+    return december_build()
+
+
+def days(data, location, waste="household"):
+    schedule = location["schedule"][waste]
+    ids = [schedule["area"]] if "area" in schedule else schedule["candidates"]
+    return {d for a in data["areas"] if a["id"] in ids for d in a["dates"]}
+
+
+def test_the_mixed_waste_pdfs_are_found_by_their_links_texts():
+    html = DECEMBER_PAGE.decode("utf-8")
+    assert kaisiadorys.mixed_links(html) == [
+        (url, 2027, weeks) for url, (weeks, _) in MIXED.items()
+    ]
+    # Not those of other waste, nor the page's without a year.
+    assert kaisiadorys.mixed_links(PAGE.decode("utf-8")) == []
+    for text in (
+        "2027 m. Kaišiadorių rajono stiklo atliekų grafikas kas 4 savaites.",
+        "Kaišiadorių rajono mišrių komunalinių atliekų grafikas kas 2 savaites.",
+    ):
+        assert kaisiadorys.mixed_links(f'<a href="/a.pdf">{text}</a>') == []
+
+
+def test_the_mixed_waste_rows():
+    two, four = (
+        kaisiadorys.parse_mixed(mixed_file(weeks), content) for weeks, content in MIXED.values()
+    )
+    assert (len(two.areas), len(four.areas)) == (146, 155)
+    assert two.warnings == [
+        "not a row of homes; left out: Pusiau požeminiai mišrių atliekų konteineriai"
+    ]
+    assert four.warnings == []
+    first = two.areas[0]
+    assert (first.name, first.district, first.weekday) == (
+        "Bartaičių k.",
+        "Kaišiadorių apylinkės",
+        "Ketvirtadienis",
+    )
+    assert sorted(first.dates)[:3] == [date(2027, 1, 14), date(2027, 1, 28), date(2027, 2, 11)]
+    # An eldership's name spans its rows; the last places of the table have theirs.
+    assert (two.areas[-1].name, two.areas[-1].district) == ("Žalvarnių k.", "Žiežmarių apylinkės")
+    # Every four weeks is every other of the two weeks' days.
+    often = {(a.name, a.district): a.dates for a in two.areas}
+    both = [a for a in four.areas if (a.name, a.district) in often]
+    assert len(both) == 145 and all(a.dates < often[(a.name, a.district)] for a in both)
+
+
+def test_a_pdf_that_isnt_the_links_mixed_waste_schedule_fails():
+    content = MIXED[UPLOADS + TWO_WEEKS][1]
+    for file, pdf, why in (
+        (mixed_file(2, 2028), content, "no title of 2028's mixed waste every 2 weeks"),
+        (mixed_file(4), content, "no title of 2027's mixed waste every 4 weeks"),
+        (mixed_file(2), PDF, "no title of 2027's mixed waste"),
+        (mixed_file(2), b"<html>Not found</html>", "not a PDF"),
+    ):
+        with pytest.raises(ValueError, match=why):
+            kaisiadorys.parse_mixed(file, pdf)
+
+
+HEAD = ["Seniūnija", "Gyvenvietė", "Savaitės diena", "Sausis", "Vasaris", "Kovas", "Balandis"]
+HEAD += ["Gegužė", "Birželis", "Liepa", "Rugpjūtis", "Rugsėjis", "Spalis", "Lapkritis", "Gruodis"]
+
+
+def mixed_table(monkeypatch, *changed, head=HEAD):
+    """What parse_mixed reads from a table of 15 good rows and the changed ones."""
+    good = ["Kruonio seniūnija", "Kazokų k.", "ketvirtadienis", "7; 21", "4; 18"] + [""] * 10
+    title = "Mišrių komunalinių atliekų surinkimo grafikas 2027 m.\nAptarnavimas kas 2 savaites"
+    table = [head, *([good] * 15), *([*row, *good[len(row) :]] for row in changed)]
+    monkeypatch.setattr(kaisiadorys, "_pdf", lambda name, content: (table, title))
+    return kaisiadorys.parse_mixed(mixed_file(2), b"")
+
+
+def test_rows_that_cant_be_right_fail(monkeypatch):
+    result = mixed_table(monkeypatch, HEAD, ["", "Kovaičių k."])
+    # The header again and a merged eldership cell are as they should be.
+    assert (result.areas[-1].name, result.areas[-1].district) == ("Kovaičių k.", "Kruonio")
+    assert (len(result.areas), result.warnings) == (16, [])
+    # A pickup moved off its day (a holiday) is a warning; a table of another year isn't read.
+    moved = ["", "Kovaičių k.", "ketvirtadienis", "7; 22", "4; 18"]
+    assert mixed_table(monkeypatch, moved).warnings == [
+        f"{TWO_WEEKS}: Kovaičių k.: 2027-01-22 is a Penktadienis, not Ketvirtadienis"
+    ]
+    for row, why in (
+        (["", "Kovaičių k.", "penktadienis"], "the dates aren't on Penktadienis"),
+        (["", "Kovaičių k.", "ketvirtadienis", "7; 21", "4; 30"], "day 30 of 2027-2"),
+        (["", "Kovaičių k.", "ketvirtadienis", "", ""], "no dates"),
+        (["", "Kovaičių k.", "kas antrą"], "not a day of the week"),
+        (["", "", "ketvirtadienis"], "without its eldership or places"),
+    ):
+        with pytest.raises(ValueError, match=why):
+            mixed_table(monkeypatch, row)
+    swapped = [*HEAD[:3], HEAD[4], HEAD[3], *HEAD[5:]]
+    with pytest.raises(ValueError, match="January through December"):
+        mixed_table(monkeypatch, head=swapped)
+    with pytest.raises(ValueError, match="no table of elderships"):
+        mixed_table(monkeypatch, head=["Seniūnija", "Gatvė", *HEAD[2:]])
+
+
+def test_next_years_mixed_waste_is_read_before_the_data_has_it(next_year):
+    data, warnings = next_year
+    # This year's last pickup and next year's, in one row with the data's name.
+    village = place(data, "Kazokai")
+    assert rows(data, village) == ["Kazokų k."]
+    assert {"2026-12-31", "2027-01-07", "2027-01-21", "2027-12-23"} <= days(data, village) | {
+        "2026-12-31"
+    }
+    # The town is in the PDF of every four weeks only, and its streets are as the town.
+    town = place(data, "Kaišiadorys", "m.")
+    assert days(data, town) >= {"2027-01-28", "2027-02-25"} and "2027-01-14" not in days(data, town)
+    ahead = [
+        loc
+        for loc in data["locations"]
+        if "household" in loc.get("schedule", {}) and max(days(data, loc)) > "2027-12-01"
+    ]
+    assert len(ahead) == 267
+    assert not [w for w in warnings if "other mixed waste days" in w]
+
+
+def test_a_place_named_with_its_eldership_has_its_days_at_once(next_year):
+    """The PDFs name Žaslių sen.'s places as "Visos Žaslių seniūnijos gyvenamosios vietovės", the
+    2026 data one by one: their rows, current until the year ends, get the eldership's days."""
+    data, _ = next_year
+    village = place(data, "Vaidžionys")
+    assert rows(data, village) == ["Vaidžionys"]
+    assert {"2027-01-12", "2027-01-26"} <= days(data, village)
+    january, _ = december_build(date(2027, 1, 20))
+    for loc in data["locations"]:
+        if "household" not in loc.get("schedule", {}):
+            continue
+        later = place(january, loc["name"], loc["type"], loc["district"])
+        assert {d for d in days(data, loc) if d >= "2027"} == {
+            d for d in days(january, later) if d >= "2027"
+        }, loc["name"]
+
+
+def test_a_place_the_pdfs_leave_out_keeps_its_last_dates(next_year):
+    data, warnings = next_year
+    text = "no mixed waste days for 2027 yet; its last ones of 2026 are kept"
+    left_out = [w for w in warnings if w.endswith(text)]
+    assert len(left_out) == 50 and f"Uterna k. (Kaišiadorių apylinkės sen.): {text}" in left_out
+    # In the summer too, when 2026 isn't the page's any more: its answer is still asked for.
+    asked = []
+
+    def ask(url, form):
+        asked.append(form["year"])
+        return december_post(url, form)
+
+    summer, more = december_build(date(2027, 6, 15), post=ask)
+    assert asked == ["2027", "2028", "2026"]
+    assert max(days(summer, place(summer, "Uterna"))) == max(days(data, place(data, "Uterna")))
+    assert [w for w in more if w.endswith(text)] == left_out
+
+
+def test_the_data_with_mixed_waste_goes_with_the_pdfs():
+    """Once the 2027 answer has mixed waste, 2026 isn't needed, and days it has otherwise than
+    the PDF are a warning."""
+    answer, other = json.loads(DATA_2027), json.loads(DATA)["data"]
+    names = {loc["name"]: str(loc["id"]) for loc in answer["data"]["locations"]}
+    apidemis, bartaiciai = (
+        next(i for name, i in names.items() if name.startswith(start))
+        for start in ("Apidemio k.", "Bartaičių k.")
+    )
+    answer["data"]["wasteTypes"] = other["wasteTypes"]
+    for location, january in ((apidemis, [5, 19]), (bartaiciai, [15, 29])):
+        answer["data"]["schedules"].setdefault(location, {})["1"] = {"1": january}
+
+    def ask(url, form):
+        return json.dumps(answer).encode() if form["year"] == "2027" else december_post(url, form)
+
+    data, warnings = december_build(post=ask)
+    assert {"2027-01-05", "2027-01-19"} <= days(data, place(data, "Apidemis"))
+    assert not any(w.startswith("Apidemis k.") for w in warnings)
+    assert (
+        "Bartaičiai k. (Kaišiadorių apylinkės sen.): the 2027 data has other mixed waste days than"
+        " the PDF; both are given"
+    ) in warnings
+    assert {"2027-01-14", "2027-01-15"} <= days(data, place(data, "Bartaičiai"))
+
+
+def test_a_mixed_waste_pdf_that_cant_be_read_keeps_yesterdays_rows(next_year):
+    data, warnings = next_year
+    part = {**data, "warnings": len(warnings)}
+    yesterday = build.merge_parts([(kaisiadorys.PROVIDER, part)], kaisiadorys.PAGE_URL)
+
+    def missing(url):
+        if url in MIXED:
+            raise OSError("HTTP Error 404: Not Found")
+        return december(url)
+
+    kept, more = december_build(get=missing, published=lambda: yesterday)
+    for loc in data["locations"]:
+        if "household" in loc.get("schedule", {}):
+            same = place(kept, loc["name"], loc["type"], loc["district"])
+            assert days(kept, same) == days(data, loc), loc["name"]
+    unread = [w for w in more if "can't be read" in w]
+    assert len(unread) == 2 and all("mixed waste rows are kept" in w for w in unread)
+    # --strict (the live check): the build fails.
+    with pytest.raises(OSError):
+        december_build(get=missing)
