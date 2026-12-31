@@ -140,6 +140,7 @@ from .locations import (
     Clause,
     Index,
     SettlementRows,
+    _near,
     _typo,
     street_key,
     typed_streets,
@@ -871,8 +872,8 @@ class Rows(SettlementRows):
 
     def settlements(self, name: str, abbr: str | None) -> list[Settlement]:
         """The settlements of the row's eldership of that name (nominative or genitive), those
-        numbered after it ("Mankuviškių k.": Mankuviškės I and II), or the one name a typo is
-        close to."""
+        numbered after it ("Mankuviškių k.": Mankuviškės I and II), or the one name a typo or
+        another ending is close to."""
         key = fold(name)
         places = [s for s in self.places if s.district == self.district]
         hits = [s for s in places if key in (fold(s.genitive), fold(s.name))]
@@ -881,6 +882,8 @@ class Rows(SettlementRows):
             hits = [s for s in places if numbered.fullmatch(fold(s.genitive))]
         if not hits:
             near = [s for s in places if _typo(key, fold(s.genitive)) or _typo(key, fold(s.name))]
+            # Another ending ("Pašulų k." for Pašulių k.), too short a name for a typo.
+            near = near or [s for s in places if _near(key, fold(s.genitive))]
             if len({s.genitive for s in near}) == 1:
                 hits = near
         typed = [s for s in hits if abbr and s.abbr == f"{abbr}."]

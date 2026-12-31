@@ -1035,7 +1035,7 @@ def test_next_years_mixed_waste_is_read_before_the_data_has_it(next_year):
         for loc in data["locations"]
         if "household" in loc.get("schedule", {}) and max(days(data, loc)) > "2027-12-01"
     ]
-    assert len(ahead) == 267
+    assert len(ahead) == 268
     assert not [w for w in warnings if "other mixed waste days" in w]
 
 
@@ -1060,7 +1060,9 @@ def test_a_place_the_pdfs_leave_out_keeps_its_last_dates(next_year):
     data, warnings = next_year
     text = "no mixed waste days for 2027 yet; its last ones of 2026 are kept"
     left_out = [w for w in warnings if w.endswith(text)]
-    assert len(left_out) == 50 and f"Uterna k. (Kaišiadorių apylinkės sen.): {text}" in left_out
+    # Pašuliai isn't one of them: the PDFs write it with another ending ("Pašulų k.").
+    assert days(data, place(data, "Pašuliai")) >= {"2026-12-21", "2027-01-04"}
+    assert len(left_out) == 49 and f"Uterna k. (Kaišiadorių apylinkės sen.): {text}" in left_out
     # In the summer too, when 2026 isn't the page's any more: its answer is still asked for.
     asked = []
 
@@ -1079,12 +1081,11 @@ def test_the_data_with_mixed_waste_goes_with_the_pdfs():
     the PDF are a warning."""
     answer, other = json.loads(DATA_2027), json.loads(DATA)["data"]
     names = {loc["name"]: str(loc["id"]) for loc in answer["data"]["locations"]}
-    apidemis, bartaiciai = (
-        next(i for name, i in names.items() if name.startswith(start))
-        for start in ("Apidemio k.", "Bartaičių k.")
+    apidemis, bartaiciai, vaidzionys = (
+        names[name] for name in ("Apidemio k.", "Bartaičių k.", "Vaidžionys")
     )
     answer["data"]["wasteTypes"] = other["wasteTypes"]
-    for location, january in ((apidemis, [5, 19]), (bartaiciai, [15, 29])):
+    for location, january in ((apidemis, [5, 19]), (bartaiciai, [15, 29]), (vaidzionys, [6, 20])):
         answer["data"]["schedules"].setdefault(location, {})["1"] = {"1": january}
 
     def ask(url, form):
@@ -1098,6 +1099,9 @@ def test_the_data_with_mixed_waste_goes_with_the_pdfs():
         " the PDF; both are given"
     ) in warnings
     assert {"2027-01-14", "2027-01-15"} <= days(data, place(data, "Bartaičiai"))
+    # A place with days of its own isn't given its eldership's.
+    village = days(data, place(data, "Vaidžionys"))
+    assert {"2027-01-06", "2027-01-20"} <= village and "2027-01-12" not in village
 
 
 def test_a_mixed_waste_pdf_that_cant_be_read_keeps_yesterdays_rows(next_year):
