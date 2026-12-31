@@ -1230,10 +1230,10 @@ def give_eldership(parsed: list[tuple[SourceFile, ParseResult]], registry: Regis
     eldership with a place of the name ("Kruonio mstl."), or, if none has one, with a place that
     close to it ("Pašulų k."). A name two elderships have stays without: not linked."""
     reader = Rows(Index(registry), PROVIDER, defaultdict(dict))
-    exact: dict[str, set[str]] = defaultdict(set)
+    exact: dict[str, set[tuple[str, str]]] = defaultdict(set)
     for place in reader.places:
         for name in (place.name, place.genitive):
-            exact[fold(name)].add(place.district)
+            exact[fold(name)].add((place.district, place.abbr))
     for _, result in parsed:
         for area in result.areas:
             if area.district is not None:
@@ -1246,7 +1246,10 @@ def give_eldership(parsed: list[tuple[SourceFile, ParseResult]], registry: Regis
                 area.name = match["name"]
                 continue
             head = _ROW_HEAD.match(area.name)
-            found = exact.get(fold(head["name"] if head else area.name), set()) or {
+            of_name = exact.get(fold(head["name"] if head else area.name), set())
+            # "Žiežmarių m." is the town, not the village of the eldership around it.
+            of_type = {p for p in of_name if head and p[1] == f"{head['type']}."}
+            found = {district for district, _ in of_type or of_name} or {
                 district
                 for district in ELDERSHIPS
                 if any(not c.fallback for _, c in reader.read(replace(area, district=district))[0])

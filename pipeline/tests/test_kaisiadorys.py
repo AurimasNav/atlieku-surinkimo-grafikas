@@ -1251,6 +1251,8 @@ def test_locations_without_an_eldership():
         "Burbiškių k. (Žiežmarių apylinkės seniūnija)": ("Burbiškių k.", "Žiežmarių apylinkės"),
         "Kruonio mstl.": ("Kruonio mstl.", "Kruonio"),
         "Užtakų k. (išskyrus Nedėjos g.)": ("Užtakų k. (išskyrus Nedėjos g.)", "Rumšiškių"),
+        # The town, not the village of Žiežmarių apylinkės.
+        "Žiežmarių m.": ("Žiežmarių m.", "Žiežmarių"),
         # Close to one eldership's name only.
         "Pašulų k.": ("Pašulų k.", "Palomenės"),
         # Two elderships have a Kriaučiškės, none a garden community, and there is no such one.
