@@ -103,6 +103,7 @@ def collect(site: Path, known: dict[str, set[str]] | None = None) -> dict:
     `known` (default: pipeline/known-warnings.json) doesn't list."""
     status, texts = read(site)
     count_new(status, texts, load_known() if known is None else known)
+    drop_unproven(status)
     return status
 
 
@@ -175,6 +176,8 @@ def read(site: Path) -> tuple[dict, dict[str, list[str] | None]]:
                 # the next period.
                 "lastDate": last_dates(areas),
                 "nextDue": next_due(areas),
+                # The waste types whose next period the source's page didn't have (not_posted.py).
+                **({"notPosted": provider["notPosted"]} if provider.get("notPosted") else {}),
             }
             texts[mine] = provider.get("warningTexts")
     path = site / "kauno-r" / "schedule.json"
@@ -330,6 +333,22 @@ def count_new(status: dict, texts: dict[str, list[str] | None], known: dict[str,
     list, counted like `warnings` (a line each), so never more than that."""
     for source, numbers in status["sources"].items():
         numbers["newWarnings"] = len(new_warnings(texts.get(source), known.get(source, set())))
+
+
+# How much older than this file a part of this run can be: the data job's limit is 45 minutes
+# (ScheduleDataStale's rule has the same 2 hours).
+THIS_RUN = timedelta(hours=2)
+
+
+def drop_unproven(status: dict) -> None:
+    """Leaves `notPosted` only where it is evidence of today: the source was built in this run (a
+    failed build's folder is published again as it was, failure.py) and gave no warning nobody
+    has checked. Such a warning may be about the next period's file."""
+    now = datetime.fromisoformat(status["checkedAt"])
+    for numbers in status["sources"].values():
+        built = datetime.fromisoformat(numbers["generatedAt"])
+        if numbers.get("newWarnings") or now - built > THIS_RUN:
+            numbers.pop("notPosted", None)
 
 
 # --- the sources the site should have ---------------------------------------------
@@ -606,6 +625,16 @@ def metrics(status: dict) -> str:
                 ({"source": s, "kind": kind}, _timestamp(f"{day}T00:00:00+00:00"))
                 for s, d in status["sources"].items()
                 for kind, day in d.get("nextDue", {}).items()
+            ],
+        ),
+        "siuksliaveze_data_not_posted": (
+            "1 for a waste type whose next period the source hadn't posted when its data was "
+            "built: this run read its page on the site, and nothing there may be a later period. "
+            "Without this series nothing is known about it.",
+            [
+                ({"source": s, "kind": kind}, 1)
+                for s, d in status["sources"].items()
+                for kind in d.get("notPosted", [])
             ],
         ),
         "siuksliaveze_data_places": (

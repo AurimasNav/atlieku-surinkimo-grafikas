@@ -1039,6 +1039,174 @@ tests:
             exp_annotations:
               summary: "kaisiadorys: the next food pickup, due within a week, isn't published"
 
+  - name: the next period isn't posted
+    interval: 15m
+    input_series:
+      # All due in 5 days. trakai's page has nothing of a later period; salcininkai's mixed
+      # waste neither, but its packaging has no evidence; elektrenai has none at all.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="trakai",kind="household"}'
+        values: "432000x200"
+      - series: 'siuksliaveze_data_not_posted{job="siuksliaveze-data",source="trakai",kind="household"}'
+        values: "1x200"
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="salcininkai",kind="household"}'
+        values: "432000x200"
+      - series: 'siuksliaveze_data_not_posted{job="siuksliaveze-data",source="salcininkai",kind="household"}'
+        values: "1x200"
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="salcininkai",kind="packaging"}'
+        values: "432000x200"
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="elektrenai",kind="household"}'
+        values: "432000x200"
+      # skuodas: the evidence ends with the build of 6h00 (24 samples), as the site answered with
+      # another page, and is back with the one of 30h00. One such day changes nothing.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="skuodas",kind="household"}'
+        values: "432000x200"
+      - series: 'siuksliaveze_data_not_posted{job="siuksliaveze-data",source="skuodas",kind="household"}'
+        values: "1x23 _x96 1x80"
+      # And its packaging: two fetches in a row fail, at 24h30 and 24h45.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="skuodas",kind="packaging"}'
+        values: "432000x97 _ _ 432000x101"
+      - series: 'siuksliaveze_data_not_posted{job="siuksliaveze-data",source="skuodas",kind="packaging"}'
+        values: "1x97 _ _ 1x101"
+    alert_rule_test:
+      - eval_time: 2h10m
+        alertname: ScheduleDataRunsOut
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              source: salcininkai
+              kind: packaging
+              severity: warning
+            exp_annotations:
+              summary: "salcininkai: the next packaging pickup, due within a week, isn't published"
+          - exp_labels:
+              job: siuksliaveze-data
+              source: elektrenai
+              kind: household
+              severity: warning
+            exp_annotations:
+              summary: "elektrenai: the next household pickup, due within a week, isn't published"
+      - eval_time: 24h59m
+        alertname: ScheduleDataRunsOut
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              source: salcininkai
+              kind: packaging
+              severity: warning
+            exp_annotations:
+              summary: "salcininkai: the next packaging pickup, due within a week, isn't published"
+          - exp_labels:
+              job: siuksliaveze-data
+              source: elektrenai
+              kind: household
+              severity: warning
+            exp_annotations:
+              summary: "elektrenai: the next household pickup, due within a week, isn't published"
+      - eval_time: 29h50m
+        alertname: ScheduleDataRunsOut
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              source: salcininkai
+              kind: packaging
+              severity: warning
+            exp_annotations:
+              summary: "salcininkai: the next packaging pickup, due within a week, isn't published"
+          - exp_labels:
+              job: siuksliaveze-data
+              source: elektrenai
+              kind: household
+              severity: warning
+            exp_annotations:
+              summary: "elektrenai: the next household pickup, due within a week, isn't published"
+      - eval_time: 49h
+        alertname: ScheduleDataRunsOut
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              source: salcininkai
+              kind: packaging
+              severity: warning
+            exp_annotations:
+              summary: "salcininkai: the next packaging pickup, due within a week, isn't published"
+          - exp_labels:
+              job: siuksliaveze-data
+              source: elektrenai
+              kind: household
+              severity: warning
+            exp_annotations:
+              summary: "elektrenai: the next household pickup, due within a week, isn't published"
+
+  - name: the evidence ends, and is no longer of the last builds
+    interval: 15m
+    input_series:
+      # The last build with evidence is that of 0h00, fetched until 23h45. From 24h00 the builds
+      # say nothing: something new is on the page (ScheduleDataNewWarnings fires for it), the
+      # build fails (ScheduleDataStale), or only the site's copy is read. 36 hours after the last
+      # sample it counts no more, and an hour later the alert fires.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="trakai",kind="household"}'
+        values: "432000x300"
+      - series: 'siuksliaveze_data_not_posted{job="siuksliaveze-data",source="trakai",kind="household"}'
+        values: "1x95 _x205"
+    alert_rule_test:
+      - eval_time: 59h30m
+        alertname: ScheduleDataRunsOut
+      - eval_time: 61h
+        alertname: ScheduleDataRunsOut
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              source: trakai
+              kind: household
+              severity: warning
+            exp_annotations:
+              summary: "trakai: the next household pickup, due within a week, isn't published"
+
+  - name: something new on the page the day the evidence ends
+    interval: 15m
+    input_series:
+      # A file of next year the build can't read: a new warning, and no evidence from the same
+      # build on. ScheduleDataNewWarnings fires within the hour, long before RunsOut would.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="salcininkai",kind="household"}'
+        values: "432000x120"
+      - series: 'siuksliaveze_data_not_posted{job="siuksliaveze-data",source="salcininkai",kind="household"}'
+        values: "1x95 _x25"
+      - series: 'siuksliaveze_data_new_warnings{job="siuksliaveze-data",source="salcininkai"}'
+        values: "0x95 1x25"
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: ScheduleDataNewWarnings
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              source: salcininkai
+              severity: warning
+            exp_annotations:
+              summary: "salcininkai: 1 new build warnings (not in pipeline/known-warnings.json)"
+              dashboard: "https://aurimasnav.github.io/atlieku-surinkimo-grafikas/warnings.html#salcininkai"
+
+  - name: four weeks after the first missing pickup the evidence counts no more
+    interval: 15m
+    input_series:
+      # Due 27 days before the start: 28 days overdue at 24h00.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="skuodas",kind="household"}'
+        values: "-2332800x120"
+      - series: 'siuksliaveze_data_not_posted{job="siuksliaveze-data",source="skuodas",kind="household"}'
+        values: "1x120"
+    alert_rule_test:
+      - eval_time: 23h50m
+        alertname: ScheduleDataRunsOut
+      - eval_time: 25h10m
+        alertname: ScheduleDataRunsOut
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              source: skuodas
+              kind: household
+              severity: warning
+            exp_annotations:
+              summary: "skuodas: the next household pickup, over 4 weeks overdue, isn't published; look for the schedule by hand"
+
   - name: Kupiškio r. packaging due in 3 days
     interval: 15m
     input_series:

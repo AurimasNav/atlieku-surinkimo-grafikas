@@ -86,7 +86,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
 
-from . import aratc, build, failure, http, maatc, raseiniai, snapshot, tratc
+from . import aratc, build, failure, http, maatc, not_posted, raseiniai, snapshot, tratc
 from .dates import WEEKDAY_NAMES
 from .locations import _UPPER, _WORD, Index, _one_off, _typo
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
@@ -377,9 +377,11 @@ class NotListed(build.ValidationError):
 class NothingYet(NotListed):
     """A year's page, or its page of the households that sort, that lists none of their
     schedules (and nothing else: _nothing_else, and its other links have warnings of their
-    own): there is nothing of that year to read yet."""
+    own): there is nothing of that year to read yet. `others`: it has the page of the households
+    that don't sort, so the year's schedules are being posted."""
 
-    def __init__(self, year: int, warnings: list[str] | None = None) -> None:
+    def __init__(self, year: int, warnings: list[str] | None = None, others: bool = False) -> None:
+        self.others = others
         super().__init__(
             f"{year} m.: its page lists no schedules of the households that sort their waste yet",
             warnings,
@@ -436,7 +438,8 @@ def find_sorting(page: _Page, year: int, url: str) -> tuple[str, list[str]]:
         elif not _NOT_READ.match(folded):
             warnings.append(f"{year} m.: a page of no kind we read: {text!r}")
     if not found:
-        raise NothingYet(year, warnings)
+        others = any(fold(text).startswith("nerusiuoju") for _, text in page.children)
+        raise NothingYet(year, warnings, others)
     if len(found) != 1:
         raise NotListed(
             f"{year} m.: {len(found)} pages of the households that sort their waste", warnings
@@ -539,6 +542,8 @@ def download(
         files, warnings = _download(
             today, lambda url: snapshot.site_copy(COPY_DIR, _copied_as(url))
         )
+        # The copy says nothing of what the site has today.
+        files = [(replace(file, swept=False), content) for file, content in files]
         note = snapshot.site_copy_note(START_URL, error, COPY_DIR, today)
         print(note, file=sys.stderr)
         return files, [note, *warnings]
@@ -550,7 +555,8 @@ def _download(
     """The schedule pages (get), of one with its schedule in a frame the framed page, or
     NotThePage where the site answers any of the pages with one that has neither a title nor a
     list of pages, or a framed page with one without a heading or a script (a bot check, an
-    error page)."""
+    error page). They are marked (not_posted.py) if the site has nothing of a year after them: no
+    page, or one that lists nothing yet (NothingYet) and has nothing else we don't read."""
 
     def checked(url: str) -> bytes:
         content = get(url)
@@ -584,6 +590,7 @@ def _download(
     chosen, notes = select_years(years, today)
     warnings += notes
     sources: list[tuple[SourceFile, bytes]] = []
+    unread = False
     for year, url in chosen:
         try:
             pages, more = _year_pages(year, url, checked)
@@ -592,13 +599,22 @@ def _download(
             waiting = year == today.year and isinstance(error, NothingYet) and earlier
             if not waiting and (year <= today.year or year == chosen[0][0]):
                 raise
+            nothing = isinstance(error, NothingYet) and not error.others
+            unread |= not nothing or bool(error.warnings)
             warnings += [*error.warnings, f"{error}; the page of {year} isn't read yet"]
             if not waiting:
                 continue
             pages, more = _year_pages(*max(earlier), checked)
         warnings += more
         sources += [read(page) for page in pages]
-    return sources, warnings
+    latest = max(source.year for source, _ in sources)
+    # What the list of years has besides them, and is a warning (find_years).
+    unread |= any(not_posted.names_later(text, latest) for text in _own(first))
+    unread |= any(
+        not_posted.names_later(text, latest) and not _YEAR.fullmatch(text)
+        for _, text in first.children
+    )
+    return not_posted.mark(sources, not_posted.Found(later=unread)), warnings
 
 
 def _get(url: str) -> bytes:

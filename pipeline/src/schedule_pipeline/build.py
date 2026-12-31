@@ -22,7 +22,7 @@ from functools import cache
 from pathlib import Path
 
 from . import addresses as address_points
-from . import failure, http, nemezio, scrape, snapshot
+from . import failure, http, nemezio, not_posted, scrape, snapshot
 from . import registry as address_register
 from .locations import build_locations
 from .model import SCHEMA_VERSION, Area, Kind, ParseResult, Provider, SourceFile, interval_days
@@ -252,6 +252,7 @@ def build_dataset(
         "matching": report["stats"],
         "areas": rows,
         "locations": locations,
+        **({"notPosted": waiting} if (waiting := not_posted.kinds(parsed)) else {}),
     }
     return dataset, warnings
 
@@ -447,7 +448,9 @@ def merge_parts(parts: list[tuple[Provider, dict]], source: str = PAGE_URL) -> d
 
     `warnings` is how many warnings the part's build gave and `warningTexts` what they said, for
     monitoring (status.py compares them with pipeline/known-warnings.json). A part kept from data
-    published before there were texts has the count only."""
+    published before there were texts has the count only. `notPosted`: the waste types whose
+    next period the provider hadn't posted when the part was built (not_posted.py); not in a part
+    kept from an earlier build (published_part)."""
     providers = [
         {
             **provider.to_json(),
@@ -456,6 +459,7 @@ def merge_parts(parts: list[tuple[Provider, dict]], source: str = PAGE_URL) -> d
             "matching": part["matching"],
             "warnings": part.get("warnings", 0),
             **({"warningTexts": part["warningTexts"]} if "warningTexts" in part else {}),
+            **({"notPosted": part["notPosted"]} if "notPosted" in part else {}),
         }
         for provider, part in parts
     ]

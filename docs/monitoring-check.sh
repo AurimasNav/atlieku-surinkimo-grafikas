@@ -50,6 +50,7 @@ text = status.metrics(
                 "newWarnings": 0,
                 "lastDate": {"household": "2026-12-31"},
                 "nextDue": {"household": "2027-01-14"},
+                "notPosted": ["household"],
             }
         },
     }

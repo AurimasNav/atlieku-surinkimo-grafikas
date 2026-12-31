@@ -1,0 +1,327 @@
+"""Evidence that a provider hasn't posted its next period (not_posted.py): what a page has besides
+the schedules that are read, which files are marked, and what of it is published."""
+
+import json
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+import test_elektrenai as eku
+from test_parsers import fixture
+
+from schedule_pipeline import build, ecoservice, elektrenai, not_posted, skuodas, status
+from schedule_pipeline.model import Area, ParseResult, SourceFile
+
+PAGE = "https://ecoservice.lt/trakugrafikai/"
+MAIN = not_posted.Content("main")
+FILE = (
+    "https://ecoservice.lt/wp-content/uploads/2026/01/Traku-r.-atlieku-surinkimo-grafikas-2026.pdf"
+)
+
+
+def page(name):
+    return fixture(f"ecoservice/page-{name}.html").decode("utf-8")
+
+
+def swept(html, read=(FILE,), content=MAIN, latest=2026):
+    return not_posted.sweep(html, PAGE, read, content, latest)
+
+
+# --- what a page has -----------------------------------------------------------------
+
+
+def test_a_page_with_nothing_but_what_is_read():
+    files = ecoservice.find_files(page("trakai"), PAGE)
+    assert swept(page("trakai"), [f.url for f in files]) == not_posted.Found()
+    # Šalčininkų r.'s page has a picture next to its files. It may be anything: a warning, but
+    # nothing of a later year.
+    files = ecoservice.find_files(page("salcininkai"), PAGE)
+    assert swept(page("salcininkai"), [f.url for f in files]) == not_posted.Found(
+        ["on the page and not read: an image 'ecoservice' (educational.png)"]
+    )
+
+
+UPLOADS = "https://ecoservice.lt/wp-content/uploads"
+
+
+@pytest.mark.parametrize(
+    ("added", "warning"),
+    [
+        # Files the module doesn't read: of another format, elsewhere, without a waste type.
+        (
+            f'<a href="{UPLOADS}/2026/12/Traku-2027.xlsx">Grafikas</a>',
+            "a document 'Grafikas' (Traku-2027.xlsx); it names a later year",
+        ),
+        (
+            '<a href="/failai/Traku-r.pdf">Atliekų surinkimas 2027 m.</a>',
+            "a document 'Atliekų surinkimas 2027 m.' (Traku-r.pdf); it names a later year",
+        ),
+        (
+            '<a href="grafikas-2027/">Peržiūrėti</a>',
+            "a link 'Peržiūrėti' (grafikas-2027); it names a later year",
+        ),
+        # One link in two parts.
+        (
+            '<a href="/naujas/">20</a><a href="/naujas/">27 m.</a><a href="/kitas/">2027</a>',
+            "a link '2027' (kitas); it names a later year",
+        ),
+        ('<img src="skenuota-2027.jpg">', "an image '' (skenuota-2027.jpg); it names a later year"),
+        (
+            "<p>2027 metų grafikas bus paskelbtas sausį.</p>",
+            "a text 'stiklo atliekų surinkimo grafikas 2027 metų grafikas bus paskelbtas"
+            " sausį.'; it names a later year",
+        ),
+        (
+            f'<a href="{FILE}">Grafikas 2027 m.</a>',
+            "another text of a schedule that is read: 'Peržiūrėti grafiką Grafikas 2027 m.'"
+            " (Traku-r.-atlieku-surinkimo-grafikas-2026.pdf); it names a later year",
+        ),
+        # Without a later year: new to status.py, which then publishes no evidence.
+        ('<a href="/failai/naujas.docx">Naujas</a>', "a document 'Naujas' (naujas.docx)"),
+        ('<iframe src="https://docs.example.com/d/1"></iframe>', "a frame '' (1)"),
+        ('<a href="/kiti-grafikai/">Kiti</a>', "a link 'Kiti' (kiti-grafikai)"),
+        ('<img data-src="/a/IMG_1.png" alt="lentelė">', "an image 'lentelė' (IMG_1.png)"),
+    ],
+)
+def test_what_isnt_read_is_reported(added, warning):
+    found = swept(page("trakai").replace("</main>", f"{added}</main>"))
+    assert found.warnings == [f"on the page and not read: {warning}"]
+    assert found.later is warning.endswith("a later year")
+
+
+def test_what_is_no_schedule_isnt_reported():
+    html = page("trakai")
+    for added in (
+        '<a href="mailto:info@ecoservice.lt">2027 m. grafikas</a>',
+        '<a href="tel:+37060000000">Skambinkite</a>',
+        '<a href="#virsus">Į viršų</a>',
+        '<a href="/kontaktai/">Kontaktai</a>',
+        '<img src="data:image/svg+xml;base64,2027">',
+        "<script>var expires = '2027-12-31';</script><style>.y2027 {}</style>",
+        # Years before the next one, and other numbers.
+        "<p>Nuo 2019 m. 2026 m. Tel. 120270 kodas 20271</p>",
+        # The same file under another form of its address.
+        f'<a href="{FILE.replace("https://", "http://www.")}#page=2">Grafikas</a>',
+    ):
+        assert swept(html.replace("</main>", f"{added}</main>")) == not_posted.Found(), added
+    # Menus, footers and cookie notices aren't the page's own content.
+    around = '<a href="/grafikas-2027.pdf">2027 m. grafikas</a>'
+    assert swept(html.replace("</body>", f"<footer>{around}</footer></body>")) == not_posted.Found()
+    # Next year's schedule is read: its year is no later one.
+    read = html.replace("</main>", f'<a href="{UPLOADS}/Traku-2027.pdf">2027 m.</a></main>')
+    assert swept(read, [FILE, f"{UPLOADS}/Traku-2027.pdf"], latest=2027) == not_posted.Found()
+
+
+def test_a_page_without_its_content_shows_nothing():
+    found = swept("<html><body><p>Svetainė tvarkoma</p></body></html>")
+    assert found.later
+    assert found.warnings == [f"{PAGE}: no <main> on the page: what else it has isn't known"]
+
+
+# --- which files are marked ------------------------------------------------------------
+
+
+def serve_ecoservice(html, extra=b""):
+    copies = {"Traku": "trakai-household.pdf"}
+
+    def get(url, timeout=0):
+        if url == ecoservice.TRAKAI_PAGE:
+            return html.encode()
+        return next(fixture(f"ecoservice/{c}") for name, c in copies.items() if name in url)
+
+    return get
+
+
+def test_trakai(monkeypatch):
+    today = date(2026, 12, 31)
+    monkeypatch.setattr(ecoservice.http, "get", serve_ecoservice(page("trakai")))
+    files, warnings = ecoservice.download(ecoservice.TRAKAI, today, 31)
+    assert [f.swept for f, _ in files] == [True] and warnings == []
+    # A file of next year the module can't read: no evidence, and a warning.
+    link = f'<a href="{UPLOADS}/2026/12/Traku-r.-2027.xlsx">Atliekų surinkimo grafikas</a></main>'
+    html = page("trakai").replace("</main>", link)
+    monkeypatch.setattr(ecoservice.http, "get", serve_ecoservice(html))
+    files, warnings = ecoservice.download(ecoservice.TRAKAI, today, 31)
+    assert [f.swept for f, _ in files] == [False]
+    assert warnings == [
+        "on the page and not read: a document 'Atliekų surinkimo grafikas' (Traku-r.-2027.xlsx);"
+        " it names a later year"
+    ]
+
+
+# skuodas.lt's list of what is about waste (31 December 2026), shortened.
+POST = "https://skuodas.lt/atlieku-tvarkymas-ir-surinkimo-grafikai-2025-m/"
+LIST = f"""<html><body><nav><a href="/keliai/">Kelių eilė 2025–2027 metų</a></nav>
+<main><article><div class="entry-content"><ul>
+<li><a href="{POST}">Skuodo rajono mišrių komunalinių atliekų surinkimo grafikas 2026 m.</a></li>
+<li><a href="{POST}">Skuodo rajono stiklo pakuočių atliekų surinkimo grafikas 2026 m.</a></li>
+<li><a href="/didieji/">Didelių gabaritų atliekų surinkimo grafikas 2025 m.</a></li></ul>
+<p>Skuodo rajono savivaldybės atliekų prevencijos ir tvarkymo 2021–2027 m. planas</p>
+</div></article></main></body></html>"""
+COPIES = {"cia-1.xls": "misrios-2026.xls", "cia.xlsx": "pakuotes-2026.xlsx"}
+
+
+def serve_skuodas(listed=LIST, post=None):
+    def get(url, timeout=0):
+        if url == skuodas.PAGE_URL:
+            return post or fixture("skuodas/page.html")
+        if url == skuodas.LIST_URL:
+            if listed is None:
+                raise OSError("HTTP Error 503")
+            return listed.encode()
+        name = url.rsplit("/", 1)[-1]
+        return fixture(f"skuodas/{COPIES.get(name, 'stiklo-2026.xlsx')}")
+
+    return get
+
+
+@pytest.mark.parametrize(
+    ("listed", "marked", "warnings"),
+    [
+        (LIST, True, []),
+        # Next year's schedules in a post of their own.
+        (
+            LIST.replace("</ul>", '<li><a href="/nauji/">Grafikas 2027 m.</a></li></ul>'),
+            False,
+            [f"on {skuodas.LIST_URL} and not read: 'Grafikas 2027 m.' (nauji)"],
+        ),
+        # This year's in another post than the one that is read.
+        (
+            LIST.replace("</ul>", '<li><a href="/nauji/">Grafikas 2026 m.</a></li></ul>'),
+            False,
+            [f"on {skuodas.LIST_URL} and not read: 'Grafikas 2026 m.' (nauji)"],
+        ),
+        # The site didn't answer, or answered with another page: nothing to act on.
+        (None, False, []),
+        ("<html><body>Atsiprašome</body></html>", False, []),
+    ],
+    ids=["nothing", "a new post", "another post", "no answer", "another page"],
+)
+def test_skuodas(monkeypatch, listed, marked, warnings):
+    monkeypatch.setattr(skuodas.http, "get", serve_skuodas(listed))
+    files, said = skuodas.download(date(2026, 12, 31), 31)
+    assert [f.swept for f, _ in files] == [marked] * 3
+    assert said == warnings
+
+
+def test_skuodas_reports_a_pdf_in_the_post(monkeypatch):
+    """The module reads the post's spreadsheets only."""
+    post = fixture("skuodas/page.html").decode("utf-8")
+    content = '<div class="entry-content">'
+    assert post.count(content) == 1
+    link = '<p><a href="/wp-content/uploads/2027.pdf">Mišrių 2027 m.</a></p>'
+    post = post.replace(content, content + link)
+    monkeypatch.setattr(skuodas.http, "get", serve_skuodas(post=post.encode()))
+    files, warnings = skuodas.download(date(2026, 12, 31), 31)
+    assert not any(f.swept for f, _ in files)
+    assert warnings[0].startswith(
+        "on the page and not read: a document 'Mišrių 2027 m.' (2027.pdf)"
+    )
+
+
+def test_elektrenai():
+    """eku.lt lists the years; a later year's page may have nothing for the app yet."""
+    december = date(2026, 12, 31)
+
+    def marked(get):
+        files, _ = elektrenai.download(december, 31, get)
+        assert {f.year for f, _ in files} == {2026}
+        (swept,) = {f.swept for f, _ in files}
+        return swept
+
+    # No page of 2027; the one of 18 December 2026, with bulky waste alone.
+    assert marked(eku.serve)
+    assert marked(eku.serve_december)
+    empty = fixture("elektrenai/2027.html")
+    for page_2027 in (
+        # The schedules of those that don't sort, a page of no kind we read, content of its own.
+        eku.linking(empty, 690, "Nerūšiuojantiems gyventojams"),
+        eku.linking(empty, 690, "Atliekų grafikas"),
+        eku.said(empty, eku.SECTION),
+    ):
+        assert not marked(eku.with_2027(page_2027))
+    # Something about a later year on the list itself.
+    years = fixture("elektrenai/grafikai.html")
+    for listed in (
+        eku.linking(years, 700, "2027 m. grafikai"),
+        eku.said(years, "<p>2027 m. grafikai bus sausį.</p>"),
+    ):
+        assert not marked(lambda url, page=listed: page if url.endswith("/569") else eku.serve(url))
+    # With 2027 read, it is 2028 that isn't posted.
+    files, _ = elektrenai.download(december, 31, eku.serve_2027)
+    assert {(f.year, f.swept) for f, _ in files} == {(2026, True), (2027, True)}
+
+
+def test_a_site_copy_shows_nothing(monkeypatch):
+    def refused(url, timeout=0):
+        raise OSError("HTTP Error 403: Forbidden")
+
+    for module, download in ((skuodas, skuodas.download), (elektrenai, elektrenai.download)):
+        monkeypatch.setattr(module.http, "get", refused)
+        files, warnings = download(date(2026, 12, 31), 31)
+        assert status.used_the_copy(warnings[0])
+        assert files and not any(f.swept for f, _ in files)
+
+
+# --- what is published -------------------------------------------------------------------
+
+
+def test_a_kind_is_marked_if_all_its_files_are():
+    def parsed(name, kinds, swept):
+        file = SourceFile("household", f"https://example.com/{name}", name, swept=swept)
+        rows = [Area(kind=kind, name=f"{name} {kind}", dates={date(2026, 12, 1)}) for kind in kinds]
+        return file, ParseResult(rows)
+
+    both = [
+        parsed("a", ("household", "glass"), True),
+        parsed("b", ("packaging", "glass"), False),
+    ]
+    assert not_posted.kinds(both) == ["household"]
+    assert not_posted.kinds([parsed("a", ("household",), False)]) == []
+
+
+def part(built, **more):
+    area = Area(kind="household", name="a", dates={date(2026, 12, 30)}, provider="skuodas")
+    return {
+        "generatedAt": built.isoformat(timespec="seconds"),
+        "coverage": {},
+        "matching": {},
+        "areas": [area.to_json()],
+        "files": [],
+        "locations": [],
+        "warnings": len(more.get("warningTexts", [])),
+        **more,
+    }
+
+
+def published(tmp_path, built, texts=(), kinds=("household",)):
+    data = build.merge_parts(
+        [(skuodas.PROVIDER, part(built, warningTexts=list(texts), notPosted=list(kinds)))]
+    )
+    folder = tmp_path / "skuodo-r"
+    folder.mkdir(exist_ok=True)
+    (folder / "schedule.json").write_text(json.dumps(data), encoding="utf-8")
+    known = {"skuodas": {"on the page and not read: an image '' (logo.png)"}}
+    return data, status.collect(tmp_path, known)
+
+
+def test_the_evidence_is_this_runs(tmp_path):
+    now = datetime.now(UTC)
+    data, now_ = published(tmp_path, now)
+    assert now_["sources"]["skuodas"]["notPosted"] == ["household"]
+    line = 'siuksliaveze_data_not_posted{source="skuodas",kind="household"} 1\n'
+    assert line in status.metrics(now_)
+    # A part kept from an earlier build: by the build itself, or its folder as it was published.
+    assert "notPosted" not in build.published_part(data, skuodas.PROVIDER)
+    _, old = published(tmp_path, now - timedelta(hours=3))
+    assert "notPosted" not in old["sources"]["skuodas"]
+    assert "siuksliaveze_data_not_posted{" not in status.metrics(old)
+
+
+def test_a_warning_nobody_has_checked_withholds_the_evidence(tmp_path):
+    now = datetime.now(UTC)
+    known = "on the page and not read: an image '' (logo.png)"
+    _, checked = published(tmp_path, now, [known])
+    assert checked["sources"]["skuodas"]["notPosted"] == ["household"]
+    _, new = published(tmp_path, now, [known, "on the page and not read: a document 'x' (x.pdf)"])
+    assert new["sources"]["skuodas"]["newWarnings"] == 1
+    assert "notPosted" not in new["sources"]["skuodas"]

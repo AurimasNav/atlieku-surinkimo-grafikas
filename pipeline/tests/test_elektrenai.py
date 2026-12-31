@@ -960,6 +960,9 @@ def test_the_copy_keeps_the_framed_pages(tmp_path, monkeypatch):
     )
     copied, more = build_2027(january, None)
     assert "used the copy from 2026-12-31" in more[0]
+    # But only the site's own pages show that 2028 isn't posted (not_posted.py).
+    assert data.pop("notPosted") == ["glass", "household", "packaging"]
+    assert "notPosted" not in copied
     assert (copied | {"generatedAt": ""}, more[1:]) == (data | {"generatedAt": ""}, warnings)
     # So it is where the site answers a framed page alone without it.
     not_the_page = {"kitos.html": NOT_THE_PAGE}
