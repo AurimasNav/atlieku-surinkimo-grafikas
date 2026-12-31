@@ -6,6 +6,9 @@ from spreadsheets (the .xlsx links answer 403):
     Grafikas mišrių 2026 (10-12).xlsx - 2026 (10-12).pdf     mixed household waste
     Grafikas pakuočių 2026 (10-12).xlsx - 2026 (10-12).pdf   packaging and glass
 
+The names change: the first quarter of 2027 came as "Pakuočių 2027 01-03.pdf" and as "12-29
+nemezio-komunalininkas_atnaujintas buitinių.pdf", whose period only the table says (periods).
+
 Household table, then a section for shared container sites ("bendro naudojimo konteinerių
 aikštelės", mostly apartment buildings) with weekly rules instead of dates:
 
@@ -113,8 +116,10 @@ def classify(name: str) -> Kind | None:
 
 
 def file_period(name: str) -> tuple[date, date] | None:
-    """ "Grafikas mišrių 2026 (10-12).pdf" -> 1 October to 31 December 2026."""
-    match = re.search(r"(20\d{2})\s*\(\s*(\d{1,2})\s*-\s*(\d{1,2})\s*\)", name)
+    """ "Grafikas mišrių 2026 (10-12).pdf" -> 1 October to 31 December 2026; also without the
+    brackets, "Pakuočių 2027 01-03.pdf". The months follow the year: a date ("12-29 ...",
+    "2026-12-29 ...") is no period."""
+    match = re.search(r"\b(20\d{2})\s*(?:\(|\s)\s*(\d{1,2})\s*-\s*(\d{1,2})(?![\d-])", name)
     if not match:
         return None
     year, first, last = (int(g) for g in match.groups())
@@ -171,18 +176,31 @@ def unreadable(
     ]
 
 
+def content_period(source: SourceFile, content: bytes) -> tuple[date, date] | None:
+    """The months a file has dates in, for one whose name doesn't say its period."""
+    dates = [d for area in parse_file(source, content).areas for d in area.dates]
+    if not dates:
+        return None
+    first, last = min(dates), max(dates)
+    return first.replace(day=1), month_end(last.year, last.month)
+
+
 def select_files(
-    files: list[SourceFile], today: date, keep_days: int
+    files: list[SourceFile],
+    today: date,
+    keep_days: int,
+    read: dict[str, tuple[date, date] | None] | None = None,
 ) -> tuple[list[SourceFile], list[SourceFile]]:
     """(required, optional): per kind, the newest period and the one running today are
-    required; older periods that ended within `keep_days`, and files whose name has no period,
-    are read if they can be downloaded."""
+    required; older periods that ended within `keep_days`, and files whose period isn't known,
+    are read if they can be downloaded. `read`: the periods of the files whose names have none,
+    by URL (content_period)."""
     required: list[SourceFile] = []
     optional: list[SourceFile] = []
     cutoff = today - timedelta(days=keep_days)
     for kind in sorted({f.kind for f in files}):
         mine = [f for f in files if f.kind == kind]
-        periods = {f.url: file_period(f.file_name) for f in mine}
+        periods = {f.url: file_period(f.file_name) or (read or {}).get(f.url) for f in mine}
         newest = max((p[1] for p in periods.values() if p), default=None)
         for f in mine:
             period = periods[f.url]
@@ -199,11 +217,19 @@ def download(today: date, keep_days: int) -> tuple[list[tuple[SourceFile, bytes]
     html = http.get(PAGE_URL, timeout=60).decode("utf-8", errors="replace")
     files, spreadsheets = find_files(html)
     warnings = unreadable(files, spreadsheets, today, keep_days)
-    required, optional = select_files(files, today, keep_days)
-    sources = [(f, http.get(f.url, timeout=60)) for f in required]
+    contents: dict[str, bytes] = {}
+    read: dict[str, tuple[date, date] | None] = {}
+    for f in files:
+        if file_period(f.file_name) is None:
+            # Its period decides which other files are needed: without it an older quarter would
+            # pass for the newest one. So it must be there.
+            contents[f.url] = http.get(f.url, timeout=60)
+            read[f.url] = content_period(f, contents[f.url])
+    required, optional = select_files(files, today, keep_days, read)
+    sources = [(f, contents.get(f.url) or http.get(f.url, timeout=60)) for f in required]
     for f in optional:
         try:
-            sources.append((f, http.get(f.url, timeout=60)))
+            sources.append((f, contents.get(f.url) or http.get(f.url, timeout=60)))
         except OSError as error:  # older quarters are sometimes not served (403)
             warnings.append(f"{f.file_name}: not downloaded ({error})")
     return sources, warnings
@@ -233,6 +259,17 @@ def _is_free_text(row: list[str | None]) -> bool:
 
 def _skip_note(cells: list[str]) -> bool:
     return bool(re.match(r"(DĖMESIO|PASTABA)\b", cells[0]))
+
+
+def _above_the_table(page) -> str:
+    """The text above the page's first table. The title with the year is there when the file is
+    printed without a frame around it (January-March 2027's packaging), else in the table."""
+    tables = page.find_tables()
+    top = min((t.bbox[1] for t in tables), default=page.height)
+    if top <= page.bbox[1]:
+        return ""
+    above = page.crop((page.bbox[0], page.bbox[1], page.bbox[2], top))
+    return clean_text(above.extract_text())
 
 
 def _year_of(file_name: str, texts: list[str]) -> int | None:
@@ -317,6 +354,7 @@ def parse_household(content: bytes, file_name: str = "") -> ParseResult:
     group: str | None = None
     last_district = ""
     with pdfplumber.open(io.BytesIO(content)) as pdf:
+        texts.append(_above_the_table(pdf.pages[0]))
         for page_no, page in enumerate(pdf.pages, start=1):
             for table in page.extract_tables():
                 for line_no, row in enumerate(table, start=1):
@@ -398,6 +436,17 @@ def _merge_into(areas: dict[str, Area], area: Area, where: str, warnings: list[s
     existing.note = None if existing.dates else (existing.note or area.note)
 
 
+def _type(title: str) -> Kind | None:
+    """The waste type of a group of month columns: "Stiklo pakuotės", "Plastiko, popieriaus ir
+    metalinės pakuotės", in 2027 without the last word."""
+    folded = fold(title)
+    if "stikl" in folded:
+        return "glass"
+    if any(word in folded for word in ("pakuot", "plastik", "popier")):
+        return "packaging"
+    return None
+
+
 def parse_packaging(content: bytes, file_name: str = "") -> ParseResult:
     """Packaging and glass: each row gives a packaging and a glass row of the same place."""
     areas: dict[str, Area] = {}
@@ -408,6 +457,7 @@ def parse_packaging(content: bytes, file_name: str = "") -> ParseResult:
     skipping = False
     last_district = ""
     with pdfplumber.open(io.BytesIO(content)) as pdf:
+        texts.append(_above_the_table(pdf.pages[0]))
         for page_no, page in enumerate(pdf.pages, start=1):
             for table in page.extract_tables():
                 for line_no, row in enumerate(table, start=1):
@@ -426,9 +476,7 @@ def parse_packaging(content: bytes, file_name: str = "") -> ParseResult:
                             skipping = True
                             continue
                         group_kinds = {
-                            i: ("glass" if "stikl" in fold(c) else "packaging")
-                            for i, c in enumerate(cells)
-                            if i > 1 and "pakuot" in fold(c)
+                            i: found for i, c in enumerate(cells) if i > 1 and (found := _type(c))
                         }
                         if not group_kinds:
                             raise ValueError(f"{where}: no waste types in header {cells}")
@@ -439,6 +487,8 @@ def parse_packaging(content: bytes, file_name: str = "") -> ParseResult:
                         if not found:
                             raise ValueError(f"{where}: expected month names, got {cells}")
                         _check_period(found, file_name, warnings)
+                        if min(col for col, _, _ in found) < min(group_kinds):
+                            raise ValueError(f"{where}: months without a waste type above them")
                         for col, y, m in found:
                             start = max(i for i in group_kinds if i <= col)
                             columns.setdefault(group_kinds[start], []).append((col, y, m))
