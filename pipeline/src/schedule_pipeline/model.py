@@ -80,9 +80,6 @@ class Area:
     # list aren't taken for the schedule before it; no part of the id.
     listed: list[ListedPlace] | None = field(default=None, compare=False, repr=False)
     from_addresses: bool = field(default=False, compare=False, repr=False)
-    # A row of the schedule before a list of addresses, for what the list leaves out in the
-    # settlements it has: apartment buildings, a garden community (address_list.join).
-    beside_list: bool = field(default=False, compare=False, repr=False)
 
     @property
     def id(self) -> str:

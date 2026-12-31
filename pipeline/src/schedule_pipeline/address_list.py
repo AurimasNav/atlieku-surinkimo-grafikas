@@ -351,13 +351,28 @@ def _rows(kind: Kind, lists: list[AddressList], places: _Places) -> list[str]:
 # --- the schedule before -----------------------------------------------------------
 
 
-def _ids(schedule: dict, streets: frozenset[str] | set[str] | None = None) -> set[str]:
-    """The rows of a settlement's schedule of a waste type (locations.resolve); of its `streets`."""
-    whole = {schedule["area"]} if "area" in schedule else set(schedule.get("candidates", []))
+def _whole(schedule: dict) -> set[str]:
+    """The rows for a street that a settlement's schedule of a waste type (locations.resolve)
+    doesn't name."""
+    return {schedule["area"]} if "area" in schedule else set(schedule.get("candidates", []))
+
+
+def _all(schedule: dict) -> set[str]:
+    return _whole(schedule).union(*schedule.get("streets", {}).values())
+
+
+def _row_before(schedule: dict, streets: frozenset[str] | None, apartments: set[str]) -> str | None:
+    """The one row that all these streets had, or the whole settlement (None). A street that had
+    none doesn't count."""
     by_street = schedule.get("streets", {})
-    if streets:
-        return set().union(*(set(by_street[s]) if s in by_street else whole for s in streets))
-    return whole.union(*by_street.values())
+    places = (
+        [_all(schedule)]
+        if streets is None
+        else [set(by_street.get(street, _whole(schedule))) for street in streets]
+    )
+    rows = [ids - apartments for ids in places if ids - apartments]
+    common = set.intersection(*rows) if rows else set()
+    return common.pop() if len(common) == 1 else None
 
 
 def _keep_before(
@@ -366,9 +381,8 @@ def _keep_before(
     registry: Registry,
     provider: Provider,
 ) -> list[Area]:
-    """The rows of the schedule before the lists that are still needed, marked `beside_list`
-    where the settlement is in the list. The list's rows get the dates from before its first
-    one, where they had one row in that schedule."""
+    """The rows of the schedule before the lists that are still needed. The list's rows get the
+    dates from before its first one, where all their streets had the same row in that schedule."""
     before: dict[str, list[Area]] = defaultdict(list)
     for row in rows:
         before[row.id].append(row)
@@ -385,21 +399,18 @@ def _keep_before(
             for place in area.listed or []:
                 listed[place.settlement] |= area.dates
                 schedule = schedules.get(place.settlement, {}).get(kind, {})
-                was = _ids(schedule, place.streets) - apartments
-                if len(was) == 1:
-                    area.dates |= {d for d in dates[was.pop()] if d < start}
+                if was := _row_before(schedule, place.streets, apartments):
+                    area.dates |= {d for d in dates[was] if d < start}
         for code, by_kind in schedules.items():
             schedule = by_kind.get(kind, {})
             if code not in listed:
-                needed |= _ids(schedule)
+                needed |= _all(schedule)
                 continue
-            beside = _ids(schedule) & apartments
+            beside = _all(schedule) & apartments
             for street, ids in schedule.get("streets", {}).items():
                 # A garden community, which has no street of the register: "S/B Žalesėlis".
                 if street.startswith("v"):
                     beside |= {id for id in ids if dates[id] and max(dates[id]) not in listed[code]}
-            for row in (row for id in beside for row in before[id]):
-                row.beside_list = True
             needed |= beside
     return [row for id in before if id in needed for row in before[id]]
 

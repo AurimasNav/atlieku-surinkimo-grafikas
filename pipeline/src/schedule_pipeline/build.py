@@ -105,7 +105,6 @@ def merge_areas(areas: list[Area]) -> list[Area]:
             existing.interval_days = _shortest(existing.interval_days, area.interval_days)
             existing.listed = existing.listed or area.listed
             existing.from_addresses = existing.from_addresses or area.from_addresses
-            existing.beside_list = existing.beside_list or area.beside_list
         else:
             merged[area.id] = area
     return list(merged.values())

@@ -396,6 +396,24 @@ def listed_places(
     return found
 
 
+def newest_list(clauses: list[Clause], areas: dict[str, Area]) -> list[Clause]:
+    """What applies to a settlement that a list of addresses has (address_list.py): the list's
+    rows, before those of last year's list (read by their names) and any other schedule's. Next
+    to them only what a list of private houses leaves out: apartment buildings, and a garden
+    community the older rows name, which has no street of the register."""
+
+    def rank(clause: Clause) -> int:
+        area = areas[clause.area_id]
+        return 2 if area.listed is not None else 1 if area.from_addresses else 0
+
+    def beside(clause: Clause) -> bool:
+        garden = clause.streets and all(key.startswith("v") for key in clause.streets)
+        return areas[clause.area_id].group == "Daugiabučiai namai" or bool(garden)
+
+    best = max(map(rank, clauses), default=0)
+    return [c for c in clauses if rank(c) == best or (rank(c) == 0 and beside(c))]
+
+
 def listed_clauses(
     index: Index, area: Area
 ) -> tuple[list[tuple[Settlement, Clause]], list, list[str]]:
@@ -2014,9 +2032,7 @@ def build_locations(
     if own:
         own.prepare(areas)
 
-    # Settlement -> the waste types whose rows come from a list of its addresses.
-    by_address: dict[int, set[Kind]] = defaultdict(set)
-    beside_list = {area.id for area in areas if area.listed is not None or area.beside_list}
+    by_id = {area.id: area for area in areas}
     for area in areas:
         wholes: list = []
         skipped = False
@@ -2025,8 +2041,6 @@ def build_locations(
             if not found:
                 unmatched.append(f"{area.kind}: {area.name[:80]} ({area.district} sen.)")
                 skipped = True
-            for settlement, _ in found:
-                by_address[settlement.code].add(area.kind)
             if area.kind == "household" and (district := index.district(area.district or "")):
                 served.add(district)
         elif municipal:
@@ -2069,8 +2083,8 @@ def build_locations(
             for district, excluded, area_id in rules:
                 if district == settlement.district and settlement.code not in excluded:
                     clauses[kind].append(Clause(area_id, None, fallback=True))
-        for kind in by_address[settlement.code]:
-            clauses[kind] = [c for c in clauses[kind] if c.area_id in beside_list]
+        for kind in clauses:
+            clauses[kind] = newest_list(clauses[kind], by_id)
 
         simplify = place_lists or bool(municipal)
         schedule = {kind: r for kind in kinds if (r := resolve(clauses.get(kind, []), simplify))}
