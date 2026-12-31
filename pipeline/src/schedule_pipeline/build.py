@@ -21,9 +21,10 @@ from datetime import UTC, date, datetime, timedelta
 from functools import cache
 from pathlib import Path
 
+from . import address_list, failure, http, nemezio, scrape, snapshot
 from . import addresses as address_points
-from . import failure, http, nemezio, scrape, snapshot
 from . import registry as address_register
+from .handover import hand_over
 from .locations import build_locations
 from .model import SCHEMA_VERSION, Area, Kind, ParseResult, Provider, SourceFile, interval_days
 from .pdf_parser import parse_pdf
@@ -102,6 +103,9 @@ def merge_areas(areas: list[Area]) -> list[Area]:
             existing.dates |= area.dates
             existing.note = existing.note or area.note
             existing.interval_days = _shortest(existing.interval_days, area.interval_days)
+            existing.listed = existing.listed or area.listed
+            existing.from_addresses = existing.from_addresses or area.from_addresses
+            existing.beside_list = existing.beside_list or area.beside_list
         else:
             merged[area.id] = area
     return list(merged.values())
@@ -205,12 +209,21 @@ def build_dataset(
     if source.combine:
         warnings += source.combine(parsed, registry, today)
     kept.finish()
+
+    def published(keep: Callable[[dict], bool]) -> list[Area]:
+        data = before() if before else None
+        return published_rows(data, provider, keep) if data else []
+
+    kept_rows, notes = address_list.join(parsed, registry, provider, published)
+    warnings += notes
+    if provider.place_lists:
+        kept_rows |= hand_over(parsed, registry, provider, today)
     for file, result in parsed:
         for area in result.areas:
             area.files = file.file_group
     areas = [area for _, result in parsed for area in result.areas]
 
-    current_ids = current_rows(parsed, today)
+    current_ids = current_rows(parsed, today) | kept_rows
     areas = drop_old_dates(merge_areas(areas), today - timedelta(days=keep_days), current_ids)
     for area in areas:
         area.current = area.id in current_ids
@@ -318,6 +331,7 @@ def published_rows(published: dict, provider: Provider, keep: Callable[[dict], b
             interval_days=row.get("intervalDays"),
             files=row.get("files", row["kind"]),
             from_document=row.get("fromDocument", False),
+            from_addresses=row.get("fromAddresses", False),
         )
         # The same id, or it isn't the same row.
         if keep(row) and area.id == row["id"]:

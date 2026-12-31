@@ -31,6 +31,17 @@ def interval_days(dates: Iterable[date]) -> int | None:
     return min(gaps) if gaps else None
 
 
+@dataclass(frozen=True)
+class ListedPlace:
+    """What a row has of a settlement, by the register's codes (address_list.py)."""
+
+    settlement: int
+    # Street keys (locations.street_key); None: all of it.
+    streets: frozenset[str] | None
+    # The names of its streets that the register doesn't have, by their keys.
+    labels: dict[str, str] = field(default_factory=dict, compare=False)
+
+
 @dataclass
 class Area:
     """One row of a schedule: a group of addresses that share the same pickup dates."""
@@ -64,6 +75,14 @@ class Area:
     # build knows whose rows to keep when this year's file is gone (build.LastDates).
     # No part of the row's id. Published when it isn't the kind alone.
     files: str | None = field(default=None, compare=False, repr=False)
+    # Joined from a list of addresses (address_list.py), whose rows know their places: `listed`,
+    # empty for a settlement the register doesn't have. Published, so that yesterday's rows of a
+    # list aren't taken for the schedule before it; no part of the id.
+    listed: list[ListedPlace] | None = field(default=None, compare=False, repr=False)
+    from_addresses: bool = field(default=False, compare=False, repr=False)
+    # A row of the schedule before a list of addresses, for what the list leaves out in the
+    # settlements it has: apartment buildings, a garden community (address_list.join).
+    beside_list: bool = field(default=False, compare=False, repr=False)
 
     @property
     def id(self) -> str:
@@ -90,6 +109,8 @@ class Area:
             data["files"] = self.files
         if self.from_document:
             data["fromDocument"] = True
+        if self.from_addresses:
+            data["fromAddresses"] = True
         return data
 
 

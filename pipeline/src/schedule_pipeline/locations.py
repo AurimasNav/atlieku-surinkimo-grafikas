@@ -380,6 +380,22 @@ def household_clauses(
     return [(hits[0], Clause(area.id, {key}))]
 
 
+def listed_places(
+    registry: Registry, area: Area, variants: dict[int, dict[str, str]]
+) -> list[tuple[Settlement, Clause]]:
+    """The places of a row joined from a list of addresses (address_list.py). In a settlement
+    with several rows each is also a choice for the streets the list doesn't have."""
+    settlements = {s.code: s for s in registry.settlements}
+    found = []
+    for place in area.listed or []:
+        settlement = settlements[place.settlement]
+        variants[settlement.code].update(place.labels)
+        if place.streets:
+            found.append((settlement, Clause(area.id, set(place.streets))))
+        found.append((settlement, Clause(area.id, None)))
+    return found
+
+
 def listed_clauses(
     index: Index, area: Area
 ) -> tuple[list[tuple[Settlement, Clause]], list, list[str]]:
@@ -1998,10 +2014,22 @@ def build_locations(
     if own:
         own.prepare(areas)
 
+    # Settlement -> the waste types whose rows come from a list of its addresses.
+    by_address: dict[int, set[Kind]] = defaultdict(set)
+    beside_list = {area.id for area in areas if area.listed is not None or area.beside_list}
     for area in areas:
         wholes: list = []
         skipped = False
-        if municipal:
+        if area.listed is not None:
+            found = listed_places(registry, area, variants)
+            if not found:
+                unmatched.append(f"{area.kind}: {area.name[:80]} ({area.district} sen.)")
+                skipped = True
+            for settlement, _ in found:
+                by_address[settlement.code].add(area.kind)
+            if area.kind == "household" and (district := index.district(area.district or "")):
+                served.add(district)
+        elif municipal:
             found, skipped = municipal.clauses(area)
             unknown_parts += [f"{area.kind}: {part[:80]}" for part in municipal.unknown]
             served |= provider.elderships
@@ -2012,7 +2040,9 @@ def build_locations(
             ]
             if area.kind == "household" and (district := index.district(area.district or "")):
                 served.add(district)
-        elif area.kind == "household":
+        elif area.kind == "household" or area.district:
+            # With an eldership of its own, a row of the other waste types is a list of
+            # addresses' published before (address_list.py), named like a household row.
             found = household_clauses(index, area, variants)
             if area.district and (district := index.district(area.district)):
                 served.add(district)
@@ -2039,6 +2069,8 @@ def build_locations(
             for district, excluded, area_id in rules:
                 if district == settlement.district and settlement.code not in excluded:
                     clauses[kind].append(Clause(area_id, None, fallback=True))
+        for kind in by_address[settlement.code]:
+            clauses[kind] = [c for c in clauses[kind] if c.area_id in beside_list]
 
         simplify = place_lists or bool(municipal)
         schedule = {kind: r for kind in kinds if (r := resolve(clauses.get(kind, []), simplify))}
