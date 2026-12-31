@@ -29,6 +29,7 @@ from .dates import (
     assign_years,
     find_year,
     month_end,
+    months_period,
     parse_days,
     parse_month,
     parse_weekdays,
@@ -56,6 +57,7 @@ def parse_xlsx(content: bytes, kind: Kind, file_name: str = "") -> ParseResult:
 
     # Months of the main section; rule-based sections reuse them as their date range.
     period: tuple[date, date] | None = None
+    every_month: list[tuple[int, int]] = []  # of all the sections and sheets
     for sheet, rows in sheets:
         year = find_year(sheet.title) or find_year(file_name)
         if year is None:
@@ -83,6 +85,7 @@ def parse_xlsx(content: bytes, kind: Kind, file_name: str = "") -> ParseResult:
                 if months:
                     years = assign_years([m for _, m in months], year)
                     month_cols = [(i, y, m) for (i, m), y in zip(months, years, strict=True)]
+                    every_month += [(y, m) for _, y, m in month_cols]
                     first_col, last_col = month_cols[0], month_cols[-1]
                     period = (
                         date(first_col[1], first_col[2], 1),
@@ -137,7 +140,7 @@ def parse_xlsx(content: bytes, kind: Kind, file_name: str = "") -> ParseResult:
                 continue
             areas.append(area)
 
-    return ParseResult(areas, warnings, period)
+    return ParseResult(areas, warnings, months_period(every_month))
 
 
 def _check_weekday(area: Area, file_name: str, line_no: int, warnings: list[str]) -> None:

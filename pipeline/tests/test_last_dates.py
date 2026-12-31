@@ -413,10 +413,56 @@ def test_a_quarter_without_a_file_is_said_until_it_is_nearly_over():
     assert warnings(date(2027, 4, 5), following, "2027-07-06") == []
     green = published(area("green", "Beržų k.", *fortnightly))
     assert warnings(date(2027, 4, 5), green, kind="green") == []
+    # A file for the whole year, or one that says nothing, needs none before it: a service that is
+    # new next year, or a season.
+    year = date(2027, 1, 1), date(2027, 12, 31)
+    new = published(area("food", "Beržų k.", "2027-01-21", "2027-02-04", "2027-02-18"))
+    for period in (year, None):
+        parsed = [quarter(period, "2027-01-21", "2027-02-04", "2027-02-18", kind="food")]
+        assert stood_in(parsed, lambda: new, date(2026, 11, 15))[:2] == ({}, [])
     # Only its own pickups count: those of another file are every two months.
     seldom = quarter(summer, "2027-07-06", "2027-09-07", kind="glass")
     parsed = [seldom, copy.deepcopy(seldom), quarter(summer, *fortnightly)]
     assert stood_in(parsed, lambda: following, date(2027, 4, 5))[1][-1:] == said
+
+
+def test_a_waste_type_that_moves_while_its_ended_file_is_still_linked():
+    file, result = quarter(Q2, "2027-04-13")
+    result.areas.append(area("glass", "Beržų k.", "2027-05-20"))
+    before = published(area("glass", "Beržų k.", "2027-03-29", files="glass"))
+    ended = quarter(Q4, "2026-12-29", kind="glass")
+    rows, _, _ = stood_in([ended, (file, result)], lambda: before, MARCH)
+    assert rows == {"Beržų k.": ["2027-03-29"]}
+    # Not if its own file is for today, or says nothing: what that has counts.
+    for period in (Q1, None):
+        file, result = quarter(Q2, "2027-04-13")
+        result.areas.append(area("glass", "Beržų k.", "2027-05-20"))
+        own = quarter(period, kind="glass")
+        own[1].areas.clear()
+        assert stood_in([own, (file, result)], lambda: before, MARCH)[0] == {}
+
+
+def test_types_of_one_file_that_go_on_from_different_days():
+    # Its glass moves to a file from May, its paper to one from April: what is kept ends in March.
+    files = [quarter(Q2, "2027-04-13", municipality="A", kind=kind) for kind in ("green", "food")]
+    files[1][1].period = date(2027, 5, 1), date(2027, 6, 30)
+    kinds = ("green", "food")
+    before = published(
+        *(area(kind, "Beržų k.", "2027-03-29", "2027-04-20", files="packaging|A") for kind in kinds)
+    )
+    for order in (files, files[::-1]):
+        rows, _, _ = stood_in(copy.deepcopy(order), lambda: before, MARCH)
+        assert rows == {"Beržų k.": ["2027-03-29"]}
+
+
+def test_a_file_whose_dates_go_on_into_the_next_year():
+    # It says no period: it is for both years, so nothing is missing before 2028's.
+    parsed = [
+        (SourceFile("household", "", "h"), ParseResult([area("household", "Beržų k.", *days)]))
+        for days in (("2026-12-30", "2027-02-03"), ("2028-01-05",))
+    ]
+    before = published(area("household", "Beržų k.", "2027-01-27"))
+    assert stood_in(parsed, lambda: before, date(2027, 1, 20))[:2] == ({}, [])
 
 
 def test_a_season_that_hasnt_started_misses_nothing():

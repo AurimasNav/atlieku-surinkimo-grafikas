@@ -561,8 +561,7 @@ too: its rows are kept when the file they are in now has it for later only.
 Which days a file is for is what it says of itself, the months of its table or of its link, and
 never when its first pickup is. A corrected file of January-March is for January-March, whatever
 days it has left, so its own pickups count and yesterday's don't come back. A file that says a year
-at most is for the whole year. Green waste collected from April to November misses nothing before
-its file starts.
+at most is for the whole year.
 
 Nemenčinė's lists of addresses are joined address by address, so the published rows of a list that
 is gone are read back as the addresses they stand for (`address_list._read_back`).
@@ -573,10 +572,10 @@ Nobody has to act on it, so it is never new. If the data published before can't 
 provider's build fails rather than drop the pickups, and yesterday's data is kept. A schedule that
 starts later and has no rows published before gives a new warning ("packaging: no schedule until
 2027-01-01, and none was published before"), on that day only: the next day the next file's rows are
-the ones published before. A schedule with no file for today and no pickup left to keep gives a
-new warning every day ("packaging: no schedule for today; the next starts on 2027-07-01") while
-there is time for more than two of its pickups before the next file starts: the file between them is
-missing or wasn't found.
+the ones published before. If the next file is for a part of a year, another new warning comes every
+day while no pickup is left to keep and there is time for more than two before that file starts
+("packaging: no schedule for today; the next starts on 2027-07-01"): the file between them is
+missing or wasn't found. Green waste collected from April to November gives neither.
 
 Not covered within a year, only at its turn: Jurbarko r.'s packaging (a file per quarter in 2027)
 and Panevėžio r.'s mixed waste (January-July in 2027). Their readers take one file per year of each

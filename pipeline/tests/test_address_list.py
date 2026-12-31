@@ -94,12 +94,16 @@ def january():
 
 def rows(part, name, eldership, kind="household", street=None, house_type=None):
     """The rows the app offers at a place, as lib/resolve.ts picks them."""
-    areas = {a["id"]: a for a in part["areas"]}
     place = next(
         p
         for p in part["locations"]
         if (p["name"], p["district"]) == (name, eldership) and house_type in (None, p["type"])
     )
+    return offered(part, place, kind, street)
+
+
+def offered(part, place, kind, street=None):
+    areas = {a["id"]: a for a in part["areas"]}
     schedule = place.get("schedule", {}).get(kind)
     if schedule is None:
         return []
@@ -583,7 +587,14 @@ def next_list(kind):
     return result
 
 
-def spring(day, *quarters, published):
+def shorter_list(kind):
+    """The next list without every tenth line."""
+    result = copy.deepcopy(next_list(kind))
+    result.addresses = [a for i, a in enumerate(result.addresses) if i % 10]
+    return result
+
+
+def spring(day, *quarters, published, following=next_list):
     """The part built on a day of 2027 from the mixed waste list, which runs to June, and the
     lists of packaging and glass of these quarters."""
     files = {"household": read("household", "addresses-household-2027.xlsx", HOUSEHOLD)}
@@ -591,7 +602,7 @@ def spring(day, *quarters, published):
         if 1 in quarters:
             files[f"{kind} 1"] = read(kind, f"addresses-{kind}-2027.xlsx", LISTS[kind])
         if 2 in quarters:
-            files[f"{kind} 2"] = next_list(kind)
+            files[f"{kind} 2"] = following(kind)
     source = dataclasses.replace(NEMENCINE, parse=lambda f, _: copy.deepcopy(files[f.url]))
     sources = [(SourceFile(url.split()[0], url, f"{url}.xlsx"), b"") for url in files]
     return build_dataset(sources, REGISTRY, day, 31, source, lambda: published)
@@ -631,6 +642,52 @@ def rows_of(*files):
         assert not rows.keys() & mine.keys()  # no row twice
         rows |= mine
     return rows
+
+
+def test_addresses_the_next_list_leaves_out_day_by_day():
+    """From the second day an address whose only pickup of the quarter was over a month ago has no
+    date left, neither in the published data nor in the next list."""
+
+    def left(part, day):
+        """The pickups until the end of March that each line of January-March's lists is offered."""
+        found = {}
+        by_id = {place["id"]: place for place in part["locations"]}
+        for kind in ("packaging", "glass"):
+            for a in read(kind, f"addresses-{kind}-2027.xlsx", LISTS[kind]).addresses:
+                own = {str(d) for d in a.dates if day <= d}
+                hits = places.find(a.eldership, a.settlement, {a.street} - {""})
+                if own and len(hits) == 1:
+                    street = places.street(hits[0], a.street) if a.street else None
+                    place = by_id[f"g{hits[0].code}"]
+                    offers = offered(part, place, kind, street and street.label)
+                    found[kind, a] = own <= {d for row in offers for d in row["dates"]}
+        return found
+
+    places = address_list._Places(REGISTRY, NEMENCINE.provider)
+    published = as_published(spring(date(2027, 3, 24), 1, published=as_published(january()[0]))[0])
+    lines = set()
+    for day in (date(2027, 3, 25), date(2027, 3, 26), date(2027, 3, 29), date(2027, 3, 31)):
+        part, _ = spring(day, 2, published=published, following=shorter_list)
+        kept = left(part, day)
+        assert all(kept.values())
+        lines |= kept.keys()
+        published = as_published(part)
+    assert len(lines) > 100
+
+
+def test_a_house_without_a_pickup_left_in_either_list():
+    # On the 25th Ryto g. 2 had January's; a day later the published data has it no more.
+    file, first = quarter(
+        address("Ryto g.", "1", JAN), address("Ryto g.", "2", JAN), address("Lubinų g.", "1", FEB)
+    )
+    following = address("Ryto g.", "1", APR), address("Lubinų g.", "1", MAY)
+    joined((file, first))
+    parsed = [(file, ParseResult(first.areas)), quarter(*following)]
+    assert rows_of(*parsed) == {"Tarandė (Ryto g.)": [JAN, APR], "Tarandė (Lubinų g.)": [FEB, MAY]}
+    for row in first.areas:
+        row.dates = set()
+    parsed = [(file, ParseResult(first.areas)), quarter(address("Kelpių g.", "1", APR))]
+    assert rows_of(*parsed) == {"Tarandė (Kelpių g.)": [APR]}
 
 
 def replaced(before, after):

@@ -352,6 +352,7 @@ def parse_household(content: bytes, file_name: str = "") -> ParseResult:
     year = _year_of(file_name, [])
     columns: list[tuple[int, int, int]] = []  # month columns of the main table
     period: tuple[date, date] | None = file_period(file_name)
+    every_month: list[tuple[int, int]] = []  # of all the tables
     group: str | None = None
     last_district = ""
     with pdfplumber.open(io.BytesIO(content)) as pdf:
@@ -370,6 +371,7 @@ def parse_household(content: bytes, file_name: str = "") -> ParseResult:
                         found = _month_columns(cells, year, file_name)
                         if found:
                             columns = found
+                            every_month += [(y, m) for _, y, m in columns]
                             _check_period(columns, file_name, warnings)
                             first, last = columns[0], columns[-1]
                             period = (date(first[1], first[2], 1), month_end(last[1], last[2]))
@@ -407,7 +409,7 @@ def parse_household(content: bytes, file_name: str = "") -> ParseResult:
                         warnings.append(f"{where}: no dates for {name[:60]!r}")
                         continue
                     _merge_into(areas, area, where, warnings)
-    return ParseResult(list(areas.values()), warnings, period)
+    return ParseResult(list(areas.values()), warnings, months_period(every_month) or period)
 
 
 def _check_weekday(area: Area, where: str, warnings: list[str]) -> None:

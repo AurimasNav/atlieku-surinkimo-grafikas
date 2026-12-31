@@ -382,6 +382,10 @@ def _rows(kind: Kind, lists: list[AddressList], places: _Places) -> list[str]:
                 rows_of[street].add(schedule)
         split = {street for street, rows in rows_of.items() if len(rows) > 1}
         for schedule, group in schedules.items():
+            if not any(schedule):
+                # A house of a list that is gone, whose pickups are too old to be in the published
+                # data, and that the next list doesn't have.
+                continue
             place = []
             if settlement:
                 keys = {street for street, _ in group if street}

@@ -389,6 +389,11 @@ def _whole_years(dates: set[date]) -> _Period | None:
     return (date(min(dates).year, 1, 1), date(max(dates).year, 12, 31)) if dates else None
 
 
+def _is_whole_years(period: _Period) -> bool:
+    start, end = period
+    return (start.month, start.day, end.month, end.day) == (1, 1, 12, 31)
+
+
 @dataclass
 class LastDates:
     """The last pickups of a file the provider has replaced with the next one before it ended: next
@@ -421,6 +426,10 @@ class LastDates:
             return None
         return min((start for start, _ in periods if start > self.today), default=None)
 
+    def _over(self, periods: list[_Period]) -> bool:
+        """Whether these files have all ended. Without a period nothing tells."""
+        return bool(periods) and all(end < self.today for _, end in periods)
+
     def stand_in(self, parsed: list[tuple[SourceFile, ParseResult]]) -> list[str]:
         """Adds a file of the rows to keep before each next one that needs it; returns a
         warning for each. Data published before that can't be downloaded raises: without it we
@@ -431,6 +440,7 @@ class LastDates:
         # municipality, an eldership), whichever file has it.
         groups: dict[str, list[_Period]] = {}
         kinds: dict[tuple[str, str], list[_Period]] = {}
+        parts: set[tuple[str, date]] = set()  # groups with a file of a part of a year, from a day
         for file, result in parsed:
             stated = result.period or file.period
             dates: dict[str, set[date]] = {}
@@ -439,6 +449,8 @@ class LastDates:
             found = groups.setdefault(file.file_group, [])
             if period := stated or _whole_years(set().union(*dates.values())):
                 found.append(period)
+            if stated and not _is_whole_years(stated):
+                parts.add((file.file_group, stated[0]))
             for kind, days in dates.items():
                 if period := stated or _whole_years(days):
                     kinds.setdefault((kind, _place(file.file_group)), []).append(period)
@@ -449,14 +461,14 @@ class LastDates:
         published = self.before()
         if published is None:
             return []
-        # The rows whose file is gone, and when the next one starts: the group has only later
-        # files, or no file at all and the waste type is in another, later one (Panevėžio r.'s
-        # glass, in 2027 with the packaging).
+        # The rows whose file is gone, and when the next one starts: the group has a later file,
+        # or none but files that have ended and the waste type is in another, later one (Panevėžio
+        # r.'s glass, in 2027 with the packaging).
         gone: dict[str, list[Area]] = {}
         starts: dict[str, date] = {}
         for row in published_rows(published, self.provider, lambda r: r.get("current", False)):
             group = row.files or row.kind
-            own = group in groups
+            own = group in groups and not self._over(groups[group])
             start = ahead.get(group) if own else kinds_ahead.get((row.kind, _place(group)))
             if start:
                 gone.setdefault(group, []).append(row)
@@ -470,7 +482,9 @@ class LastDates:
             end = starts[group] - timedelta(days=1)
             last = max((d for a in rows for d in a.dates if self.today <= d <= end), default=None)
             if last is None:  # none of them has a pickup left before the next file's
-                if group in ahead and self._misses_pickups(parsed, group, starts[group]):
+                if (group, starts[group]) in parts and self._misses_pickups(
+                    parsed, group, starts[group]
+                ):
                     warnings.append(
                         f"{group}: no schedule for today; the next starts on {starts[group]}"
                     )
@@ -494,8 +508,8 @@ class LastDates:
     def _misses_pickups(
         self, parsed: list[tuple[SourceFile, ParseResult]], group: str, start: date
     ) -> bool:
-        """Whether a file between the last one and the next is missing: there is time for two
-        pickups until the next one starts. For one there can be, days after the last pickup."""
+        """Whether a file before the next one, which is for a part of a year, is missing: there is
+        time for two pickups until it starts. For one there can be, days after the last pickup."""
         intervals = sorted(
             days
             for file, result in parsed
