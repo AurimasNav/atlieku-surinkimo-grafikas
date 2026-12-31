@@ -27,13 +27,27 @@ KINDS = {"cia-1.xls": "household", "cia.xlsx": "packaging", "cia-2.xlsx": "glass
 REGISTRY = "skuodas/registry-skuodo-r-2026-11-21.json"
 
 
+# The page about waste, before 2027's schedules were on it.
+LIST = f'<p><a href="{skuodas.PAGE_URL}">Skuodo rajono atliekų grafikas 2026 m.</a></p>'.encode()
+# That page on 31 December 2026 with the files it links, 2027's.
+COPIES_2027 = {
+    "2027-m.-misriu-atlieku-grafikas.xls": "misrios-2027.xls",
+    "2027-m.-pakuociu-atlieku-be-stiklo-surinkimo-grafikas.xlsx": "pakuotes-2027.xlsx",
+    "2027-m.-pakuociu-atlieku-tik-stiklo-surinkimo-grafikas.xlsx": "stiklo-2027.xlsx",
+}
+
+
 def serve(url, timeout=0):
-    """The saved page and files, as skuodas.http.get."""
+    """The saved pages and files, as skuodas.http.get."""
     if url == skuodas.PAGE_URL:
         return fixture("skuodas/page.html")
     if url == skuodas.LIST_URL:
-        raise OSError("not saved")  # tests/test_not_posted.py
-    return fixture(f"skuodas/{COPIES[url.removeprefix(UPLOADS)]}")
+        return LIST
+    return fixture(f"skuodas/{(COPIES | COPIES_2027)[url.removeprefix(UPLOADS)]}")
+
+
+def serve_2027(url, timeout=0):
+    return fixture("skuodas/atliekos-2027.html") if url == skuodas.LIST_URL else serve(url)
 
 
 def registry():
@@ -97,8 +111,67 @@ def test_finds_the_files_by_the_texts_of_their_paragraphs():
     assert all(f.url.startswith(UPLOADS) for f in files) and warnings == []
 
 
+def test_next_years_files_on_the_page_about_waste(monkeypatch):
+    monkeypatch.setattr(skuodas.http, "get", serve_2027)
+    files, warnings = skuodas.download(date(2026, 12, 31), 31)
+    assert [(f.kind, f.year) for f, _ in files] == [
+        (kind, year) for kind in skuodas.KINDS for year in (2026, 2027)
+    ]
+    assert warnings == []
+    assert [f.file_name for f, _ in files if f.year == 2027] == list(COPIES_2027)
+
+    # From 1 January nothing of the post is needed.
+    def without_the_post(url, timeout=0):
+        return refused(url) if url == skuodas.PAGE_URL else serve_2027(url)
+
+    monkeypatch.setattr(skuodas.http, "get", without_the_post)
+    files, warnings = skuodas.download(date(2027, 1, 1), 31)
+    assert [f.file_name for f, _ in files] == list(COPIES_2027) and warnings == []
+
+
+def test_the_schedules_of_2027():
+    def rows(name, kind):
+        file = skuodas.ScheduleFile(kind, f"{UPLOADS}{name}", name, year=2027)
+        result = skuodas.parse_file(file, fixture(f"skuodas/{COPIES_2027[name]}"))
+        assert result.warnings == []
+        return result.areas
+
+    mixed, packaging, glass = (
+        rows(name, kind) for name, kind in zip(COPIES_2027, skuodas.KINDS, strict=True)
+    )
+    assert (len(mixed), len(packaging), len(glass)) == (12, 6, 7)
+    assert sorted(area(mixed, "Aleksandrijos").dates)[:3] == [
+        date(2027, 1, 13),
+        date(2027, 1, 27),
+        date(2027, 2, 10),
+    ]
+    assert min(area(mixed, "Skuodo miesto naujamiestis").dates) == date(2027, 1, 1)
+    assert min(area(packaging, "Lenkimų").dates) == date(2027, 1, 3)
+    assert sorted(area(glass, "Skuodo miesto sen.: Skuodo m. - Apuolės").dates) == [
+        date(2027, 2, 16),
+        date(2027, 5, 11),
+        date(2027, 8, 3),
+        date(2027, 10, 26),
+    ]
+
+
+def test_both_parts_of_the_town_continue(monkeypatch):
+    monkeypatch.setattr(skuodas.http, "get", serve_2027)
+    files, _ = skuodas.download(date(2026, 12, 31), 31)
+    data, warnings = build_dataset(files, registry(), date(2026, 12, 31), 31, skuodas.SOURCE)
+    # Both cover all of Skuodas: the text says which is which.
+    by_name = {a["name"]: a["dates"] for a in data["areas"]}
+    assert "2027-01-01" in by_name["Skuodo miesto naujamiestis"]
+    assert "2027-01-04" in by_name["Skuodo miesto senamiestis"]
+    assert "2027-01-01" not in by_name["Skuodo miesto senamiestis"]
+    assert all(max(dates) > "2027-10" for dates in by_name.values()) and len(by_name) == 25
+    assert not any("route" in w for w in warnings)
+
+
 def test_packaging_but_glass_is_packaging():
     assert skuodas.file_kind("pakuočių (išskyrus stiklo) ir popieriaus atliekų") == "packaging"
+    assert skuodas.file_kind("2027 m. pakuočių atliekų (be stiklo) grafikas") == "packaging"
+    assert skuodas.file_kind("2027 m. pakuočių atliekų (tik stiklo) grafikas") == "glass"
     assert skuodas.file_kind("stiklo pakuočių atliekų surinkimo") == "glass"
     assert skuodas.file_kind("mišrių komunalinių atliekų surinkimo grafiką") == "household"
     assert skuodas.file_kind("Atliekų tvarkymo taisyklės") is None
@@ -149,9 +222,15 @@ def test_the_copy_when_the_site_answers_without_the_page(tmp_path, monkeypatch):
     copy = tmp_path / "copy"
     assert skuodas.save_copy(copy, TODAY)
     index = json.loads((copy / "copy.json").read_text(encoding="utf-8"))
-    assert index["takenAt"] == "2026-11-21" and index["page"] == skuodas.PAGE_URL
-    assert index["files"] == ["cia-1.xls", "cia.xlsx", "cia-2.xlsx"]
+    assert index["takenAt"] == "2026-11-21" and index["page"] == skuodas.LIST_URL
+    post = "atlieku-tvarkymas-ir-surinkimo-grafikai-2025-m"
+    assert index["files"] == [post, "cia-1.xls", "cia.xlsx", "cia-2.xlsx"]
+
     # The same files a day later: no change, the copy (takenAt included) stays.
+    def reworded(url, timeout=0):
+        return serve(url) + (b"<!-- -->" if url == skuodas.PAGE_URL else b"")
+
+    monkeypatch.setattr(skuodas.http, "get", reworded)
     assert not skuodas.save_copy(copy, date(2026, 11, 22))
 
     def not_the_page(url, timeout=0):
@@ -162,9 +241,17 @@ def test_the_copy_when_the_site_answers_without_the_page(tmp_path, monkeypatch):
     files, warnings = skuodas.download(TODAY, 31)
     assert [f.file_name for f, _ in files] == ["cia-1.xls", "cia.xlsx", "cia-2.xlsx"]
     assert warnings == [
-        f"{skuodas.PAGE_URL}: unavailable (no spreadsheet linked on the page (it answered 73 "
+        f"{skuodas.LIST_URL}: unavailable (no spreadsheet linked on the page (it answered 73 "
         "bytes titled 'Just a moment...')); used the copy from 2026-11-21 (0 days old)"
     ]
+
+    # The same for the page about waste, which can have next year's.
+    def not_the_list(url, timeout=0):
+        return NOT_THE_PAGE if url == skuodas.LIST_URL else serve(url)
+
+    monkeypatch.setattr(skuodas.http, "get", not_the_list)
+    files, listed = skuodas.download(TODAY, 31)
+    assert len(files) == 3 and "unavailable (no schedule linked on the page" in listed[0]
     # A copy read is never a new warning (status.new_warnings).
     assert status.new_warnings(warnings, set()) == []
     # A refused request reads the copy too; without a copy, the error.
@@ -188,7 +275,9 @@ def test_the_copy_when_the_site_answers_without_the_page(tmp_path, monkeypatch):
         skuodas.download(TODAY, 31)
     # Nor a page that links only spreadsheets of no kind we read.
     no_kind = b'<html><body><p><a href="/x.xlsx">Kitos atliekos 2026 m.</a></p></body></html>'
-    monkeypatch.setattr(skuodas.http, "get", lambda url, timeout=0: no_kind)
+    monkeypatch.setattr(
+        skuodas.http, "get", lambda url, timeout=0: LIST if url == skuodas.LIST_URL else no_kind
+    )
     with pytest.raises(build.ValidationError, match="no mixed waste schedule on the page"):
         skuodas.download(TODAY, 31)
     # A spreadsheet answered with a page, after the page: the copy.
@@ -200,13 +289,13 @@ def test_the_copy_when_the_site_answers_without_the_page(tmp_path, monkeypatch):
     files, warnings = skuodas.download(TODAY, 31)
     assert len(files) == 3
     assert warnings[0].startswith(
-        f"{skuodas.PAGE_URL}: unavailable (cia-2.xlsx: no spreadsheet (it answered 73 bytes"
+        f"{skuodas.LIST_URL}: unavailable (cia-2.xlsx: no spreadsheet (it answered 73 bytes"
     )
 
 
 def test_a_copy_of_a_page_the_job_cant_read_isnt_saved(tmp_path, monkeypatch):
     monkeypatch.setattr(skuodas.http, "get", lambda url, timeout=0: NOT_THE_PAGE)
-    with pytest.raises(OSError, match="no spreadsheet linked on the page"):
+    with pytest.raises(OSError, match="no schedule linked on the page"):
         skuodas.save_copy(tmp_path / "copy", TODAY)
     assert not (tmp_path / "copy").exists()
     # Nor a file the job can't read.

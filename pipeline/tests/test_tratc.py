@@ -412,6 +412,25 @@ def test_two_routes_never_continue_one():
     assert sum("has no dates for 2027" in w for w in warnings) == 2
 
 
+def test_two_routes_of_the_same_places_continue_by_their_texts():
+    def combined(*next_year):
+        this_year = routes(
+            ("Viekšniai", date(2026, 12, 7)), ("Viekšniai (dalis)", date(2026, 12, 8))
+        )
+        file = SourceFile("household", "https://x/h.xlsx", "h.xlsx")
+        parsed = [(file, this_year), (file, routes(*next_year))]
+        warnings = tratc.combine(parsed, REGISTRY, date(2026, 12, 1), NO_MINIMUM)
+        return [max(a.dates) for a in this_year.areas], len(warnings)
+
+    first, second = date(2027, 1, 4), date(2027, 1, 11)
+    both = combined(("Viekšniai (dalis)", second), ("Viekšniai", first))
+    assert both == ([first, second], 0)
+    # One of them reworded or gone: nothing tells which places each has now.
+    december = [date(2026, 12, 7), date(2026, 12, 8)]
+    assert combined(("Viekšniai", first), ("Viekšnių m.", second)) == (december, 4)
+    assert combined(("Viekšniai", first)) == (december, 3)
+
+
 def test_next_year_is_checked_when_it_appears():
     this_year = routes(("Viekšniai", date(2026, 12, 7)))
     next_year = routes(("Viekšniai", date(2027, 1, 4)))

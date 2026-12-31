@@ -207,8 +207,6 @@ def serve_skuodas(listed=LIST, post=None):
         if url == skuodas.PAGE_URL:
             return post or fixture("skuodas/page.html")
         if url == skuodas.LIST_URL:
-            if listed is None:
-                raise OSError("HTTP Error 503")
             return listed.encode()
         name = url.rsplit("/", 1)[-1]
         return fixture(f"skuodas/{COPIES.get(name, 'stiklo-2026.xlsx')}")
@@ -263,9 +261,6 @@ def serve_skuodas(listed=LIST, post=None):
             False,
             [f"on {skuodas.LIST_URL} and not read: 'Grafikas 2026 m.' (nauji)"],
         ),
-        # The site didn't answer, or answered with another page: nothing to act on.
-        (None, False, []),
-        ("<html><body>Atsiprašome</body></html>", False, []),
     ],
     ids=[
         "nothing",
@@ -275,8 +270,6 @@ def serve_skuodas(listed=LIST, post=None):
         "no grafikas",
         "no year",
         "another post",
-        "no answer",
-        "another page",
     ],
 )
 def test_skuodas(monkeypatch, listed, marked, warnings):
