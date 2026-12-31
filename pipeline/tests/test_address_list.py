@@ -430,7 +430,12 @@ def test_a_village_without_a_list_has_the_same_streets_as_before(build_of):
             if any(id in json.dumps(schedule) for id in lists):
                 continue
             assert shape(part, place["id"], kind) == shape(december(), place["id"], kind)
-            checked += "streets" in schedule
+            whole = {schedule.get("area"), *schedule.get("candidates", [])}
+            for id in {i for ids in schedule.get("streets", {}).values() for i in ids} - whole:
+                row = next(a for a in part["areas"] if a["id"] == id)
+                if row.get("listed"):  # its streets are in its name, for the choice of a row
+                    assert row["name"].startswith(f"{place['name']} (")
+                    checked += 1
     assert checked
 
 
@@ -614,6 +619,29 @@ def test_the_newest_older_file_counts():
     parsed = [autumn, summer, (SourceFile("household", "new", ""), listed)]
     ids, _ = address_list.join(parsed, REGISTRY, NEMENCINE.provider, pytest.fail)
     assert ids == {a.id for a in autumn[1].areas} and not summer[1].areas
+
+
+def test_an_apartment_buildings_row_by_street_keeps_its_id():
+    # The list has the street, for its houses: whoever chose the apartment buildings' row there
+    # keeps it.
+    old = [
+        Area("household", "Tarandė", district="Avižienių", group=HOUSES, dates={date(2026, 12, 1)}),
+        Area(
+            "household",
+            "Tarandė (Ryto g.)",
+            district="Avižienių",
+            group=APARTMENTS,
+            dates={date(2026, 12, 2)},
+        ),
+    ]
+    ids = [row.id for row in old]
+    listed = AddressList([], addresses=[address("Ryto g.", "1", JAN)])
+    parsed = [
+        (SourceFile("household", "old", ""), ParseResult(old)),
+        (SourceFile("household", "new", ""), listed),
+    ]
+    kept, _ = address_list.join(parsed, REGISTRY, NEMENCINE.provider, pytest.fail)
+    assert kept == {ids[1]} and [row.id for row in parsed[0][1].areas] == ids[1:]
 
 
 def test_only_rows_in_force_of_another_schedule_come_from_the_published_data():
