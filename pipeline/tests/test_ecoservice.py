@@ -413,6 +413,34 @@ def test_a_street_split_by_house_numbers_asks_between_its_routes(parts, key, tow
     assert len(street_rows(data, town, "household", street, "m.")) == 2
 
 
+@pytest.mark.parametrize(
+    ("written", "in_2027", "street", "routes"),
+    [
+        # Gilijos g. by its name until 2024, with the same houses on the same two routes.
+        ("Gilijos g.", "Komunarų g.", "Gilijos g.", 2),
+        # The garden community without its street.
+        ("SB„Voveraitė“ - Voveraičių tak.,", 'S/B "Voveraitė",', "Voveraičių tak.", 1),
+    ],
+)
+def test_a_street_the_2027_file_names_otherwise(parts, written, in_2027, street, routes):
+    _, before, _ = parts["silute"]
+    areas = parsed("silute-household.pdf", "household", ecoservice.SILUTE, "x-2026.pdf").areas
+    assert sum(written in a.name for a in areas) == 3 * routes  # three waste types
+    for area in areas:
+        area.name = area.name.replace(written, in_2027)
+    provider = ecoservice.SILUTE.provider
+    locations, report = build.build_locations(registry("silute"), areas, provider)
+    assert not any("Komunarų" in place for place in report["unknownPlaces"])
+    after = {"locations": locations, "areas": [a.to_json() for a in areas]}
+    for kind in ("household", "packaging", "glass"):
+        # The rows' ids come from their names, and so does their order.
+        then, now = (
+            sorted(row(d, i)["dates"] for i in street_rows(d, "Šilutė", kind, street, "m."))
+            for d in (before, after)
+        )
+        assert now == then and len(now) == routes
+
+
 def test_silute(parts):
     _, data, warnings = parts["silute"]
     # "ŠILUTĖS MIESTO GATVĖS:" and "ŠVĖKŠNOS MIESTELIO GATVĖS:": the towns' streets.
