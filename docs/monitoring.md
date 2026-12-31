@@ -514,6 +514,7 @@ The other sources of `ScheduleDataRunsOut` give no evidence yet, so it fires for
 - `silute`, `kedainiai`, `ukmerge`, `sirvintos`, `svencionys` and `zarasai` are read from a site
   copy, whose page is of the day its files last changed. `anyksciai` and `ignalina` are on some days.
 - `kaisiadorys`: its page also has the schedules of waste the app doesn't read, for next year too.
+- `nemencine` and `nemezio`: their files' periods are known only from what is in them.
 - The rest could: their pages' other documents have to be told apart first.
 
 ### The sources the site should have
@@ -949,6 +950,9 @@ groups:
       # the PDF's) until the next PDF is read. Not
       # packaging and glass (2026: April to December) nor green waste (December only): their gap
       # over winter is normal.
+      # Vilniaus r.: both companies publish a quarter at a time (Nemenčinė's mixed waste a half
+      # year), in the last days before it: the files for January 2027 came on 28 and 29 December
+      # 2026. So 2 days' notice. Not glass, collected every month or two.
       # [45m] keeps it firing through two failed fetches in a row.
       # Not while the source hasn't posted the next period (siuksliaveze_data_not_posted: a build
       # of the last 36 hours read its page and found nothing that could be it), until the first
@@ -1010,6 +1014,8 @@ groups:
             last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="zarasai",kind=~"packaging|glass"}[45m]) - time() < 7 * 86400
               or
             last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind=~"household|food"}[45m]) - time() < 7 * 86400
+              or
+            last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source=~"nemencine|nemezio",kind=~"household|packaging"}[45m]) - time() < 2 * 86400
           )
             unless on (source, kind)
           (

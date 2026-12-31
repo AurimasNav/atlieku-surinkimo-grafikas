@@ -1207,6 +1207,31 @@ tests:
             exp_annotations:
               summary: "skuodas: the next household pickup, over 4 weeks overdue, isn't published; look for the schedule by hand"
 
+  - name: Vilniaus r. due in 3 days, then in less than 2
+    interval: 15m
+    input_series:
+      # A quarter at a time, posted in the last days before it: 2 days' notice. Due in 2 days and
+      # 2 hours, so it is pending from 2h00. Glass isn't watched.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="nemezio",kind="household"}'
+        values: "180000x40"
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="nemencine",kind="packaging"}'
+        values: "259200x40"
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="nemencine",kind="glass"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 2h50m
+        alertname: ScheduleDataRunsOut
+      - eval_time: 3h10m
+        alertname: ScheduleDataRunsOut
+        exp_alerts:
+          - exp_labels:
+              job: siuksliaveze-data
+              source: nemezio
+              kind: household
+              severity: warning
+            exp_annotations:
+              summary: "nemezio: the next household pickup, due within a week, isn't published"
+
   - name: Kupiškio r. packaging due in 3 days
     interval: 15m
     input_series:
