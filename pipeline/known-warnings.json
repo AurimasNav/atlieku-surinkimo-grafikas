@@ -1207,12 +1207,30 @@
     "packaging of the district: the # route '(#)Šilalės miesto gatvės: A. Rubšio g., Ašučio g., Atgimimo ' has no dates for #"
   ],
   "silute": [
+    "glass: the # route 'ŠILUTĖS MIESTO GATVĖS: Šiaurės g., Darbo g., Pramonės g., Da' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'ŠILUTĖS MIESTO GATVĖS: Šiaurės g., Darbo g., Pramonės g., Da' has no dates for #",
+    "glass: the # route 'ŠILUTĖS SENIŪNIJA: Barzdūnų k., Grabupių k., Macikų k., Verd' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'ŠILUTĖS SENIŪNIJA: Barzdūnų k., Grabupių k., Macikų k., Verd' has no dates for #",
+    "glass: the # route 'ŠILUTĖS SENIŪNIJA: Traksėdžių k. ŠILUTĖS MIESTO GATVĖS: Meli' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'ŠILUTĖS SENIŪNIJA: Traksėdžių k. ŠILUTĖS MIESTO GATVĖS: Meli' has no dates for #",
+    "household: the # route 'ŠILUTĖS MIESTO GATVĖS: Šiaurės g., Darbo g., Pramonės g., Da' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'ŠILUTĖS MIESTO GATVĖS: Šiaurės g., Darbo g., Pramonės g., Da' has no dates for #",
+    "household: the # route 'ŠILUTĖS SENIŪNIJA: Barzdūnų k., Grabupių k., Macikų k., Verd' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'ŠILUTĖS SENIŪNIJA: Barzdūnų k., Grabupių k., Macikų k., Verd' has no dates for #",
+    "household: the # route 'ŠILUTĖS SENIŪNIJA: Traksėdžių k. ŠILUTĖS MIESTO GATVĖS: Meli' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'ŠILUTĖS SENIŪNIJA: Traksėdžių k. ŠILUTĖS MIESTO GATVĖS: Meli' has no dates for #",
     "not a settlement or a street: glass: Kintų sen.: Košių k.",
     "not a settlement or a street: glass: Šilutės m.: Svarstyklių g.",
     "not a settlement or a street: household: Kintų sen.: Košių k.",
     "not a settlement or a street: household: Šilutės m.: Svarstyklių g.",
     "not a settlement or a street: packaging: Kintų sen.: Košių k.",
-    "not a settlement or a street: packaging: Šilutės m.: Svarstyklių g."
+    "not a settlement or a street: packaging: Šilutės m.: Svarstyklių g.",
+    "packaging: the # route 'ŠILUTĖS MIESTO GATVĖS: Šiaurės g., Darbo g., Pramonės g., Da' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'ŠILUTĖS MIESTO GATVĖS: Šiaurės g., Darbo g., Pramonės g., Da' has no dates for #",
+    "packaging: the # route 'ŠILUTĖS SENIŪNIJA: Barzdūnų k., Grabupių k., Macikų k., Verd' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'ŠILUTĖS SENIŪNIJA: Barzdūnų k., Grabupių k., Macikų k., Verd' has no dates for #",
+    "packaging: the # route 'ŠILUTĖS SENIŪNIJA: Traksėdžių k. ŠILUTĖS MIESTO GATVĖS: Meli' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'ŠILUTĖS SENIŪNIJA: Traksėdžių k. ŠILUTĖS MIESTO GATVĖS: Meli' has no dates for #"
   ],
   "sirvintos": [
     "not a settlement or a street: glass: Širvintų m.: L. Giros g.",
