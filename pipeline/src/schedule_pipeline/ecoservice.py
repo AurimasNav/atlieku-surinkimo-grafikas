@@ -376,6 +376,12 @@ SILUTE = maatc.Municipality(
         aliases=(
             ("Vilkėnų I, II, III k.", "Vilkėno I, II, III k."),
             ("M. Hofmono g.", "M. Hofmano g."),  # Mikelio Hofmano g.
+            # Šilutė's street until the council renamed it in April 2024 (silute.lt/naujienos/
+            # bus-keiciamas-komunaru-gatves-pavadinimas/11251); the 2027 file has its old name.
+            ("Komunarų g.", "Gilijos g."),
+            # The garden community by its name alone in the 2027 file; 2026's names its street:
+            # 'SB„Voveraitė“ - Voveraičių tak.'.
+            ('S/B "Voveraitė",', "Voveraičių tak.,"),
         ),
     ),
     snapshot.SILUTE_MUNICIPALITY,

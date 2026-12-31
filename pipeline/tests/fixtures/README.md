@@ -263,6 +263,13 @@ the page "2026 m." (…/2026-m./652), `2026-rusiuoju.html` its "Rūšiuoju buiti
 `2026-antriniu.html` "Antrinių (rūšiuojamų) atliekų išvežimo grafikas" (…/653, packaging and
 glass); the `2025*.html` files are the same pages of 2025 (…/651, 629, 627, 628)
 (`test_elektrenai.COPIES`). With the Address Register extract for Elektrėnų sav. of the same day.
+`grafikai-2026-12-18.html` and `2027.html` are the list and the page "2027 m." (…/2027-m./671) of
+2026-12-18, without schedules yet. The pages of 2027 that came on 2026-12-29, downloaded on
+2026-12-31 (line endings made LF): `2027-su-grafikais.html` is "2027 m." again,
+`2027-rusiuoju.html`, `2027-buitiniu.html` and `2027-antriniu.html` the pages under it (…/676, 677,
+679), and `2027-buitiniu-frame.html` and `2027-antriniu-frame.html` the pages the last two show in a
+frame (…/data/public/uploads/2026/12/2027_rusiuojantiems.html and kitos.html)
+(`test_elektrenai.PAGES_2027`).
 
 `sirvintos/` has the two schedule pages of the Širvintų r. municipality (sirvintos.lt),
 `misrios-page.html` (mixed waste) and `antrines-page.html` (packaging and glass), and the PDFs

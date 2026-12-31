@@ -106,7 +106,16 @@
     "not a settlement or a street: packaging: Biržų r.: Spalviškių girink."
   ],
   "elektrenai": [
-    "# m.: its page lists no schedules of the households that sort their waste yet; the page of # isn't read yet",
+    "glass: the # route 'Abromiškių k., Aleksandriškių k., Aliniškių k., Alinkos k., ' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'Antakalnio VS. Bajorų k. Balandiškių k. Barboriškių k. Beiži' has no dates for #",
+    "glass: the # route 'Bajorų k., Barboriškių k., Beižonių k., Būriškių k., Dainavo' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'Baubonių k. Belezų k. Daugirdiškių k. Jarmališkių k. Jokūbiš' has no dates for #",
+    "glass: the # route 'Belezų k., Daugirdiškių k., Jarmališkių k., Jokūbiškių k., K' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'Elektrėnų individualių namų kvartalo, Abromiškių k., Aleksan' has no dates for #",
+    "household: the # route 'Sodų \"Klevas\"' has no dates for #",
+    "household: the # route 'Vievio seniūnijos Balceriškių k., Baltamiškio k., Burbiškių ' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'Vievio seniūnijos Baltamiškio, Balceriškių, Burbiškių, Jotel' has no dates for #",
+    "household: the # route 'sodų „Klevas“' doesn't match one # route; its dates are left out until #",
     "not a settlement or a street: glass: Elektrėnų sav.: Paalkių k.",
     "not a settlement or a street: glass: Elektrėnų sav.: SB \"Klevas\"",
     "not a settlement or a street: glass: Elektrėnų sav.: Senųjų Abromiškių k.",
@@ -119,7 +128,14 @@
     "not a settlement or a street: packaging: Elektrėnų sav.: SB \"Klevas\"",
     "not a settlement or a street: packaging: Elektrėnų sav.: Senųjų Abromiškių k.",
     "not a settlement or a street: packaging: Elektrėnų sav.: Senųjų Sabališkių k.",
-    "not linked to any settlement: household: Sodų \"Klevas\""
+    "not linked to any settlement: household: Sodų \"Klevas\"",
+    "not linked to any settlement: household: sodų „Klevas“",
+    "packaging: the # route 'Abromiškių k., Aleksandriškių k., Aliniškių k., Alinkos k., ' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'Antakalnio VS. Bajorų k. Balandiškių k. Barboriškių k. Beiži' has no dates for #",
+    "packaging: the # route 'Bajorų k., Barboriškių k., Beižonių k., Būriškių k., Dainavo' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'Baubonių k. Belezų k. Daugirdiškių k. Jarmališkių k. Jokūbiš' has no dates for #",
+    "packaging: the # route 'Belezų k., Daugirdiškių k., Jarmališkių k., Jokūbiškių k., K' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'Elektrėnų individualių namų kvartalo, Abromiškių k., Aleksan' has no dates for #"
   ],
   "ignalina": [
     "not a settlement or a street: glass: Dūkšto sen.: Dūkšteliai",
@@ -1225,12 +1241,30 @@
     "packaging of the district: the # route '(#)Šilalės miesto gatvės: A. Rubšio g., Ašučio g., Atgimimo ' has no dates for #"
   ],
   "silute": [
+    "glass: the # route 'ŠILUTĖS MIESTO GATVĖS: Šiaurės g., Darbo g., Pramonės g., Da' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'ŠILUTĖS MIESTO GATVĖS: Šiaurės g., Darbo g., Pramonės g., Da' has no dates for #",
+    "glass: the # route 'ŠILUTĖS SENIŪNIJA: Barzdūnų k., Grabupių k., Macikų k., Verd' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'ŠILUTĖS SENIŪNIJA: Barzdūnų k., Grabupių k., Macikų k., Verd' has no dates for #",
+    "glass: the # route 'ŠILUTĖS SENIŪNIJA: Traksėdžių k. ŠILUTĖS MIESTO GATVĖS: Meli' doesn't match one # route; its dates are left out until #",
+    "glass: the # route 'ŠILUTĖS SENIŪNIJA: Traksėdžių k. ŠILUTĖS MIESTO GATVĖS: Meli' has no dates for #",
+    "household: the # route 'ŠILUTĖS MIESTO GATVĖS: Šiaurės g., Darbo g., Pramonės g., Da' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'ŠILUTĖS MIESTO GATVĖS: Šiaurės g., Darbo g., Pramonės g., Da' has no dates for #",
+    "household: the # route 'ŠILUTĖS SENIŪNIJA: Barzdūnų k., Grabupių k., Macikų k., Verd' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'ŠILUTĖS SENIŪNIJA: Barzdūnų k., Grabupių k., Macikų k., Verd' has no dates for #",
+    "household: the # route 'ŠILUTĖS SENIŪNIJA: Traksėdžių k. ŠILUTĖS MIESTO GATVĖS: Meli' doesn't match one # route; its dates are left out until #",
+    "household: the # route 'ŠILUTĖS SENIŪNIJA: Traksėdžių k. ŠILUTĖS MIESTO GATVĖS: Meli' has no dates for #",
     "not a settlement or a street: glass: Kintų sen.: Košių k.",
     "not a settlement or a street: glass: Šilutės m.: Svarstyklių g.",
     "not a settlement or a street: household: Kintų sen.: Košių k.",
     "not a settlement or a street: household: Šilutės m.: Svarstyklių g.",
     "not a settlement or a street: packaging: Kintų sen.: Košių k.",
-    "not a settlement or a street: packaging: Šilutės m.: Svarstyklių g."
+    "not a settlement or a street: packaging: Šilutės m.: Svarstyklių g.",
+    "packaging: the # route 'ŠILUTĖS MIESTO GATVĖS: Šiaurės g., Darbo g., Pramonės g., Da' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'ŠILUTĖS MIESTO GATVĖS: Šiaurės g., Darbo g., Pramonės g., Da' has no dates for #",
+    "packaging: the # route 'ŠILUTĖS SENIŪNIJA: Barzdūnų k., Grabupių k., Macikų k., Verd' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'ŠILUTĖS SENIŪNIJA: Barzdūnų k., Grabupių k., Macikų k., Verd' has no dates for #",
+    "packaging: the # route 'ŠILUTĖS SENIŪNIJA: Traksėdžių k. ŠILUTĖS MIESTO GATVĖS: Meli' doesn't match one # route; its dates are left out until #",
+    "packaging: the # route 'ŠILUTĖS SENIŪNIJA: Traksėdžių k. ŠILUTĖS MIESTO GATVĖS: Meli' has no dates for #"
   ],
   "sirvintos": [
     "not a settlement or a street: glass: Širvintų m.: L. Giros g.",
