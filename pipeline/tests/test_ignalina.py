@@ -377,26 +377,25 @@ class _Table:
 
 
 class _Pdf:
-    """A packaging file of 2027 with one row of places, its rows of labels and days `rows`."""
+    """A packaging file of 2027: the rows of labels and days of each of its places."""
 
-    def __init__(self, *rows, header="Atliekų rūšis"):
+    def __init__(self, places, header="Atliekų rūšis"):
         months = "Sausis Vasaris Kovas Balandis Gegužė Birželis Liepa Rugpjūtis Rugsėjis Spalis"
-        page = _Page("")
         table = [
             ["PAKUOČIŲ SURINKIMO 2027 METŲ GRAFIKAS*", *[None] * 13],
             ["DŪKŠTO SENIŪNIJA", header, *months.split(), "Lapkritis", "Gruodis"],
-            *(
-                ["" if i else "Medeišiai", label, *days, *[""] * (12 - len(days))]
-                for i, (label, *days) in enumerate(rows)
-            ),
         ]
+        for name, rows in places.items():
+            for i, (label, *days) in enumerate(rows):
+                table.append([None if i else name, label, *days, *[""] * (12 - len(days))])
+        page = _Page("")
         page.find_tables = lambda: [_Table(table)]
         self.pages = [page]
 
 
 def test_the_rows_of_a_waste_type():
-    def read(*rows, **kwargs):
-        _, (block,), _ = ignalina._read(_Pdf(*rows, **kwargs), PACKAGING_2027)
+    def read(*rows, header="Atliekų rūšis"):
+        _, (block,), _ = ignalina._read(_Pdf({"Medeišiai": rows}, header), PACKAGING_2027)
         return {kind: sorted(d.isoformat() for d in days) for kind, days in block.dates.items()}
 
     whole = "Plastikas,\nPopierius, Metalas"
@@ -412,6 +411,10 @@ def test_the_rows_of_a_waste_type():
         read((whole, "18"), ("Tekstilė", "15"))
     with pytest.raises(ValueError, match="above the first section"):
         read((whole, "18"), header="Kiekis")
+    # Days above a place's first label: not those of the last label of the place before it.
+    before_the_label = {"Medeišiai": [(whole, "18")], "Čižiūnai": [("", "18"), (whole,), glass]}
+    with pytest.raises(ValueError, match="days of no waste type: 'Čižiūnai'"):
+        ignalina._read(_Pdf(before_the_label), PACKAGING_2027)
 
 
 def test_food_waste_from_november_to_april():

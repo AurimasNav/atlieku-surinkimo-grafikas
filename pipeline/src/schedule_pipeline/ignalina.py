@@ -564,14 +564,15 @@ class Routes(raseiniai.Routes):
     villages of each eldership's section in the nominative ("Ignalinos sen.: Zuikiškė,
     Panižiškė"), and the town's quarters, each the houses of the streets it is named after
     ("Ignalinos m.: Vilniaus - Budrių - Ažušilės gatvių kvartalas": Vilniaus g., Budrių g. and
-    Ažušilės g.).
+    Ažušilės g.), or its streets (packaging from 2027: "Ignalinos m.: Agarinio g., Ažušilės g.,
+    ...").
 
     A name of villages the register numbers ("Bajorai" for Bajorai I, II and III) is those the
     rows of its kind don't name with their numeral ("Bajorai (I)"), else all of them.
 
     No street gets "no pickup" (build_locations): the town's quarters name three streets each,
-    and nothing says the town's other streets have none. A street no row names is left to the
-    app, which offers the town's rows."""
+    2027's packaging 39 of its 74, and nothing says the others have none. A street no row names
+    is left to the app, which offers the town's rows."""
 
     eldership = _ELDERSHIP
 
@@ -672,8 +673,9 @@ def combine(
             continue
         if (ended := max(s.end for s, _ in files)) < today:
             warnings.append(f"the {label} schedule ended on {ended}; no newer one is read")
-        # From next year on, nothing of this year is lost without a warning of its own: its rows
-        # published before stand in for its file while they have a pickup left (build.LastDates).
+        # Not for next year's: this year's rows published before stand in for its file while they
+        # have a pickup left (build.LastDates, which warns if the published data has none of them;
+        # with no published data at all there are no dates to lose).
         elif today < (first := min(s.start for s, _ in files)) and first.year == today.year:
             warnings.append(f"no {label} schedule for today; the next starts on {first}")
         for source, result in files:
