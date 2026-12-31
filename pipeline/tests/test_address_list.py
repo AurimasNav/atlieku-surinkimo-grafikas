@@ -628,7 +628,7 @@ def test_an_apartment_buildings_row_by_street_keeps_its_id():
         Area("household", "Tarandė", district="Avižienių", group=HOUSES, dates={date(2026, 12, 1)}),
         Area(
             "household",
-            "Tarandė (Ryto g.)",
+            "Tarandės k. (Ryto g.)",
             district="Avižienių",
             group=APARTMENTS,
             dates={date(2026, 12, 2)},
