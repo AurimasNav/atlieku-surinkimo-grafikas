@@ -135,7 +135,11 @@ def test_the_kind_of_a_file_by_its_text(text, kind):
     assert ecoservice.file_kind(text) == kind
 
 
-def test_a_site_that_refuses_the_runners_is_read_from_its_copy(monkeypatch, tmp_path, copy_day):
+def refused(url, timeout=0):
+    raise OSError("HTTP Error 403: Forbidden")
+
+
+def test_a_site_that_refuses_the_runners_is_read_from_its_copy(monkeypatch, tmp_path):
     monkeypatch.setattr(ecoservice.http, "get", serve)
     ecoservice.save_copy(ecoservice.SILUTE, tmp_path, TODAY)
     assert sorted(p.name for p in tmp_path.iterdir()) == [
@@ -143,9 +147,6 @@ def test_a_site_that_refuses_the_runners_is_read_from_its_copy(monkeypatch, tmp_
         "isvezimai_valdos_2026silute.pdf",
         "page.html",
     ]
-
-    def refused(url, timeout=0):
-        raise OSError("HTTP Error 403: Forbidden")
 
     monkeypatch.setattr(ecoservice.http, "get", refused)
     monkeypatch.setitem(ecoservice.COPIES, "silute", tmp_path)
@@ -160,11 +161,18 @@ def test_a_site_that_refuses_the_runners_is_read_from_its_copy(monkeypatch, tmp_
     # A site without a copy fails, and the municipality keeps yesterday's part.
     with pytest.raises(OSError, match="403"):
         ecoservice.download(ecoservice.TRAKAI, TODAY, 31)
-    # The committed copy is one the module can read.
-    committed = ecoservice.snapshot.SILUTE_COPY_DIR
-    monkeypatch.setitem(ecoservice.COPIES, "silute", committed)
-    files, _ = ecoservice.download(ecoservice.SILUTE, copy_day(committed), 31)
-    assert [f.kind for f, _ in files] == ["household"]
+
+
+def test_the_committed_copy_can_be_built(monkeypatch, copy_day):
+    """The copy in pipeline/data, as the daily job reads it on GitHub's runners (it is
+    refreshed, so only that it builds, whatever years its files are of: build_dataset checks the
+    counts)."""
+    monkeypatch.setattr(ecoservice.http, "get", refused)
+    today = copy_day(ecoservice.snapshot.SILUTE_COPY_DIR)
+    files, warnings = ecoservice.download(ecoservice.SILUTE, today, 31)
+    assert "used the copy from" in warnings[0]
+    assert {f.kind for f, _ in files} == {"household"}
+    build_dataset(files, registry("silute"), today, 31, ecoservice.source(ecoservice.SILUTE))
 
 
 def test_other_files_are_not_read():
@@ -403,6 +411,34 @@ def test_a_town_street_no_route_names_is_left_to_the_app(parts, key, town, kind,
 def test_a_street_split_by_house_numbers_asks_between_its_routes(parts, key, town, street):
     _, data, _ = parts[key]
     assert len(street_rows(data, town, "household", street, "m.")) == 2
+
+
+@pytest.mark.parametrize(
+    ("written", "in_2027", "street", "routes"),
+    [
+        # Gilijos g. by its name until 2024, with the same houses on the same two routes.
+        ("Gilijos g.", "Komunarų g.", "Gilijos g.", 2),
+        # The garden community without its street.
+        ("SB„Voveraitė“ - Voveraičių tak.,", 'S/B "Voveraitė",', "Voveraičių tak.", 1),
+    ],
+)
+def test_a_street_the_2027_file_names_otherwise(parts, written, in_2027, street, routes):
+    _, before, _ = parts["silute"]
+    areas = parsed("silute-household.pdf", "household", ecoservice.SILUTE, "x-2026.pdf").areas
+    assert sum(written in a.name for a in areas) == 3 * routes  # three waste types
+    for area in areas:
+        area.name = area.name.replace(written, in_2027)
+    provider = ecoservice.SILUTE.provider
+    locations, report = build.build_locations(registry("silute"), areas, provider)
+    assert not any("Komunarų" in place for place in report["unknownPlaces"])
+    after = {"locations": locations, "areas": [a.to_json() for a in areas]}
+    for kind in ("household", "packaging", "glass"):
+        # The rows' ids come from their names, and so does their order.
+        then, now = (
+            sorted(row(d, i)["dates"] for i in street_rows(d, "Šilutė", kind, street, "m."))
+            for d in (before, after)
+        )
+        assert now == then and len(now) == routes
 
 
 def test_silute(parts):
