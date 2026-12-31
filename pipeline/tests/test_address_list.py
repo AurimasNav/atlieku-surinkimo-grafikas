@@ -626,14 +626,20 @@ def test_the_next_quarter_in_place_of_this_one_gives_the_same_rows_as_both():
 
 
 def replaced(before, after):
-    """The rows when the list `after` is in place of `before`, whose rows are the published ones."""
+    """The rows when the list `after` is in place of `before`, whose rows are the published ones:
+    the same as with both on the page."""
+
+    def joined(parsed):
+        address_list.join(parsed, REGISTRY, NEMENCINE.provider, lambda keep: [])
+        rows = [(a.name, sorted(a.dates)) for _, result in parsed for a in result.areas]
+        assert len(rows) == len(dict(rows))
+        return dict(rows)
+
     file, first = quarter(*before)
-    address_list.join([(file, first)], REGISTRY, NEMENCINE.provider, lambda keep: [])
-    parsed = [(file, ParseResult(first.areas)), quarter(*after)]
-    address_list.join(parsed, REGISTRY, NEMENCINE.provider, lambda keep: [])
-    rows = [(a.name, sorted(a.dates)) for _, result in parsed for a in result.areas]
-    assert len(rows) == len(dict(rows))
-    return dict(rows)
+    joined([(file, first)])
+    rows = joined([(file, ParseResult(first.areas)), quarter(*after)])
+    assert rows == joined([quarter(*before), quarter(*after)])
+    return rows
 
 
 @pytest.mark.parametrize(
@@ -680,6 +686,38 @@ def replaced(before, after):
             {
                 "Tarandė (be gatvės 1)": [JAN, APR],
                 "Tarandė (be gatvės 2, Naujoji 2-oji g.)": [FEB, MAY],
+            },
+        ),
+        # A line for the whole settlement, and then its houses; and the other way round.
+        ([("", "", JAN)], [("", "1", APR), ("", "2", APR)], {"Tarandė": [JAN, APR]}),
+        (
+            [("", "", JAN)],
+            [("Ryto g.", "1", APR), ("Lubinų g.", "1", MAY)],
+            {"Tarandė (Ryto g.)": [JAN, APR], "Tarandė (Lubinų g.)": [JAN, MAY]},
+        ),
+        ([("", "1", JAN), ("", "2", JAN)], [("", "", APR)], {"Tarandė": [JAN, APR]}),
+        (
+            [("Ryto g.", "1", JAN), ("Lubinų g.", "1", FEB)],
+            [("", "", APR)],
+            {"Tarandė (Ryto g.)": [JAN, APR], "Tarandė (Lubinų g.)": [FEB, APR]},
+        ),
+        # The same for a street.
+        (
+            [("Ryto g.", "", JAN), ("Lubinų g.", "1", FEB)],
+            [("Ryto g.", "1", APR), ("Ryto g.", "3", MAY), ("Lubinų g.", "1", APR)],
+            {
+                "Tarandė (Ryto g. 1)": [JAN, APR],
+                "Tarandė (Ryto g. 3)": [JAN, MAY],
+                "Tarandė (Lubinų g.)": [FEB, APR],
+            },
+        ),
+        (
+            [("Ryto g.", "1", JAN), ("Ryto g.", "3", FEB), ("Lubinų g.", "1", FEB)],
+            [("Ryto g.", "", APR), ("Lubinų g.", "1", MAY)],
+            {
+                "Tarandė (Ryto g. 1)": [JAN, APR],
+                "Tarandė (Ryto g. 3)": [FEB, APR],
+                "Tarandė (Lubinų g.)": [FEB, MAY],
             },
         ),
     ],

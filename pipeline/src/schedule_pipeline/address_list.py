@@ -309,26 +309,34 @@ def _read_back(
     houses: dict[_Where, dict[_House, dict[int, set[date]]]],
     labels: dict[_Where, dict[str, str]],
 ) -> None:
-    """Adds the first list, which is gone from the page, to the addresses of the others: its
-    published rows. A house has the dates of the row that names it, else of the one that has its
-    street, else of its settlement's only one. None: it wasn't in the list, or one can't tell."""
-    known: dict[_Where, dict[_House, Area]] = defaultdict(dict)
+    """Adds the first list, which is gone from the page, to the addresses of the others: the
+    lines its published rows stand for."""
     for row in rows:
         if not row.listed:  # a settlement the register doesn't have
-            known[row.district or "", row.name]["", ""] = row
+            where = row.district or "", row.name
+            houses[where].setdefault(("", ""), {})[0] = set(row.dates)
         for place in row.listed or []:
             settlement = places.settlements[place.settlement]
             named = {street_key(t): t.label for t in settlement.streets} | place.labels
             mine = {key: label for key, label in named.items() if key in place.streets}
             for line in _lines(row, places.name(settlement), {"": NO_STREET, **mine}):
-                known[settlement.code][line] = row
+                houses[settlement.code].setdefault(line, {})[0] = set(row.dates)
             for key, label in mine.items():
                 labels[settlement.code].setdefault(key, label)
-    for where, lines in known.items():
-        for street, number in [*houses[where], *lines]:
-            row = lines.get((street, number)) or lines.get((street, "")) or lines.get(("", ""))
-            if row:
-                houses[where].setdefault((street, number), {})[0] = set(row.dates)
+
+
+def _fill_whole(houses: dict[_House, dict[int, set[date]]], lists: int) -> None:
+    """One list can have a line for a whole settlement or street and the next one its houses, or
+    the other way round. A list's only line there is for each house that the others name."""
+    for i in range(lists):
+        mine = {house: dates[i] for house, dates in houses.items() if i in dates}
+        lines = Counter(street for street, _ in mine)
+        for (street, _), dates in houses.items():
+            whole = mine.get((street, "")) if lines[street] == 1 else None
+            if whole is None and len(mine) == 1:
+                whole = mine.get(("", ""))
+            if whole is not None:
+                dates.setdefault(i, set(whole))
 
 
 def _rows(kind: Kind, lists: list[AddressList], places: _Places) -> list[str]:
@@ -365,6 +373,7 @@ def _rows(kind: Kind, lists: list[AddressList], places: _Places) -> list[str]:
     for result in lists:
         result.areas = []
     for where, listed in houses.items():
+        _fill_whole(listed, len(lists))
         settlement = places.settlements[where] if isinstance(where, int) else None
         base = places.name(settlement) if settlement else where[1]
         schedules = _by_schedule(listed, len(lists))
