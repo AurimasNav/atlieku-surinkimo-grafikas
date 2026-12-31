@@ -767,6 +767,14 @@ def test_the_last_pickups_of_places_the_register_or_the_next_list_lacks():
     }
 
 
+def test_a_list_that_is_gone_is_not_the_schedule_before_the_lists():
+    file, first = quarter(address("Ryto g.", "1", JAN))
+    joined((file, first))
+    parsed = [(file, ParseResult(first.areas)), quarter(address("Ryto g.", "1", APR))]
+    ids, [warning] = address_list.join(parsed, REGISTRY, NEMENCINE.provider, lambda keep: [])
+    assert not ids and "no schedule before the list of addresses found" in warning
+
+
 def test_the_houses_a_row_names():
     def lines(name, **labels):
         return address_list._lines(Area("glass", name), "Riešė", {"": "be gatvės", **labels})
