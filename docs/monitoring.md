@@ -298,13 +298,15 @@ next starts on …"), but for the last period of a year (see "This year's last p
 say) is a build warning (`ScheduleDataNewWarnings`). Installed apps find `ignalinos-r/`
 through `regions.json` (below).
 
-`elektrenai` is Elektrėnų sav., from the schedule pages (HTML tables, no files) of UAB
-„Elektrėnų komunalinis ūkis“ on eku.lt: mixed waste, and packaging and glass, of the households
-that sort their waste, a page each per year. The pages are found from the company's list of the
-years' pages ("2026 m."). Its own step builds `elektrenu-sav/`; if it fails (a table, a note or
-a page of a layout it doesn't know), yesterday's folder is kept. Next year's pages are read as
-soon as its year's page lists them; until its year starts, its routes continue this year's whose
-places they cover. A year's page that doesn't list them yet is a build warning, also after its
+`elektrenai` is Elektrėnų sav., from the schedule pages (no files) of UAB „Elektrėnų komunalinis
+ūkis“ on eku.lt: mixed waste, and packaging and glass, of the households that sort their waste, a
+page each per year. Until 2026 they have HTML tables; those of 2027 show another page of the site
+in a frame, with the rows in its script. The pages are found from the company's list of the
+years' pages ("2026 m."). Its own step builds `elektrenu-sav/`; if it fails (a table, a note next
+to it, a frame or a page of a layout it doesn't know), yesterday's folder is kept. A note, a text
+or a script of a framed page it doesn't know is a build warning: the rows are read, but it may
+move a pickup. Next year's pages are read as soon as its year's page lists them; until its year
+starts, its routes continue this year's whose places they cover. A year's page that doesn't list them yet is a build warning, also after its
 year has started: last year's routes then keep their last dates (`ScheduleDataRunsOut` stays on)
 until it does. Once its year has started, content of its own on that page (text, a picture, a
 file), one schedule of the two, or no earlier year in the list fails the build. A link of no
@@ -316,9 +318,10 @@ isn't one of its pages (in 5 of 56 main runs from 25 November to 16 December 202
 skuodas.lt): the build then reads the copy of the pages in
 `pipeline/data/schedules-elektrenu-sav/` that the daily refresh takes, with a build warning that
 says what the site answered and how old the copy is. The copy leaves out the pages' one-time form
-token, so it changes only when a schedule page does. A list that changed for good (no year's page)
-still fails the build. If the cluster gets the bot page too, the refresh fails (`KubeJobFailed`)
-while the builds keep reading the copy, so it doesn't show as `ScheduleDataStale`.
+token, so it changes only when a schedule page does, or the page in its frame. A list that
+changed for good (no year's page) still fails the build. If the cluster gets the bot page too, the
+refresh fails (`KubeJobFailed`) while the builds keep reading the copy, so it doesn't show as
+`ScheduleDataStale`.
 
 `sirvintos` is Širvintų r., from the PDFs on the municipality's two pages: mixed waste for
 periods of their own (May to April until 2026, then April to June and June to December 2026),
