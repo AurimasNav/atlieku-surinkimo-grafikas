@@ -42,6 +42,7 @@ from .dates import (
     assign_years,
     find_year,
     month_end,
+    months_period,
     parse_month,
     parse_weekdays,
     weekly_dates,
@@ -406,7 +407,7 @@ def parse_household(content: bytes, file_name: str = "") -> ParseResult:
                         warnings.append(f"{where}: no dates for {name[:60]!r}")
                         continue
                     _merge_into(areas, area, where, warnings)
-    return ParseResult(areas=list(areas.values()), warnings=warnings)
+    return ParseResult(list(areas.values()), warnings, period)
 
 
 def _check_weekday(area: Area, where: str, warnings: list[str]) -> None:
@@ -514,7 +515,8 @@ def parse_packaging(content: bytes, file_name: str = "") -> ParseResult:
                             _merge_into(areas, area, where, warnings)
                     if not found_any:
                         warnings.append(f"{where}: no dates for {name[:60]!r}")
-    return ParseResult(areas=list(areas.values()), warnings=warnings)
+    period = months_period((y, m) for found in columns.values() for _, y, m in found)
+    return ParseResult(list(areas.values()), warnings, period)
 
 
 def parse_file(source: SourceFile, content: bytes) -> ParseResult:

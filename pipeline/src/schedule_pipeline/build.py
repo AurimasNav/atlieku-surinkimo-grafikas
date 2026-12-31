@@ -207,8 +207,8 @@ def build_dataset(
     before: Callable[[], dict | None] | None = None,
 ) -> tuple[dict, list[str]]:
     """One provider's part: the same shape as schedule.json, with only its rows and places.
-    `before`: the data published before, for the last dates of this year when next year's file
-    has replaced this year's already (LastDates; None: they aren't kept)."""
+    `before`: the data published before, for the last dates of a file the next one has replaced
+    before it ended (LastDates; None: they aren't kept)."""
     provider = source.provider
     parsed = [(file, source.parse(file, content)) for file, content in sources]
     warnings = [warning for _, result in parsed for warning in result.warnings]
@@ -373,7 +373,7 @@ def published_rows(published: dict, provider: Provider, keep: Callable[[dict], b
     return rows
 
 
-# --- the last dates of a year whose file is gone -----------------------------------
+# --- the last dates of a file that is gone ------------------------------------------
 
 
 def _place(file_group: str) -> str:
@@ -381,95 +381,130 @@ def _place(file_group: str) -> str:
     return file_group.partition("|")[2]
 
 
+_Period = tuple[date, date]  # the first and the last day
+
+
+def _whole_years(dates: set[date]) -> _Period | None:
+    """The period of a file that states none: the calendar years its dates are of."""
+    return (date(min(dates).year, 1, 1), date(max(dates).year, 12, 31)) if dates else None
+
+
 @dataclass
 class LastDates:
-    """The last pickups of a year whose file the provider has replaced with next year's before
-    31 December: the page has next year's schedule only, and the dates until then would be gone.
+    """The last pickups of a file the provider has replaced with the next one before it ended: next
+    year's before 31 December, April-June's before 31 March. The page has the next schedule only,
+    and the dates until it starts would be gone.
 
-    The rows published before stand in for the file (stand_in), with their dates of this year,
-    before the files' rows are joined (Source.combine): everything after works as in any December
-    with both files on the page, and next year's rows continue them. They are published again, so
-    they are there the next day too, until the year ends and next year's file is the one in force.
+    The rows published before stand in for the file (stand_in), with their dates before the next
+    one's first day, before the files' rows are joined (Source.combine): everything after works as
+    with both files on the page, and the next file's rows continue them. They are published again,
+    so they are there the next day too, until the next file is the one in force.
 
-    Only when no file of the group (SourceFile.file_group) has a date in this year or before: a
-    file of this year that changed is a correction, whose dates count and not yesterday's. A group
-    without any file is gone too if its waste type is in another file from next year. And
-    only this year's dates: next year's are the new file's, whatever an older version of it said."""
+    Only when no file of the group (SourceFile.file_group) is for today. That is what the files
+    say of themselves, the months of a table or a link (ParseResult.period, SourceFile.period), or
+    else the years of their dates; never when their first pickup is. A corrected file of
+    January-March is for January-March, whatever days it has left: its dates count, not
+    yesterday's. A group without any file is gone too if its waste type is in another file that
+    starts later. And only dates before the next file: the later ones are its own, whatever an
+    older version of it said."""
 
     provider: Provider
     today: date
     before: Callable[[], dict | None] | None
-    # Rows whose published dates are all of next year (glass, collected last in October): a day of
-    # this year, taken off again (finish), tells the joining which year they are of.
+    # Rows whose published dates are all the next file's (glass, collected last in October): the
+    # day before it, taken off again (finish), tells the joining which period they are of.
     marked: list[tuple[Area, date]] = field(default_factory=list)
 
+    def _next_start(self, periods: list[_Period]) -> date | None:
+        """The first day of the next of these files, if none of them is for today."""
+        if any(start <= self.today <= end for start, end in periods):
+            return None
+        return min((start for start, _ in periods if start > self.today), default=None)
+
     def stand_in(self, parsed: list[tuple[SourceFile, ParseResult]]) -> list[str]:
-        """Adds a file of the rows to keep before each next year's one that needs it; returns a
+        """Adds a file of the rows to keep before each next one that needs it; returns a
         warning for each. Data published before that can't be downloaded raises: without it we
         can't tell whether pickups are lost, and the part published yesterday has them."""
         if self.before is None:
             return []
-        # The files' dates: of each file group, and of each waste type of its place (a municipality,
-        # an eldership), whichever file has it.
-        groups: dict[str, set[date]] = {}
-        kinds: dict[tuple[str, str], set[date]] = {}
+        # The files' periods: of each file group, and of each waste type of its place (a
+        # municipality, an eldership), whichever file has it.
+        groups: dict[str, list[_Period]] = {}
+        kinds: dict[tuple[str, str], list[_Period]] = {}
         for file, result in parsed:
-            found = groups.setdefault(file.file_group, set())
+            stated = result.period or file.period
+            dates: dict[str, set[date]] = {}
             for area in result.areas:
-                found |= area.dates
-                kinds.setdefault((area.kind, _place(file.file_group)), set()).update(area.dates)
-
-        def starts_next_year(dates: set[date] | None) -> bool:
-            return bool(dates) and min(dates).year > self.today.year
-
-        ahead = [group for group, dates in groups.items() if starts_next_year(dates)]
-        if not ahead and not any(map(starts_next_year, kinds.values())):
+                dates.setdefault(area.kind, set()).update(area.dates)
+            found = groups.setdefault(file.file_group, [])
+            if period := stated or _whole_years(set().union(*dates.values())):
+                found.append(period)
+            for kind, days in dates.items():
+                if period := stated or _whole_years(days):
+                    kinds.setdefault((kind, _place(file.file_group)), []).append(period)
+        ahead = {g: start for g, periods in groups.items() if (start := self._next_start(periods))}
+        kinds_ahead = {k: start for k, spans in kinds.items() if (start := self._next_start(spans))}
+        if not ahead and not kinds_ahead:
             return []
         published = self.before()
         if published is None:
             return []
-        year = self.today.year
-        start, end = date(year, 1, 1), date(year, 12, 31)
-        # The rows whose file is gone: the group has next year's alone, or no file at all and the
-        # waste type is in another one from next year (Panevėžio r.'s glass, in 2027 with the
-        # packaging).
-        before = published_rows(published, self.provider, lambda row: row.get("current", False))
+        # The rows whose file is gone, and when the next one starts: the group has only later
+        # files, or no file at all and the waste type is in another, later one (Panevėžio r.'s
+        # glass, in 2027 with the packaging).
         gone: dict[str, list[Area]] = {}
-        for row in before:
+        starts: dict[str, date] = {}
+        for row in published_rows(published, self.provider, lambda r: r.get("current", False)):
             group = row.files or row.kind
-            dates = groups.get(group) if group in groups else kinds.get((row.kind, _place(group)))
-            if starts_next_year(dates):
+            own = group in groups
+            start = ahead.get(group) if own else kinds_ahead.get((row.kind, _place(group)))
+            if start:
                 gone.setdefault(group, []).append(row)
+                starts[group] = min(start, starts.get(group, start))
         warnings = [
-            f"{group}: no schedule for {year}, and none was published before"
-            for group in ahead
-            if group not in gone
+            f"{group}: no schedule until {start}, and none was published before"
+            for group, start in ahead.items()
+            if group not in gone and not _is_season(group, start)
         ]
         for group, rows in sorted(gone.items()):
+            end = starts[group] - timedelta(days=1)
             last = max((d for a in rows for d in a.dates if self.today <= d <= end), default=None)
             if last is None:
-                continue  # none of them has a pickup left this year
+                continue  # none of them has a pickup left before the next file's
             for area in rows:
                 recent = {d for d in area.dates if d <= end}
                 if area.dates and not recent:
                     recent = {end}
                     self.marked.append((area, end))
                 area.dates = recent
-            own = [i for i, (file, _) in enumerate(parsed) if file.file_group == group]
-            at = own[0] if own else self._with_type(parsed, rows[0].kind, _place(group))
-            file = copy.copy(parsed[at][0])
-            file.kind = group.partition("|")[0]
-            file.file_name = f"{group} {year}"
-            # Of the whole year, as each provider's own SourceFile says it, where it does.
-            period = {"year": year, "months": None, "start": start, "end": end}
-            for name in period.keys() & vars(file).keys():
-                setattr(file, name, period[name])
+            own_files = [i for i, (file, _) in enumerate(parsed) if file.file_group == group]
+            at = own_files[0] if own_files else self._with_type(parsed, rows[0].kind, _place(group))
+            file = self._file(parsed[at][0], group, groups.get(group, []), end)
             parsed.insert(at, (file, ParseResult(rows)))
             warnings.append(
-                f"{group}: next year's file has replaced {year}'s; the pickups of its {len(rows)} "
-                f"rows until {last} {LAST_DATES_KEPT}"
+                f"{group}: the schedule from {starts[group]} has replaced the one before it; the "
+                f"pickups of its {len(rows)} rows until {last} {LAST_DATES_KEPT}"
             )
         return warnings
+
+    def _file(self, like: SourceFile, group: str, periods: list[_Period], end: date) -> SourceFile:
+        """The file that stands in until `end`: of its group and this year, after any file of it
+        that has ended, as each provider's own SourceFile says its period, where it does."""
+        file = copy.copy(like)
+        file.kind = group.partition("|")[0]
+        file.file_name = f"{group} until {end}"
+        ended = [last for _, last in periods if last < self.today]
+        start = max([date(self.today.year, 1, 1), *(last + timedelta(days=1) for last in ended)])
+        months = start.month, end.month if end.year == self.today.year else 12
+        period = {
+            "year": self.today.year,
+            "months": months if months != (1, 12) else None,
+            "start": start,
+            "end": end,
+        }
+        for name in period.keys() & vars(file).keys():
+            setattr(file, name, period[name])
+        return file
 
     @staticmethod
     def _with_type(parsed: list[tuple[SourceFile, ParseResult]], kind: str, place: str) -> int:
@@ -483,6 +518,11 @@ class LastDates:
     def finish(self) -> None:
         for area, day in self.marked:
             area.dates.discard(day)
+
+
+def _is_season(file_group: str, start: date) -> bool:
+    """Green waste collected from April to November: nothing is missing before its file starts."""
+    return file_group.startswith("green") and (start.month, start.day) != (1, 1)
 
 
 # The end of the warning about them. Nobody has to act on it: never new (status.new_warnings).
@@ -554,7 +594,7 @@ def build_parts(
     """Builds each provider's part. One that fails is replaced with its part of the published
     data (`load_published`; None: fail instead). Raises if a part can't be built or replaced
     and dropping it would take published data away from users. `before`: the published data
-    for the last dates of a year whose file is gone (LastDates), also where a failure
+    for the last dates of a file that is gone (LastDates), also where a failure
     isn't replaced (published_before)."""
     results: list[PartResult] = []
     published: dict | None = None

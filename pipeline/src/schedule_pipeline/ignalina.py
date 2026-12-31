@@ -94,6 +94,10 @@ class ScheduleFile(SourceFile):
     end: date = date.min
 
     @property
+    def period(self) -> tuple[date, date]:
+        return self.start, self.end
+
+    @property
     def months(self) -> list[tuple[int, int]]:
         """The period's months in order, (year, month)."""
         months, year, month = [], self.start.year, self.start.month
@@ -654,8 +658,7 @@ def combine(
 
     Files of one kind whose periods overlap raise ValueError (select_files reads one file per
     period). A kind whose files have all ended keeps its rows, with their last dates
-    (build.current_rows), and a warning; so does one with no file for today, whose next one
-    starts later this year."""
+    (build.current_rows), and a warning."""
     warnings: list[str] = []
     groups: dict = defaultdict(lambda: defaultdict(list))
     for kind, label in LABELS.items():
@@ -673,11 +676,6 @@ def combine(
             continue
         if (ended := max(s.end for s, _ in files)) < today:
             warnings.append(f"the {label} schedule ended on {ended}; no newer one is read")
-        # Not for next year's: this year's rows published before stand in for its file while they
-        # have a pickup left (build.LastDates, which warns if the published data has none of them;
-        # with no published data at all there are no dates to lose).
-        elif today < (first := min(s.start for s, _ in files)) and first.year == today.year:
-            warnings.append(f"no {label} schedule for today; the next starts on {first}")
         for source, result in files:
             for area in result.areas:
                 groups[(LABEL, area.kind)][source.start].append((result, area))

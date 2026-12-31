@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from datetime import date, timedelta
 
 # Prefixes match both nominative ("Spalis") and genitive ("Spalio") forms.
@@ -117,3 +118,9 @@ def month_end(year: int, month: int) -> date:
     if month == 12:
         return date(year, 12, 31)
     return date(year, month + 1, 1) - timedelta(days=1)
+
+
+def months_period(months: Iterable[tuple[int, int]]) -> tuple[date, date] | None:
+    """From the first day of the first of (year, month) to the last day of the last."""
+    found = sorted(set(months))
+    return (date(*found[0], 1), month_end(*found[-1])) if found else None

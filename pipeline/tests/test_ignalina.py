@@ -805,7 +805,7 @@ def test_this_year_s_last_packaging_pickups_stay(part):
     # Without them in the published data they are lost, and the build says so.
     others = [a for a in before["areas"] if a["kind"] in ("household", "food")]
     _, warnings = built(date(2026, 12, 28), lambda: {**before, "areas": others})
-    assert "packaging: no schedule for 2026, and none was published before" in warnings
+    assert "packaging: no schedule until 2027-01-01, and none was published before" in warnings
 
 
 def test_a_half_year_that_ends_without_the_next():

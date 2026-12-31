@@ -186,6 +186,12 @@ class SourceFile:
     swept: bool = False
 
     @property
+    def period(self) -> tuple[date, date] | None:
+        """The first and the last day of the period the file's link or name gives. None: a year at
+        most (build.LastDates), or its table says (ParseResult.period)."""
+        return None
+
+    @property
     def file_group(self) -> str:
         """The files that follow one another with this one, a period each: "household",
         "packaging||Betygalos". The published rows name theirs (Area.files)."""
@@ -196,3 +202,7 @@ class SourceFile:
 class ParseResult:
     areas: list[Area]
     warnings: list[str] = field(default_factory=list)
+    # The first and the last day of the months the file's table has, where its reader says them
+    # (SourceFile.period). Never from its dates: the first ones of a corrected file, or of a
+    # season, say nothing about when it applies from.
+    period: tuple[date, date] | None = None

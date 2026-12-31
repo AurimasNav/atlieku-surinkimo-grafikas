@@ -88,10 +88,10 @@ def test_the_page_without_this_years_files_gives_the_same_december_as_with_them(
     assert part["areas"] == both["areas"]
     assert part["locations"] == both["locations"]
     assert kept(warnings) == [
-        "household||district: next year's file has replaced 2026's; the pickups of its 42 rows "
-        "until 2026-12-29 are kept from the data published before",
-        "household||town: next year's file has replaced 2026's; the pickups of its 15 rows until "
-        "2026-12-23 are kept from the data published before",
+        "household||district: the schedule from 2027-01-01 has replaced the one before it; the "
+        "pickups of its 42 rows until 2026-12-29 are kept from the data published before",
+        "household||town: the schedule from 2027-01-01 has replaced the one before it; the pickups "
+        "of its 15 rows until 2026-12-23 are kept from the data published before",
     ]
     assert not any("no schedule of the" in w for w in warnings)
 
@@ -238,7 +238,7 @@ def test_a_schedule_never_published_is_said():
     before = published(area("household", "Beržų k.", "2026-12-28"))
     rows, warnings, _ = stood_in([next_year("packaging")], lambda: before)
     assert rows == {}
-    assert warnings == ["packaging: no schedule for 2026, and none was published before"]
+    assert warnings == ["packaging: no schedule until 2027-01-01, and none was published before"]
     assert not status.routine(warnings[0])
 
 
@@ -294,7 +294,7 @@ def test_a_type_of_another_place_doesnt_stand_for_it():
     parsed = [next_year("glass", municipality="Pasvalio r.")]
     rows, warnings, _ = stood_in(parsed, lambda: before)
     assert rows == {}
-    assert warnings == ["glass|Pasvalio r.: no schedule for 2026, and none was published before"]
+    assert warnings == ["glass|Pasvalio r.: no schedule until 2027-01-01, and none was published before"]
 
 
 def test_a_file_without_dates_is_no_file_of_next_year():

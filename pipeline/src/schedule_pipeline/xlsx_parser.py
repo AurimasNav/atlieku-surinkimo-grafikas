@@ -54,13 +54,13 @@ def parse_xlsx(content: bytes, kind: Kind, file_name: str = "") -> ParseResult:
     if any(address_list.is_address_list(rows) for _, rows in sheets):
         return address_list.parse([(s.title, rows) for s, rows in sheets], kind, file_name)
 
+    # Months of the main section; rule-based sections reuse them as their date range.
+    period: tuple[date, date] | None = None
     for sheet, rows in sheets:
         year = find_year(sheet.title) or find_year(file_name)
         if year is None:
             raise ValueError(f"cannot determine year from sheet {sheet.title!r} / {file_name!r}")
 
-        # Months of the main section; rule-based sections reuse them as their date range.
-        period: tuple[date, date] | None = None
         month_cols: list[tuple[int, int, int]] = []  # (column, year, month)
         weekday_col = 0
         group = DEFAULT_GROUP
@@ -137,7 +137,7 @@ def parse_xlsx(content: bytes, kind: Kind, file_name: str = "") -> ParseResult:
                 continue
             areas.append(area)
 
-    return ParseResult(areas=areas, warnings=warnings)
+    return ParseResult(areas, warnings, period)
 
 
 def _check_weekday(area: Area, file_name: str, line_no: int, warnings: list[str]) -> None:
