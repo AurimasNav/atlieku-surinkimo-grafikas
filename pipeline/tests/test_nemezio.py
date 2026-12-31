@@ -257,7 +257,10 @@ def test_a_file_whose_name_has_no_period_is_read_for_it(monkeypatch, today):
 
 
 def test_a_file_without_a_period_must_be_there(monkeypatch):
-    nkom(monkeypatch, {**SITE, HOUSEHOLD_2027: None})
+    # The third quarter's file is served: it would be taken for the newest one.
+    old = "Grafikas mišriu 2026 (07-09).pdf"
+    files = {**SITE, old: "nemezio-household-2026-q4.pdf", HOUSEHOLD_2027: None}
+    nkom(monkeypatch, files)
     with pytest.raises(OSError):
         nemezio.download(date(2026, 12, 31), 31)
 
