@@ -42,6 +42,7 @@ The places with the same days are a route, as the tables' sections are (_framed)
 frame of another site, a framed page whose heading is of another year or waste type, or whose
 rows have other fields, a day the month doesn't have or a place twice with other days raise. A
 note or text on it that isn't one of 2027's is a warning that quotes it: it may move a pickup.
+So is a script that isn't 2027's next to its rows, as the script draws the page.
 
 The tables are read with the standard library's HTML parser. Strict: a column of no waste type,
 months out of order, a cell that isn't days or a date of the page's year, a day the month
@@ -73,6 +74,7 @@ Run: python -m schedule_pipeline.elektrenai --out ../site/elektrenu-sav
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -283,15 +285,13 @@ class _Page(HTMLParser):
             self._paragraph.append(data)
 
 
-# What a framed page has next to its rows and their texts: controls, not content.
-_CONTROLS = ("label", "option", "select", "button")
 _INLINE = ("a", "b", "strong", "em", "i", "span")
 
 
 class _Frame(HTMLParser):
     """A page that a schedule page shows in a frame: its heading (<h1>), its scripts, and the
-    other text a reader sees but the controls' (`texts`; an image, a frame, an embedded file or
-    a link as "<img /x.png>")."""
+    other text a reader sees (`texts`; an image, a frame, an embedded file, a link or a script
+    of another file as "<img /x.png>")."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -320,9 +320,9 @@ class _Frame(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag not in _INLINE:
             self._end_text()
-        if address := dict(attrs).get(_MEDIA.get(tag, "")):
+        if address := dict(attrs).get("src" if tag == "script" else _MEDIA.get(tag, "")):
             self.texts.append(f"<{tag} {address}>")
-        if tag in ("script", "style", "title", "h1", *_CONTROLS):
+        if tag in ("script", "style", "title", "h1"):
             self._open.append(tag)
         if tag == "script":
             self.scripts.append("")
@@ -331,8 +331,7 @@ class _Frame(HTMLParser):
         if tag not in _INLINE:
             self._end_text()
         if tag in self._open:
-            # And what was left open in it (<option> needs no end).
-            del self._open[self._open.index(tag) :]
+            self._open.remove(tag)
 
     def handle_data(self, data: str) -> None:
         if "script" in self._open:
@@ -830,12 +829,13 @@ _ROW_NOTES = (
         re.I,
     ),
 )
-# The text of a framed page next to its rows, that of 2027: the company, whom it is for, what to
-# press, and where it is on the site (with the author's own reminder to check the days).
+# The text of a framed page next to its rows, that of 2027: the company, whom it is for, its
+# controls, and where it is on the site (with the author's own reminder to check the days).
 _FRAME_TEXTS = (
     re.compile(rf"{re.escape(COMPANY)}"),
     re.compile(r"Elektrėnų savivaldybės gyvenvietėms"),
-    re.compile(r"Pasirinkite gyvenvietę(?: iš sąrašo)?\."),
+    re.compile(r"Ieškoti gyvenvietės|Gyvenvietė / vietovė|Spausdinti grafiką|Išvalyti pasirinkimą"),
+    re.compile(r"Pasirinkite gyvenvietę(?: iš sąrašo)?\.|Pasirinkite gyvenvietę\.\.\."),
     re.compile(r"Pasirinkus gyvenvietę bus parodytos visų mėnesių išvežimo dienos\."),
     re.compile(
         r"(?:Grafiko informacija: )?www\.eku\.lt → Atliekų ir teritorijų tvarkymas → Grafikai\.?"
@@ -844,9 +844,21 @@ _FRAME_TEXTS = (
 )
 
 
-def _variable(name: str, script: str, where: str) -> object:
-    """The JSON a script gives a variable: `const DATA=[...], MONTHS=[...];`. Read as JSON, the
-    script isn't run."""
+# The scripts of the framed pages of 2027 without the rows and the months (_variable): they draw
+# them as they are, with no text about a pickup. By their SHA-256, as a script can change the
+# rows or add a notice in any way.
+_SCRIPTS = frozenset(
+    {
+        "db61a659c6153a7b407dde6d1465529286d311b9d42b839e3efd6204edd70b59",  # mixed waste
+        "9a2b7512eab4cd6e3b5b4a7761dcb293d089c88bfba9668cead7b230f6f2baf3",  # packaging and glass
+    }
+)
+
+
+def _variable(name: str, script: str, where: str) -> tuple[object, str]:
+    """The JSON a script gives a variable (`const DATA=[...], MONTHS=[...];`), and the script
+    without it. Read as JSON, the script isn't run: a value that goes on after the JSON
+    (`[...].concat(...)`) raises."""
 
     def fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
         if len({key for key, _ in pairs}) != len(pairs):
@@ -856,11 +868,14 @@ def _variable(name: str, script: str, where: str) -> object:
     found = list(re.finditer(rf"\b{name}\s*=(?!=)\s*", script))
     if len(found) != 1:
         raise ValueError(f"{where}: {len(found)} values of {name} on the framed page")
+    start = found[0].end()
     try:
-        value, _ = json.JSONDecoder(object_pairs_hook=fields).raw_decode(script, found[0].end())
+        value, end = json.JSONDecoder(object_pairs_hook=fields).raw_decode(script, start)
     except json.JSONDecodeError as error:
         raise ValueError(f"{where}: not JSON: {error}") from error
-    return value
+    if not re.match(r"\s*[,;]", script[end:]):
+        raise ValueError(f"{where}: {name} goes on after its value: {script[end : end + 40]!r}")
+    return value, script[:start] + script[end:]
 
 
 def _row_dates(cells: object, year: int, where: str) -> frozenset[date]:
@@ -887,13 +902,12 @@ def _framed(source: SourceFile, content: bytes) -> ParseResult:
     heading = _HEADINGS[source.kind].fullmatch(fold(frame.heading))
     if not heading or int(heading["year"]) != year:
         raise ValueError(f"{where}: a framed page of {frame.heading!r}")
-    script = "\n".join(frame.scripts)
-    months = _variable("MONTHS", script, where)
+    months, script = _variable("MONTHS", "\n".join(frame.scripts), where)
     if not isinstance(months, list) or [aratc.MONTHS.get(fold(str(m))) for m in months] != list(
         range(1, 13)
     ):
         raise ValueError(f"{where}: months {months}")
-    rows = _variable("DATA", script, where)
+    rows, script = _variable("DATA", script, where)
     if not isinstance(rows, list) or not rows:
         raise ValueError(f"{where}: no schedules")
     days, others = _FIELDS[source.kind], _OTHER_FIELDS[source.kind]
@@ -902,6 +916,9 @@ def _framed(source: SourceFile, content: bytes) -> ParseResult:
         for text in dict.fromkeys(frame.texts)
         if not any(known.fullmatch(text) for known in _FRAME_TEXTS)
     ]
+    script_id = hashlib.sha256(" ".join(script.split()).encode()).hexdigest()
+    if script_id not in _SCRIPTS:
+        warnings.append(f"{where}: a script of the framed page we don't know: {script_id}")
     places: dict[str, tuple] = {}  # a place's route, by its name (folded)
     routes: dict[tuple, list[str]] = defaultdict(list)
     for row in rows:

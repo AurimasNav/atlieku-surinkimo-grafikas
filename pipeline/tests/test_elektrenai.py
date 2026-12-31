@@ -822,7 +822,7 @@ def test_strict_rows_of_a_framed_page():
     framed("household", setting(days=good))
     for days, error in (
         (good[:11], "not twelve months"),
-        ("05", "not twelve months"),
+        ("121212121212", "not twelve months"),
         ([5, *good[1:]], "not days: 5"),
         (["5 ir 19", *good[1:]], "not days: '5 ir 19'"),
         (["05, ", *good[1:]], "not days: '05, '"),
@@ -864,6 +864,10 @@ def test_strict_rows_of_a_framed_page():
         framed("household", None, "const DATA=", "let DATA=[];DATA=")
     with pytest.raises(ValueError, match="0 values of DATA"):
         framed("household", None, "const DATA=", "const ROWS=")
+    # And end there: more rows can follow them in the script.
+    for more in ('.concat([{"name": "Gilučių k."}])', "\n  .slice(5)", " || []"):
+        with pytest.raises(ValueError, match="DATA goes on after its value"):
+            framed("household", None, ", MONTHS=", f"{more}, MONTHS=")
     # A row of other waste isn't mixed waste.
     with pytest.raises(ValueError, match="not a schedule of mixed waste: 'Maisto atliekos'"):
         framed("household", setting(kind="Maisto atliekos"))
@@ -906,9 +910,33 @@ def test_texts_of_a_framed_page_we_dont_know_are_reported():
     ):
         for at in ("</header>", '<section class="panel">', "<footer>", "<script>"):
             assert reported("household", None, at, html + at) == [text + repr(said_there)]
-    # An <option> left open hides nothing after its <select>.
-    end = "</option></select>"
-    assert reported("household", None, end, f"</select><p>{notice}</p>") == [text + repr(notice)]
+    # A label, a choice or a button of other words, one left open too.
+    for old in ("Ieškoti gyvenvietės", "Pasirinkite gyvenvietę...</option>", "Spausdinti grafiką"):
+        assert reported("household", None, old, notice) == [text + repr(notice)]
+
+
+def test_a_script_we_dont_know_is_reported():
+    """The script draws the page: it can change the rows, or say more than they do."""
+    text = "buitiniu: a script of the framed page we don't know: "
+    found = set()
+    for old, new in (
+        ("const search=", 'DATA[0].days[0]="08";const search='),
+        ("const search=", 'DATA.push({name:"Gilučių k."});const search='),
+        ("const search=", 'const DATA2=[{"name": "Gilučių k."}];const search='),
+        ("</script>", "</script><script>DATA.pop()</script>"),
+        ("'Kontaktai šiai gyvenvietei'", "'Gruodžio 24 d. išvežimas perkeliamas'"),
+    ):
+        result = framed("household", None, old, new)
+        assert len(result.areas) == 13 and len(result.warnings) == 1
+        assert result.warnings[0].startswith(text)
+        found.add(status.normalise(result.warnings[0]))
+    assert len(found) == 5  # each is a new warning, also after another one was acknowledged
+    (warning,) = framed(
+        "household", None, "</body>", '<script src="/x.js"></script></body>'
+    ).warnings
+    assert warning == "buitiniu: a text of the framed page we don't read: '<script /x.js>'"
+    # Its line breaks are no change.
+    assert framed("household", None, "\nfunction fill", "\r\n\nfunction fill").warnings == []
 
 
 def test_the_copy_keeps_the_framed_pages(tmp_path, monkeypatch):
