@@ -26,18 +26,20 @@ group of villages:
     IGNALINOS SENIŪNIJA                    | Lapkritis | Gruodis    | Sausis | ...
     Zuikiškė, Panižiškė                    | 2, 16, 30 | 14, 28     | 11, 25 | ...
 
-(packaging: a column "MĖNUO" with the rows "POP/PLAST/M" and "STIKLAS", under "01 ... 12"). The
-tables are read with pdfplumber's table finder. The half years are November to April and May to
-October, so a period crosses the new year: a month from the period's first on is of its first
-year, the others of the next. Strict: a title of other months or another year than the link's, a
-month of another period, a section of no eldership, a cell that isn't days, a day the month
-doesn't have, a row of no waste type, villages without days, and dates that mostly miss one
-working day (the wrong year) raise. Text outside the tables other than the usual notes (the phone
-numbers, putting the containers out by 7 a.m.) is a warning: a change of the schedule may be
-written there.
+(packaging: a column of the waste type, in 2026 "MĖNUO" with the rows "POP/PLAST/M" and "STIKLAS"
+under "01 ... 12", in 2027 "Atliekų rūšis" with "Plastikas, Popierius, Metalas" and "Stiklas" under
+"Sausis ... Gruodis"). The tables are read with pdfplumber's table finder. The half years are
+November to April and May to October, so a period crosses the new year: a month from the period's
+first on is of its first year, the others of the next. Strict: a title of other months or another
+year than the link's, a month of another period, a section of no eldership, a cell that isn't
+days, a day the month doesn't have, a row of no waste type, two rows of days for one, villages
+without days, and dates that mostly miss one working day (the wrong year) raise. Text outside the
+tables other than the usual notes (the phone numbers, putting the containers out by 7 a.m.) is a
+warning: a change of the schedule may be written there.
 
 The rows are named after their section and places ("Ignalinos sen.: Zuikiškė, Panižiškė",
-"Ignalinos m.: Vilniaus - Budrių - Ažušilės gatvių kvartalas"), read by Routes. Every file that
+"Ignalinos m.: Vilniaus - Budrių - Ažušilės gatvių kvartalas"; the 2027 packaging lists the
+town's streets, "Ignalinos m.: Agarinio g., Ažušilės g., ..."), read by Routes. Every file that
 still has dates to publish is read, so the next period's file is read as soon as the page links
 it; until it starts, its rows continue those in force that cover the same places (combine). When
 a period ends and nothing newer is linked, its rows keep their last dates (build.current_rows),
@@ -257,8 +259,19 @@ def download(today: date, keep_days: int) -> tuple[list[tuple[SourceFile, bytes]
 
 # The days of a month's cell: "3, 17", "8,22", "30".
 _DAYS = re.compile(r"\d{1,2}(?:\s*[,;]\s*\d{1,2})*")
-# The rows of the packaging file (folded): paper, plastic and metal, and glass.
-ROW_LABELS: dict[str, Kind] = {"pop plast m": "packaging", "stiklas": "glass"}
+# The packaging file's column of the waste type, by its title (folded): "MĖNUO" in 2026, "Atliekų
+# rūšis" in 2027.
+LABEL_COLUMNS = ("menuo", "atlieku rusis")
+# Its rows (folded): paper, plastic and metal, and glass. In a row of many places the table finder
+# splits 2027's label over two rows, "Plastikas," and "Popierius, Metalas", and gives the days to
+# one of them or to a row without a label.
+ROW_LABELS: dict[str, Kind] = {
+    "pop plast m": "packaging",
+    "plastikas popierius metalas": "packaging",
+    "plastikas": "packaging",
+    "popierius metalas": "packaging",
+    "stiklas": "glass",
+}
 # The words of each file's title (folded).
 TITLES: dict[Kind, str] = {
     "household": "komunaliniu atlieku",
@@ -291,7 +304,8 @@ MIN_ROWS: dict[Kind, int] = {"household": 45, "packaging": 45, "food": 5}
 SAME_WEEKDAY = 0.75
 # Lines outside the tables every file has (folded starts): the approval ("TVIRTINU", then the
 # head's title and name), the phone numbers, the contracts, putting the containers out by 7
-# a.m., that the schedule may change, and the rules of sorting.
+# a.m., that the schedule may change, the rules of sorting, and leaving a container the truck
+# couldn't empty where it is until it does.
 _NOTES = (
     "klientai konsultuojami",
     "individualus komunaliniu atlieku konteineriai",
@@ -304,6 +318,7 @@ _NOTES = (
     "tinkamai isrusiavus",
     "informacija kaip teisingai rusiuoti",
     "primename kad rusiavimo konteineriai",
+    "pastaba del techniniu gedimu neaptarnauta konteineri",
 )
 
 
@@ -331,16 +346,17 @@ def _section(text: str, where: str) -> str:
 
 
 def _months(cells: list[str | None], kind: Kind, where: str) -> list[int] | None:
-    """The months of a section's first row: their names ("Lapkritis ... Balandis"), or for
-    packaging their numbers after "MĖNUO" ("01 ... 12"); None for another row."""
+    """The months of a section's first row: their names ("Lapkritis ... Balandis"), for
+    packaging after the title of the column of the waste type (LABEL_COLUMNS), or their numbers
+    ("01 ... 12"); None for another row."""
     texts = [fold(c or "") for c in cells]
     if kind == "packaging":
-        if not texts or texts[0] != "menuo":
+        if not texts or texts[0] not in LABEL_COLUMNS:
             return None
-        if not all(re.fullmatch(r"\d{1,2}", t) for t in texts[1:]):
-            raise ValueError(f"{where}: months {cells[1:]}")
-        return [int(t) for t in texts[1:]]
-    if sum(t in aratc.MONTHS for t in texts) < 2:
+        cells, texts = cells[1:], texts[1:]
+        if all(re.fullmatch(r"\d{1,2}", t) for t in texts):
+            return [int(t) for t in texts]
+    elif sum(t in aratc.MONTHS for t in texts) < 2:
         return None
     if not all(t in aratc.MONTHS for t in texts):
         raise ValueError(f"{where}: {cells} for the months")
@@ -452,6 +468,11 @@ def _read(pdf, source: ScheduleFile) -> tuple[str, list[_Block], list[str]]:
                 row_kind = block.label if kind == "packaging" else kind
                 if row_kind is None:
                     raise ValueError(f"{where}: days of no waste type: {block.places[:60]!r}")
+                if kind == "packaging" and row_kind in block.dates:
+                    # Each has one row of days: two would be the days of two materials.
+                    raise ValueError(
+                        f"{where}: two rows of {row_kind} days for {block.places[:60]!r}"
+                    )
                 for i, text in days.items():
                     year, month = columns[i]
                     block.dates[row_kind] |= _dates(text or "", year, month, where)
@@ -632,8 +653,8 @@ def combine(
 
     Files of one kind whose periods overlap raise ValueError (select_files reads one file per
     period). A kind whose files have all ended keeps its rows, with their last dates
-    (build.current_rows), and a warning; so does one with no file for today, whose next one has
-    started early."""
+    (build.current_rows), and a warning; so does one with no file for today, whose next one
+    starts later this year."""
     warnings: list[str] = []
     groups: dict = defaultdict(lambda: defaultdict(list))
     for kind, label in LABELS.items():
@@ -651,7 +672,9 @@ def combine(
             continue
         if (ended := max(s.end for s, _ in files)) < today:
             warnings.append(f"the {label} schedule ended on {ended}; no newer one is read")
-        elif (first := min(s.start for s, _ in files)) > today:
+        # From next year on, nothing of this year is lost without a warning of its own: its rows
+        # published before stand in for its file while they have a pickup left (build.LastDates).
+        elif today < (first := min(s.start for s, _ in files)) and first.year == today.year:
             warnings.append(f"no {label} schedule for today; the next starts on {first}")
         for source, result in files:
             for area in result.areas:
