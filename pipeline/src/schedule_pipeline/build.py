@@ -21,7 +21,7 @@ from datetime import UTC, date, datetime, timedelta
 from functools import cache
 from pathlib import Path
 
-from . import address_list, failure, http, nemezio, scrape, snapshot
+from . import address_list, failure, http, nemezio, not_posted, scrape, snapshot
 from . import addresses as address_points
 from . import registry as address_register
 from .handover import hand_over
@@ -273,6 +273,7 @@ def build_dataset(
         "matching": report["stats"],
         "areas": rows,
         "locations": locations,
+        **({"notPosted": waiting} if (waiting := not_posted.kinds(parsed)) else {}),
     }
     return dataset, warnings
 
@@ -317,6 +318,9 @@ def published_part(published: dict, provider: Provider) -> dict | None:
     # Data published before the texts were (status.py: none of its warnings count as new).
     if "warningTexts" in entry:
         part["warningTexts"] = entry["warningTexts"]
+    # Of the day it was built: too old to be evidence of today (status.drop_unproven).
+    if "notPosted" in entry:
+        part["notPosted"] = entry["notPosted"]
     return part
 
 
@@ -491,7 +495,8 @@ def merge_parts(parts: list[tuple[Provider, dict]], source: str = PAGE_URL) -> d
 
     `warnings` is how many warnings the part's build gave and `warningTexts` what they said, for
     monitoring (status.py compares them with pipeline/known-warnings.json). A part kept from data
-    published before there were texts has the count only."""
+    published before there were texts has the count only. `notPosted`: the waste types whose
+    next period the provider hadn't posted when the part was built (not_posted.py)."""
     providers = [
         {
             **provider.to_json(),
@@ -500,6 +505,7 @@ def merge_parts(parts: list[tuple[Provider, dict]], source: str = PAGE_URL) -> d
             "matching": part["matching"],
             "warnings": part.get("warnings", 0),
             **({"warningTexts": part["warningTexts"]} if "warningTexts" in part else {}),
+            **({"notPosted": part["notPosted"]} if "notPosted" in part else {}),
         }
         for provider, part in parts
     ]

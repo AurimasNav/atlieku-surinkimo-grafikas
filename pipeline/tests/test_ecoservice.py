@@ -355,7 +355,8 @@ def test_counts(parts):
     assert counts == {
         "silute": (297, 271, 0, 26, 271, 6),
         "trakai": (437, 324, 0, 113, 324, 8),
-        "salcininkai": (444, 381, 3, 60, 315, 3),
+        # One is the picture next to the files (not_posted.py).
+        "salcininkai": (444, 381, 3, 60, 315, 4),
     }
 
 

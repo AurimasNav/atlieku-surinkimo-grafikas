@@ -31,6 +31,8 @@ def serve(url, timeout=0):
     """The saved page and files, as skuodas.http.get."""
     if url == skuodas.PAGE_URL:
         return fixture("skuodas/page.html")
+    if url == skuodas.LIST_URL:
+        raise OSError("not saved")  # tests/test_not_posted.py
     return fixture(f"skuodas/{COPIES[url.removeprefix(UPLOADS)]}")
 
 

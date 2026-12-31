@@ -58,7 +58,7 @@ import openpyxl
 import xlrd
 from openpyxl.utils import column_index_from_string
 
-from . import aratc, build, failure, http, maatc, raseiniai, snapshot, tratc
+from . import aratc, build, failure, http, maatc, not_posted, raseiniai, snapshot, tratc
 from .dates import WEEKDAY_NAMES, month_end, parse_weekdays, weekly_dates
 from .locations import _WORD, Clause, Index, _Stop
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
@@ -327,19 +327,55 @@ def _download(
     return files, warnings + notes
 
 
+# The post the schedules are in, and the page that lists each with its year ("Skuodo rajono
+# mišrių komunalinių atliekų surinkimo grafikas 2026 m."): next year's may be a new post.
+LIST_URL = "https://skuodas.lt/aktuali-informacija/atlieku-tvarkymas/"
+CONTENT = not_posted.Content("div", "entry-content")
+
+
+def _look_for_more(
+    files: list[tuple[SourceFile, bytes]], page: bytes, get: Callable[[str], bytes]
+) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
+    """The files, marked if neither the post (`page`) nor the list has anything of a later
+    period (not_posted.py), and warnings about what they have. The site gives some runners other
+    pages than asked for: no list, or one without the schedules, shows nothing, and isn't worth
+    a warning."""
+    latest = max(file.year for file, _ in files)
+    html = page.decode("utf-8", errors="replace")
+    linked = [file.url for file in find_files(html)[0]]
+    found = not_posted.sweep(html, PAGE_URL, linked, CONTENT, latest)
+    try:
+        listed = get(LIST_URL).decode("utf-8", errors="replace")
+        more = not_posted.schedule_links(listed, LIST_URL, [PAGE_URL], CONTENT, latest)
+    except OSError as error:
+        print(f"{LIST_URL}: {error}", file=sys.stderr)
+        more = not_posted.Found(later=True)
+    found = not_posted.Found(found.warnings + more.warnings, found.later or more.later)
+    return not_posted.mark(files, found), found.warnings
+
+
 def download(today: date, keep_days: int) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
     """The files of this year and later from the page, or where the site doesn't answer, or
     answers with a page that links no spreadsheet, and there is a copy (COPY_DIR), the copy's,
     with a warning that says how old it is, as ukmerge.download does."""
+    answers: dict[str, bytes] = {}
+
+    def get(url: str) -> bytes:
+        answers[url] = _get(url)
+        return answers[url]
+
     try:
-        return _download(today, _get)
+        files, warnings = _download(today, get)
+        files, more = _look_for_more(files, answers[PAGE_URL], get)
+        return files, warnings + more
     except OSError as error:
         if not (COPY_DIR / snapshot.SITE_COPY_INDEX).exists():
             raise
         files, warnings = _download(today, partial(snapshot.site_copy, COPY_DIR))
         note = snapshot.site_copy_note(PAGE_URL, error, COPY_DIR, today)
         print(note, file=sys.stderr)
-        return files, [note, *warnings]
+        # The copy says nothing of what the site has today.
+        return files, [note, *(w for w in warnings if not not_posted.waiting(w))]
 
 
 def save_copy(folder: Path | None = None, today: date | None = None) -> bool:

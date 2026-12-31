@@ -81,7 +81,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 import pdfplumber
 
 from . import addresses as address_points
-from . import aratc, build, failure, http, maatc, snapshot, tratc
+from . import aratc, build, failure, http, maatc, not_posted, snapshot, tratc
 from .dates import WEEKDAY_NAMES
 from .locations import (
     _SECTION_ITEM,
@@ -571,13 +571,29 @@ def _live(url: str) -> bytes:
 _copied = snapshot.site_copy
 
 
+# Where the pages have their own content: ecoservice.lt's, between the menu and the footer.
+# silute.lt refuses GitHub's runners, so its page comes from the copy, which shows nothing of
+# today (not_posted.py).
+CONTENT = {
+    "trakai": not_posted.Content("main"),
+    "salcininkai": not_posted.Content("main"),
+}
+
+
 def _download(
     municipality: maatc.Municipality, today: date, get
 ) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
     page = municipality.provider.url
     html = get(page).decode("utf-8", errors="replace")
-    files, warnings = tratc.select_files(find_files(html, page), today)
-    return [(f, get(f.url)) for f in files], warnings
+    found = find_files(html, page)
+    files, warnings = tratc.select_files(found, today)
+    contents = [(f, get(f.url)) for f in files]
+    years = [year for f in files if (year := tratc.file_year(f.file_name))]
+    if (content := CONTENT.get(municipality.provider.id)) and years:
+        # The files left out have warnings of their own (tratc.select_files).
+        swept = not_posted.sweep(html, page, [f.url for f in found], content, max(years))
+        return not_posted.mark(contents, swept), warnings + swept.warnings
+    return contents, warnings
 
 
 def download(

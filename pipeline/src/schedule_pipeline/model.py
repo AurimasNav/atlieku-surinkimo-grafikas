@@ -181,6 +181,9 @@ class SourceFile:
     # A group of its places with files of their own (aratc: Druskininkai's farmsteads), which
     # also run out on their own.
     group: str = ""
+    # Whether the page that links it was read from the site in this run and nothing else on it
+    # may be a later period's schedule (not_posted.py).
+    swept: bool = False
 
     @property
     def file_group(self) -> str:

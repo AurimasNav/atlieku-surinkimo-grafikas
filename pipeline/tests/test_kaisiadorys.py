@@ -1164,6 +1164,9 @@ def test_a_missing_link_of_a_mixed_waste_pdf_keeps_yesterdays_rows(next_year):
         # --strict (the live check): the build fails.
         with pytest.raises(ValueError, match="links no mixed waste schedule of 2027 every 2"):
             december_build(february, get)
+    # Next year's come together too: one linked without the other.
+    with pytest.raises(ValueError, match="links no mixed waste schedule of 2027 every 2"):
+        december_build(TODAY, lambda url: december(url, renamed.encode()))
     # Next year's aren't expected before the first of them is linked.
     built_, _ = december_build(TODAY, lambda url: december(url, PAGE))
     assert max(days(built_, place(built_, "Kazokai"))) < "2027"
