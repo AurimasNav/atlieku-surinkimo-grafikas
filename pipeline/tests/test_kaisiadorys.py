@@ -984,11 +984,11 @@ HEAD = ["Seniūnija", "Gyvenvietė", "Savaitės diena", "Sausis", "Vasaris", "Ko
 HEAD += ["Gegužė", "Birželis", "Liepa", "Rugpjūtis", "Rugsėjis", "Spalis", "Lapkritis", "Gruodis"]
 
 
-def mixed_table(monkeypatch, *changed, head=HEAD):
-    """What parse_mixed reads from a table of 15 good rows and the changed ones."""
+def mixed_table(monkeypatch, *changed, head=HEAD, rows=15):
+    """What parse_mixed reads from a table of good rows and the changed ones."""
     good = ["Kruonio seniūnija", "Kazokų k.", "ketvirtadienis", "7; 21", "4; 18"] + [""] * 10
     title = "Mišrių komunalinių atliekų surinkimo grafikas 2027 m.\nAptarnavimas kas 2 savaites"
-    table = [head, *([good] * 15), *([*row, *good[len(row) :]] for row in changed)]
+    table = [head, *([good] * rows), *([*row, *good[len(row) :]] for row in changed)]
     monkeypatch.setattr(kaisiadorys, "_pdf", lambda name, content: (table, title))
     return kaisiadorys.parse_mixed(mixed_file(2), b"")
 
@@ -1012,6 +1012,10 @@ def test_rows_that_cant_be_right_fail(monkeypatch):
     ):
         with pytest.raises(ValueError, match=why):
             mixed_table(monkeypatch, row)
+    with pytest.raises(ValueError, match="only 14 rows"):
+        mixed_table(monkeypatch, rows=14)
+    with pytest.raises(ValueError, match="a row of 16 columns"):
+        mixed_table(monkeypatch, ["", "Kovaičių k.", *[""] * 14])
     swapped = [*HEAD[:3], HEAD[4], HEAD[3], *HEAD[5:]]
     with pytest.raises(ValueError, match="January through December"):
         mixed_table(monkeypatch, head=swapped)
@@ -1035,8 +1039,13 @@ def test_next_years_mixed_waste_is_read_before_the_data_has_it(next_year):
         for loc in data["locations"]
         if "household" in loc.get("schedule", {}) and max(days(data, loc)) > "2027-12-01"
     ]
-    assert len(ahead) == 268
+    assert len(ahead) == 269
     assert not [w for w in warnings if "other mixed waste days" in w]
+    # Rows of the two years that write a place in two ways ("Rumšiškių miestelis" and "Rumšiškių
+    # mstl.") are one, though neither has the other's days.
+    town = place(data, "Rumšiškės")
+    assert rows(data, town) == ["Rumšiškių mstl."]
+    assert {d[:4] for d in days(data, town)} == {"2026", "2027"}
 
 
 def test_a_place_named_with_its_eldership_has_its_days_at_once(next_year):
@@ -1062,7 +1071,7 @@ def test_a_place_the_pdfs_leave_out_keeps_its_last_dates(next_year):
     left_out = [w for w in warnings if w.endswith(text)]
     # Pašuliai isn't one of them: the PDFs write it with another ending ("Pašulų k.").
     assert days(data, place(data, "Pašuliai")) >= {"2026-12-21", "2027-01-04"}
-    assert len(left_out) == 49 and f"Uterna k. (Kaišiadorių apylinkės sen.): {text}" in left_out
+    assert len(left_out) == 48 and f"Uterna k. (Kaišiadorių apylinkės sen.): {text}" in left_out
     # In the summer too, when 2026 isn't the page's any more: its answer is still asked for.
     asked = []
 
@@ -1124,3 +1133,108 @@ def test_a_mixed_waste_pdf_that_cant_be_read_keeps_yesterdays_rows(next_year):
     # --strict (the live check): the build fails.
     with pytest.raises(OSError):
         december_build(get=missing)
+
+
+def test_a_missing_link_of_a_mixed_waste_pdf_keeps_yesterdays_rows(next_year):
+    """The two PDFs of a year come together, and this year's mixed waste is somewhere: a link
+    that is gone or written otherwise is an error, not a year without it."""
+    data, warnings = next_year
+    part = {**data, "warnings": len(warnings)}
+    yesterday = build.merge_parts([(kaisiadorys.PROVIDER, part)], kaisiadorys.PAGE_URL)
+    count = sum(1 for a in data["areas"] if a["kind"] == "household")
+    february = date(2027, 2, 20)
+    renamed = DECEMBER_PAGE.decode("utf-8").replace("grafikas kas 2 savaites", "grafikas (2 sav.)")
+    for page, missing in ((renamed, [2]), (PAGE.decode("utf-8"), [2, 4])):
+
+        def get(url, page=page):
+            return december(url, page.encode())
+
+        kept, more = december_build(february, get, published=lambda: yesterday)
+        assert [w for w in more if "can't be read" in w and "mixed waste schedule" in w] == [
+            f"{kaisiadorys.MIXED_FILE}: can't be read (ValueError: the page links no mixed waste"
+            f" schedule of 2027 every {weeks} weeks); yesterday's"
+            f" {count} mixed waste rows are kept"
+            for weeks in missing
+        ]
+        for name in ("Kazokai", "Vaidžionys", "Kaišiadorys"):
+            ahead = {d for d in days(data, place(data, name)) if d >= "2027-02-20"}
+            assert ahead and ahead <= days(kept, place(kept, name))
+        # --strict (the live check): the build fails.
+        with pytest.raises(ValueError, match="links no mixed waste schedule of 2027 every 2"):
+            december_build(february, get)
+    # Next year's aren't expected before the first of them is linked.
+    built_, _ = december_build(TODAY, lambda url: december(url, PAGE))
+    assert max(days(built_, place(built_, "Kazokai"))) < "2027"
+
+
+def test_the_first_mixed_waste_in_the_data_doesnt_drop_the_places_left_out(next_year):
+    data, _ = next_year
+    answer = json.loads(DATA_2027)
+    answer["data"]["wasteTypes"] = json.loads(DATA)["data"]["wasteTypes"]
+    bartaiciai = next(x for x in answer["data"]["locations"] if x["name"] == "Bartaičių k.")
+    answer["data"]["schedules"][str(bartaiciai["id"])]["1"] = {"3": [11, 25]}
+
+    def ask(url, form):
+        return json.dumps(answer).encode() if form["year"] == "2027" else december_post(url, form)
+
+    later, _ = december_build(date(2027, 2, 20), post=ask)
+
+    def places(data):
+        return {
+            (x["name"], x["type"], x["district"])
+            for x in data["locations"]
+            if "household" in x.get("schedule", {})
+        }
+
+    assert places(later) == places(data) and len(places(data)) == 317
+
+
+def test_a_numbered_village_named_without_its_number(next_year):
+    """The PDFs' "Būtkiemio k." has the days that go on from those of the data's "Būtkiemio II
+    k.", the only one of the two the data has."""
+    data, warnings = next_year
+    village = place(data, "Būtkiemis II")
+    assert rows(data, village) == ["Būtkiemio II k."]
+    assert {"2026-12-28", "2027-01-11", "2027-01-25"} <= days(data, village)
+    assert not any(w.startswith("Būtkiemis II k.") for w in warnings)
+    # Days that don't go on from its last ones aren't said to be its own.
+    answer = json.loads(DATA)
+    id_ = next(x["id"] for x in answer["data"]["locations"] if x["name"] == "Būtkiemio II k.")
+    answer["data"]["schedules"][str(id_)]["1"] = {"11": [23], "12": [7, 21]}
+
+    def ask(url, form):
+        return json.dumps(answer).encode() if form["year"] == "2026" else december_post(url, form)
+
+    data, warnings = december_build(post=ask)
+    assert max(days(data, place(data, "Būtkiemis II"))) == "2026-12-21"
+    assert any(w.startswith("Būtkiemis II k. (Kruonio sen.): no mixed") for w in warnings)
+
+
+def test_a_year_in_pdfs_after_a_year_in_pdfs():
+    """2028's PDFs leave out a place that 2027's have: it keeps 2027's last days."""
+
+    def result(year, *places):
+        areas = [
+            kaisiadorys.Area(
+                kind="household", name=name, district="Kruonio", dates={date(year, 12, 16)}
+            )
+            for name in places
+        ]
+        return kaisiadorys.MixedFile("a.pdf", year, 2), kaisiadorys.ParseResult(areas, [])
+
+    parsed = [result(2027, "Kazokų k.", "Kovaičių k."), result(2028, "Kazokų k.")]
+    assert kaisiadorys.keep_unlisted(parsed, Registry.load(FIXTURES / REGISTRY)) == [
+        "Kovaičiai k. (Kruonio sen.): no mixed waste days for 2028 yet; its last ones of 2027 are"
+        " kept"
+    ]
+    assert [(a.name, a.dates) for a in parsed[1][1].areas] == [
+        ("Kazokų k.", {date(2028, 12, 16)}),
+        ("Kovaičių k.", {date(2027, 12, 16)}),
+    ]
+    # So last year's PDFs are read while the page has them, those of the years before aren't.
+    html = DECEMBER_PAGE.decode("utf-8")
+    both = html + html[len(PAGE.decode("utf-8")) :].replace("2027", "2028")
+    linked = kaisiadorys.mixed_links(both)
+    for today, expected in ((date(2028, 1, 10), {2027, 2028}), (date(2029, 1, 10), {2028})):
+        files = kaisiadorys._mixed(linked, today, True, lambda url: b"", lambda s: None, False)
+        assert {file.year for file, _ in files} == expected
