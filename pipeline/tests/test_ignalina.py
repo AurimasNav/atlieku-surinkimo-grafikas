@@ -1,8 +1,10 @@
 """Ignalinos r.: the pages of SĮ „Kompata“, its PDFs of mixed waste, packaging and food waste,
 their rows, the half years that cross the new year, and the published folder."""
 
+import copy
 import json
 from collections import Counter
+from dataclasses import replace
 from datetime import date, timedelta
 
 import pytest
@@ -805,7 +807,7 @@ def test_this_year_s_last_packaging_pickups_stay(part):
     # Without them in the published data they are lost, and the build says so.
     others = [a for a in before["areas"] if a["kind"] in ("household", "food")]
     _, warnings = built(date(2026, 12, 28), lambda: {**before, "areas": others})
-    assert "packaging: no schedule for 2026, and none was published before" in warnings
+    assert "packaging: no schedule until 2027-01-01, and none was published before" in warnings
 
 
 def test_a_half_year_that_ends_without_the_next():
@@ -821,11 +823,32 @@ def test_a_half_year_that_ends_without_the_next():
 
 
 def test_the_next_half_year_in_place_of_the_last():
-    # Linked in place of the last before it starts: the last one's April dates are lost.
-    warnings = ignalina.combine(
-        [(FOLLOWING, moved(parsed(MIXED), 26))], REGISTRY, date(2027, 4, 27)
-    )
-    assert warnings == ["no mixed waste schedule for today; the next starts on 2027-05-01"]
+    # Linked in place of the last before it starts: the last one's April pickups stay.
+    def built(day, *files, before=None):
+        source = replace(ignalina.SOURCE, parse=lambda f, _: copy.deepcopy(rows[f.url]))
+        return build_dataset([(f, b"") for f in files], REGISTRY, day, 31, source, before)
+
+    rows = {MIXED.url: parsed(MIXED), PACKAGING_2027.url: parsed(PACKAGING_2027)}
+    following = replace(FOLLOWING, url="https://x/following.pdf")
+    rows[following.url] = moved(parsed(MIXED), 26)
+    data, known = built(date(2027, 4, 19), MIXED, PACKAGING_2027)
+    checked = 0
+    for day in (date(2027, 4, 20), date(2027, 4, 27), date(2027, 4, 30)):
+        published = merge_parts([(ignalina.PROVIDER, data)])
+        both, _ = built(day, MIXED, following, PACKAGING_2027)
+        data, warnings = built(day, following, PACKAGING_2027, before=lambda p=published: p)
+        assert (data["areas"], data["locations"]) == (both["areas"], both["locations"])
+        left = {d for a in data["areas"] for d in a["dates"] if str(day) <= d < "2027-05"}
+        checked += len(left)
+        [kept] = set(warnings) - set(known)
+        assert status.routine(kept) and "the schedule from 2027-05-01 has replaced" in kept
+    assert checked
+    # The day after its last pickup nothing is missing, and nobody has to act.
+    for row in data["areas"]:
+        row["dates"] = [d for d in row["dates"] if d < "2027-04-30" or d > "2027-05"]
+    published = merge_parts([(ignalina.PROVIDER, data)])
+    _, warnings = built(date(2027, 4, 30), following, PACKAGING_2027, before=lambda: published)
+    assert set(warnings) <= set(known)
 
 
 def test_overlapping_files_fail():

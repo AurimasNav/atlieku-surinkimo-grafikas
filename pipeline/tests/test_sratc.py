@@ -987,11 +987,16 @@ def test_radviliskio_the_quarter_in_force():
         "Radviliškio r.: the mixed waste schedule ended on 2026-12-31; no newer one is read"
     ]
     assert current_rows([(MIXED, q4)], january) == {q4.areas[0].id}
-    # The last quarter's file replaced by the next before it starts: its last dates are lost.
+    # The last quarter's file replaced by the next before it starts: whether its last dates are
+    # missing is build.LastDates' to say, which has the data published before.
     q1 = quarter(date(2027, 1, 6), "Aukštelkų sen.: Kaulinių k.")
-    assert sratc.combine_radviliskio([(NEXT_QUARTER, q1)], RADVILISKIO_REGISTRY, TODAY) == [
-        "Radviliškio r.: no mixed waste schedule for today; the next starts on 2027-01-01"
-    ]
+    assert sratc.combine_radviliskio([(NEXT_QUARTER, q1)], RADVILISKIO_REGISTRY, TODAY) == []
+
+
+def test_radviliskio_files_say_their_months():
+    # The mixed waste file has a quarter; the packaging's, a year.
+    assert radviliskio_parsed("household").period == (date(2026, 10, 1), date(2026, 12, 31))
+    assert radviliskio_parsed("packaging").period == (date(2026, 1, 1), date(2026, 12, 31))
 
 
 def test_radviliskio_files_of_the_same_months():

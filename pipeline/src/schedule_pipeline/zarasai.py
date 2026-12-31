@@ -826,6 +826,10 @@ class ScheduleFile(SourceFile):
     end: date | None = None
     started: bool = True
 
+    @property
+    def period(self) -> tuple[date, date] | None:
+        return (self.since, self.until or date.max) if self.since else None
+
 
 class _Table(HTMLParser):
     """The rows of the page's tables: each cell's text and links (href, text)."""

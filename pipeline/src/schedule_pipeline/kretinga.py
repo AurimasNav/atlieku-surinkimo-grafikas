@@ -106,6 +106,10 @@ class ScheduleFile(SourceFile):
     def end(self) -> date:
         return month_end(self.year, (self.months or (1, 12))[1])
 
+    @property
+    def period(self) -> tuple[date, date]:
+        return self.start, self.end
+
 
 class _Links(HTMLParser):
     """The page's links: (href, text, title)."""
@@ -896,8 +900,7 @@ def combine(
     period), and so does a file with another file's days of the same kind, its rows' months and
     days the same (an old schedule under a new link, its days read in another year). A kind
     whose files have all ended keeps its routes, with their last dates (build.current_rows),
-    and a warning; so does a kind with no file for today, whose next one has started early.
-    Not green waste, collected from April to November."""
+    and a warning. Not green waste, collected from April to November."""
     warnings: list[str] = []
     periods = {id(result): _period(result) for _, result in parsed if result.areas}
     for i, (source, result) in enumerate(parsed):
@@ -921,8 +924,6 @@ def combine(
             continue
         if (ended := max(end for _, end in spans)) < today:
             warnings.append(f"the {label} schedule ended on {ended}; no newer one is read")
-        elif (first := min(start for start, _ in spans)) > today:
-            warnings.append(f"no {label} schedule for today; the next starts on {first}")
     groups: dict = defaultdict(lambda: defaultdict(list))
     for _, result in parsed:
         for area in result.areas:

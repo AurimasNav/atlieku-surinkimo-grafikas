@@ -21,6 +21,10 @@ What the list doesn't say anything about keeps its row of the schedule before (`
 last dates it had: small villages without a listed address, apartment buildings (the lists have
 private houses only), and garden communities on a route no listed address of their village has.
 Without that, an apartment building would get the days of the houses around it without a word.
+
+When the next list replaces one before it ends, the published rows of that one stand in for it
+(build.LastDates). They are read back as the addresses they were joined from (`_read_back`), so the
+rows are the same as with both lists on the page.
 """
 
 from __future__ import annotations
@@ -31,7 +35,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date
 
-from .dates import WEEKDAY_NAMES, assign_years, find_year, parse_days, parse_month
+from .dates import (
+    WEEKDAY_NAMES,
+    assign_years,
+    find_year,
+    months_period,
+    parse_days,
+    parse_month,
+)
 from .locations import _typo, build_locations, street_key, streets_in, variant_key
 from .model import Area, Kind, ListedPlace, ParseResult, Provider, SourceFile
 from .registry import Registry, Settlement, Street, fold
@@ -41,6 +52,7 @@ from .registry import Registry, Settlement, Street, fold
 MIN_ADDRESSES = 10_000
 HOUSES = "Individualūs namai"
 APARTMENTS = "Daugiabučiai namai"
+NO_STREET = "be gatvės"  # before the houses without a street in a row's name
 
 # The columns by their folded titles; the months are found by their names.
 _COLUMNS = {
@@ -65,7 +77,8 @@ class Address:
 @dataclass
 class AddressList(ParseResult):
     """`areas` are the dates only, a row for each settlement and its dates, until `join` replaces
-    them with the rows to publish."""
+    them with the rows to publish. Without addresses they are the published rows of a list that is
+    gone from the page."""
 
     addresses: list[Address] = field(default_factory=list)
 
@@ -109,6 +122,7 @@ def parse(sheets: list[tuple[str, list[list[str]]]], kind: Kind, file_name: str)
     """`sheets`: the title and the lines of each sheet, cells as text."""
     addresses: list[Address] = []
     warnings: list[str] = []
+    period: list[tuple[int, int]] = []
     for title, rows in sheets:
         columns: dict[str, int] = {}
         months: list[tuple[int, int, int]] = []
@@ -122,6 +136,7 @@ def parse(sheets: list[tuple[str, list[list[str]]]], kind: Kind, file_name: str)
                     raise ValueError(f"{where}: sheet {title!r} is no list of addresses")
                 columns = found
                 months = _month_columns(row, find_year(title) or find_year(file_name), where)
+                period += [(year, month) for _, year, month in months]
                 continue
             cell = {name: row[i] if i < len(row) else "" for name, i in columns.items()}
             if not cell["eldership"] or not cell["settlement"]:
@@ -152,7 +167,7 @@ def parse(sheets: list[tuple[str, list[list[str]]]], kind: Kind, file_name: str)
         Area(kind=kind, name=settlement, district=eldership, dates=set(dates))
         for eldership, settlement, dates in rows_of
     ]
-    return AddressList(areas=areas, warnings=warnings, addresses=addresses)
+    return AddressList(areas, warnings, months_period(period), addresses)
 
 
 # --- the register's places -------------------------------------------------------
@@ -263,7 +278,7 @@ def _name(houses: list[_House], labels: dict[str, str], split: set[str]) -> str:
     parts = []
     for street in sorted(numbers, key=lambda key: fold(labels.get(key, ""))):
         if not street:
-            parts.append("be gatvės " + ", ".join(sorted(numbers[street], key=_natural)))
+            parts.append(f"{NO_STREET} " + ", ".join(sorted(numbers[street], key=_natural)))
         elif street in split:
             listed = ", ".join(sorted(filter(None, numbers[street]), key=_natural))
             parts.append(f"{labels[street]} {listed}".strip())
@@ -272,9 +287,61 @@ def _name(houses: list[_House], labels: dict[str, str], split: set[str]) -> str:
     return ", ".join(part.strip() for part in parts)
 
 
+def _lines(row: Area, base: str, labels: dict[str, str]) -> list[_House]:
+    """The lines of a list that a published row stands for, by its name (`_name`): the houses it
+    names of a street that is in several rows, the streets it has whole, or the settlement."""
+    if row.name == base:
+        return [("", "")]
+    lines: list[_House] = []
+    street = ""
+    longest_first = sorted(labels.items(), key=lambda item: -len(item[1]))
+    for part in row.name.removeprefix(f"{base} (").removesuffix(")").split(", "):
+        key = next((k for k, name in longest_first if f"{part} ".startswith(f"{name} ")), None)
+        if key is not None:
+            street, part = key, part[len(labels[key]) :].strip()
+        lines.append((street, part))
+    return lines
+
+
+def _read_back(
+    rows: list[Area],
+    places: _Places,
+    houses: dict[_Where, dict[_House, dict[int, set[date]]]],
+    labels: dict[_Where, dict[str, str]],
+) -> None:
+    """Adds the first list, which is gone from the page, to the addresses of the others: the
+    lines its published rows stand for."""
+    for row in rows:
+        if not row.listed:  # a settlement the register doesn't have
+            where = row.district or "", row.name
+            houses[where].setdefault(("", ""), {})[0] = set(row.dates)
+        for place in row.listed or []:
+            settlement = places.settlements[place.settlement]
+            streets = {street_key(t): t.label for t in settlement.streets} | place.labels
+            for line in _lines(row, places.name(settlement), {"": NO_STREET, **streets}):
+                houses[settlement.code].setdefault(line, {})[0] = set(row.dates)
+            for key, label in streets.items():
+                labels[settlement.code].setdefault(key, label)
+
+
+def _fill_whole(houses: dict[_House, dict[int, set[date]]], lists: int) -> None:
+    """One list can have a line for a whole settlement or street and the next one its houses, or
+    the other way round. A list's only line there is for each house that the others name."""
+    for i in range(lists):
+        mine = {house: dates[i] for house, dates in houses.items() if i in dates}
+        lines = Counter(street for street, _ in mine)
+        for (street, _), dates in houses.items():
+            whole = mine.get((street, "")) if lines[street] == 1 else None
+            if whole is None and len(mine) == 1:
+                whole = mine.get(("", ""))
+            if whole is not None:
+                dates.setdefault(i, set(whole))
+
+
 def _rows(kind: Kind, lists: list[AddressList], places: _Places) -> list[str]:
     """Replaces the `areas` of the lists of one waste type with the rows to publish, each in the
-    newest list that has it; returns warnings."""
+    newest list that has it; returns warnings. Of the lists, only the first can be one that is
+    gone from the page."""
     streets_of: dict[tuple[str, str], set[str]] = defaultdict(set)
     for result in lists:
         for a in result.addresses:
@@ -299,10 +366,13 @@ def _rows(kind: Kind, lists: list[AddressList], places: _Places) -> list[str]:
                 if i in dates and dates[i] != a.dates:
                     twice.add(where)
                 dates.setdefault(i, set()).update(a.dates)
+    if not lists[0].addresses:
+        _read_back(lists[0].areas, places, houses, labels)
 
     for result in lists:
         result.areas = []
     for where, listed in houses.items():
+        _fill_whole(listed, len(lists))
         settlement = places.settlements[where] if isinstance(where, int) else None
         base = places.name(settlement) if settlement else where[1]
         schedules = _by_schedule(listed, len(lists))
@@ -312,6 +382,10 @@ def _rows(kind: Kind, lists: list[AddressList], places: _Places) -> list[str]:
                 rows_of[street].add(schedule)
         split = {street for street, rows in rows_of.items() if len(rows) > 1}
         for schedule, group in schedules.items():
+            if not any(schedule):
+                # A house of a list that is gone, whose pickups are too old to be in the published
+                # data, and that the next list doesn't have.
+                continue
             place = []
             if settlement:
                 keys = {street for street, _ in group if street}
@@ -469,8 +543,10 @@ def join(
     """Joins the lists of addresses among a provider's parsed files into rows, in place, and
     leaves of the other files of their waste types the rows they are still needed for; those are
     the published ones (`published` selects them, build.published_rows) once the file is gone from
-    the page. Returns the ids of these rows, which are in force whenever they end, and warnings.
-    Without such a list nothing changes."""
+    the page. Of a file that stands in for one that is gone (build.LastDates), the rows of a list
+    are that list, and the others those of the schedule before it. Returns the ids of the rows of
+    the schedule before, which are in force whenever they end, and warnings. Without such a list
+    nothing changes."""
     lists: dict[Kind, list[tuple[SourceFile, AddressList]]] = defaultdict(list)
     for file, result in parsed:
         if isinstance(result, AddressList):
@@ -485,6 +561,11 @@ def join(
             (result for _, result in files),
             key=lambda result: min(d for a in result.addresses for d in a.dates),
         )
+        for file, result in list(parsed):
+            if file.kind == kind and (gone := [a for a in result.areas if a.from_addresses]):
+                result.areas = [a for a in result.areas if not a.from_addresses]
+                results[kind].insert(0, AddressList(gone))
+                parsed.append((file, results[kind][0]))
         warnings += _rows(kind, results[kind], places)
 
     rows: list[Area] = []

@@ -111,6 +111,10 @@ class ScheduleFile(SourceFile):
     start: date = date.min
     end: date = date.min
 
+    @property
+    def period(self) -> tuple[date, date]:
+        return self.start, self.end
+
 
 # Files that aren't schedules of the houses' containers, by their links' texts (folded): bulky
 # waste, the shared containers of apartment buildings, the semi-underground ones and their
@@ -810,8 +814,7 @@ def combine(
     (June-December 2026 in place of April-June's June).
 
     A kind whose files have all ended keeps its routes, with their last dates
-    (build.current_rows), and a warning; so does one with no file for today, whose next one has
-    started early."""
+    (build.current_rows), and a warning."""
     warnings: list[str] = []
     groups: dict = defaultdict(lambda: defaultdict(list))
     for kind, label in LABELS.items():
@@ -828,8 +831,6 @@ def combine(
             continue
         if (ended := max(s.end for s, _ in files)) < today:
             warnings.append(f"the {label} schedule ended on {ended}; no newer one is read")
-        elif (first := min(s.start for s, _ in files)) > today:
-            warnings.append(f"no {label} schedule for today; the next starts on {first}")
         for source, result in files:
             for area in result.areas:
                 groups[(LABEL, area.kind)][source.start].append((result, area))

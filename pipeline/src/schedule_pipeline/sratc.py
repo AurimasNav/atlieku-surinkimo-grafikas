@@ -60,7 +60,7 @@ import pdfplumber
 
 from . import addresses as address_points
 from . import build, failure, http, snapshot
-from .dates import WEEKDAY_NAMES, month_end, parse_weekdays
+from .dates import WEEKDAY_NAMES, month_end, months_period, parse_weekdays
 from .locations import (
     _HOUSE,
     _NUMERALS,
@@ -1489,7 +1489,7 @@ def parse_radviliskio_file(source: SourceFile, content: bytes) -> ParseResult:
     places raise ValueError."""
     kinds = RADVILISKIO_FILE_KINDS[source.kind]
     months = None if source.kind == "household" else range(1, 13)
-    _, blocks = parse_blocks(source, content, months)
+    year, blocks = parse_blocks(source, content, months)
     if len(blocks) < RADVILISKIO_R.min_blocks:
         raise ValueError(
             f"{source.file_name}: only {len(blocks)} places (expected {RADVILISKIO_R.min_blocks})"
@@ -1517,7 +1517,8 @@ def parse_radviliskio_file(source: SourceFile, content: bytes) -> ParseResult:
             if existing is not area:
                 warnings.append(f"{where}: {kind} of {block.name[:60]!r} is listed twice")
                 existing.dates |= area.dates
-    return ParseResult(areas=list(areas.values()), warnings=warnings)
+    period = months_period((year, month) for month in blocks[0].months)
+    return ParseResult(list(areas.values()), warnings, period)
 
 
 def _period(result: ParseResult) -> tuple[date, date]:
@@ -1536,8 +1537,7 @@ def combine_radviliskio(
 
     Of two files of one kind for the same months (a correction), the one linked last is read;
     files of one kind whose months overlap otherwise raise ValueError. A kind whose files have
-    all ended keeps its places, with their last dates (build.current_rows), and a warning; so
-    does a kind with no file for today, whose next one has started early."""
+    all ended keeps its places, with their last dates (build.current_rows), and a warning."""
     where = RADVILISKIO_R.name
     warnings: list[str] = []
     periods = {id(result): _period(result) for _, result in parsed if result.areas}
@@ -1565,9 +1565,6 @@ def combine_radviliskio(
         spans = [periods[id(r)] for s, r in parsed if s.kind == kind and r.areas]
         if spans and (ended := max(end for _, end in spans)) < today:
             warnings.append(f"{where}: the {label} schedule ended on {ended}; no newer one is read")
-        elif spans and (first := min(start for start, _ in spans)) > today:
-            # The last file replaced by the next before its months start: its last dates are lost.
-            warnings.append(f"{where}: no {label} schedule for today; the next starts on {first}")
     groups: _Periods = defaultdict(lambda: defaultdict(list))
     for source, result in parsed:
         for area in result.areas:

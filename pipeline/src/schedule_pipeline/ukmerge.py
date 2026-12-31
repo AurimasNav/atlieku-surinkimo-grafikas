@@ -782,8 +782,7 @@ def combine(
 
     Files of one area whose periods overlap raise ValueError (select_files reads one file per
     period). An area whose files have all ended keeps its routes, with their last dates
-    (build.current_rows), and a warning; so does one with no file for today, whose next one has
-    started early."""
+    (build.current_rows), and a warning."""
     warnings: list[str] = []
     groups: dict = defaultdict(lambda: defaultdict(list))
     for group in GROUPS.values():
@@ -801,8 +800,6 @@ def combine(
             continue
         if (ended := max(s.end for s, _ in files)) < today:
             warnings.append(f"the schedule of the {group} ended on {ended}; no newer one is read")
-        elif (first := min(s.start for s, _ in files)) > today:
-            warnings.append(f"no schedule of the {group} for today; the next starts on {first}")
         for source, result in files:
             for area in result.areas:
                 groups[(f"{LABEL} ({group})", area.kind)][source.start].append((result, area))

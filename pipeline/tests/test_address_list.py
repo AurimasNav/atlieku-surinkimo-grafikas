@@ -12,7 +12,7 @@ import openpyxl
 import pytest
 from test_parsers import REGISTRY, fixture
 
-from schedule_pipeline import address_list, build
+from schedule_pipeline import address_list, build, status
 from schedule_pipeline.address_list import Address, AddressList
 from schedule_pipeline.build import NEMENCINE, build_dataset, merge_parts
 from schedule_pipeline.locations import build_locations
@@ -94,12 +94,16 @@ def january():
 
 def rows(part, name, eldership, kind="household", street=None, house_type=None):
     """The rows the app offers at a place, as lib/resolve.ts picks them."""
-    areas = {a["id"]: a for a in part["areas"]}
     place = next(
         p
         for p in part["locations"]
         if (p["name"], p["district"]) == (name, eldership) and house_type in (None, p["type"])
     )
+    return offered(part, place, kind, street)
+
+
+def offered(part, place, kind, street=None):
+    areas = {a["id"]: a for a in part["areas"]}
     schedule = place.get("schedule", {}).get(kind)
     if schedule is None:
         return []
@@ -138,6 +142,7 @@ def parse(header, *lines, name="2027 m- sausis.xlsx"):
 def test_the_mixed_waste_list_goes_on_into_the_next_year():
     result = read("household", "addresses-household-2027.xlsx", HOUSEHOLD)
     assert len(result.addresses) == 770 and not result.warnings
+    assert result.period == (date(2026, 12, 1), date(2027, 6, 30))
     first = result.addresses[0]
     assert (first.eldership, first.settlement) == ("Avižienių", "Aleksandravo k.")
     assert (first.street, first.number) == ("Aleksandravo g.", "12")
@@ -563,6 +568,286 @@ def test_an_address_of_one_quarter_that_fits_two_schedules_is_its_own_row():
         "Tarandė (Kelpių g., Lubinų g.)": [JAN, MAY],
     }
     assert joined(third, second)[0] == {"Tarandė (Gailašių g.)": [JAN]}
+
+
+# --- the next list in place of the one in force --------------------------------------------
+
+
+@cache
+def next_list(kind):
+    """April-June's list: the lines of January-March's, 13 weeks later."""
+    result = copy.deepcopy(read(kind, f"addresses-{kind}-2027.xlsx", LISTS[kind]))
+    result.period = date(2027, 4, 1), date(2027, 6, 30)
+    for row in [*result.areas]:
+        row.dates = {d + timedelta(weeks=13) for d in row.dates}
+    result.addresses = [
+        dataclasses.replace(a, dates=frozenset(d + timedelta(weeks=13) for d in a.dates))
+        for a in result.addresses
+    ]
+    return result
+
+
+def shorter_list(kind):
+    """The next list without every tenth line."""
+    result = copy.deepcopy(next_list(kind))
+    result.addresses = [a for i, a in enumerate(result.addresses) if i % 10]
+    return result
+
+
+def spring(day, *quarters, published, following=next_list):
+    """The part built on a day of 2027 from the mixed waste list, which runs to June, and the
+    lists of packaging and glass of these quarters."""
+    files = {"household": read("household", "addresses-household-2027.xlsx", HOUSEHOLD)}
+    for kind in ("packaging", "glass"):
+        if 1 in quarters:
+            files[f"{kind} 1"] = read(kind, f"addresses-{kind}-2027.xlsx", LISTS[kind])
+        if 2 in quarters:
+            files[f"{kind} 2"] = following(kind)
+    source = dataclasses.replace(NEMENCINE, parse=lambda f, _: copy.deepcopy(files[f.url]))
+    sources = [(SourceFile(url.split()[0], url, f"{url}.xlsx"), b"") for url in files]
+    return build_dataset(sources, REGISTRY, day, 31, source, lambda: published)
+
+
+def without_intervals(part):
+    # A quarter's one pickup of glass has no interval but with the quarter before, and that one's
+    # is no longer in the published data.
+    return [{k: v for k, v in a.items() if k != "intervalDays"} for a in part["areas"]]
+
+
+def test_the_next_quarter_in_place_of_this_one_gives_the_same_rows_as_both():
+    published = as_published(spring(date(2027, 3, 24), 1, published=as_published(january()[0]))[0])
+    old_rows = {a["id"]: a["dates"] for a in published["areas"] if not a.get("fromAddresses")}
+    for day in (date(2027, 3, 25), date(2027, 3, 26), date(2027, 3, 30)):
+        both, _ = spring(day, 1, 2, published=published)
+        part, warnings = spring(day, 2, published=published)
+        left = [d for a in part["areas"] for d in a["dates"] if str(day) <= d < "2027-04"]
+        assert left and without_intervals(part) == without_intervals(both)
+        assert part["locations"] == both["locations"]
+        assert {w.split(":")[0] for w in warnings if status.routine(w)} == {"packaging", "glass"}
+        # The rows of 2026 that the lists leave out aren't taken for the list's, nor the other way.
+        now = {a["id"]: a["dates"] for a in part["areas"] if not a.get("fromAddresses")}
+        assert now == old_rows
+        published = as_published(part)
+    # From its first day the next list is alone.
+    part, warnings = spring(date(2027, 4, 1), 2, published=published)
+    lists = [a for a in part["areas"] if a.get("fromAddresses") and a["kind"] != "household"]
+    assert lists and all(a["dates"][0] >= "2027-04-01" for a in lists)
+    assert not any(status.routine(w) for w in warnings)
+    assert {a["id"] for a in part["areas"]} == {a["id"] for a in published["areas"]}
+
+
+def rows_of(*files):
+    rows = {}
+    for mine in joined(*files):
+        assert not rows.keys() & mine.keys()  # no row twice
+        rows |= mine
+    return rows
+
+
+def test_addresses_the_next_list_leaves_out_day_by_day():
+    """From the second day an address whose only pickup of the quarter was over a month ago has no
+    date left, neither in the published data nor in the next list."""
+
+    def left(part, day):
+        """The pickups until the end of March that each line of January-March's lists is offered."""
+        found = {}
+        by_id = {place["id"]: place for place in part["locations"]}
+        for kind in ("packaging", "glass"):
+            for a in read(kind, f"addresses-{kind}-2027.xlsx", LISTS[kind]).addresses:
+                own = {str(d) for d in a.dates if day <= d}
+                hits = places.find(a.eldership, a.settlement, {a.street} - {""})
+                if own and len(hits) == 1:
+                    street = places.street(hits[0], a.street) if a.street else None
+                    place = by_id[f"g{hits[0].code}"]
+                    offers = offered(part, place, kind, street and street.label)
+                    found[kind, a] = own <= {d for row in offers for d in row["dates"]}
+        return found
+
+    places = address_list._Places(REGISTRY, NEMENCINE.provider)
+    published = as_published(spring(date(2027, 3, 24), 1, published=as_published(january()[0]))[0])
+    lines = set()
+    for day in (date(2027, 3, 25), date(2027, 3, 26), date(2027, 3, 29), date(2027, 3, 31)):
+        part, _ = spring(day, 2, published=published, following=shorter_list)
+        kept = left(part, day)
+        assert all(kept.values())
+        lines |= kept.keys()
+        published = as_published(part)
+    assert len(lines) > 100
+
+
+def test_a_house_without_a_pickup_left_in_either_list():
+    # On the 25th Ryto g. 2 had January's; a day later the published data has it no more.
+    file, first = quarter(
+        address("Ryto g.", "1", JAN), address("Ryto g.", "2", JAN), address("Lubinų g.", "1", FEB)
+    )
+    following = address("Ryto g.", "1", APR), address("Lubinų g.", "1", MAY)
+    joined((file, first))
+    parsed = [(file, ParseResult(first.areas)), quarter(*following)]
+    assert rows_of(*parsed) == {"Tarandė (Ryto g.)": [JAN, APR], "Tarandė (Lubinų g.)": [FEB, MAY]}
+    for row in first.areas:
+        row.dates = set()
+    parsed = [(file, ParseResult(first.areas)), quarter(address("Kelpių g.", "1", APR))]
+    assert rows_of(*parsed) == {"Tarandė (Kelpių g.)": [APR]}
+
+
+def replaced(before, after):
+    """The rows when the list `after` is in place of `before`, whose rows are the published ones:
+    the same as with both on the page."""
+    file, first = quarter(*before)
+    joined((file, first))
+    rows = rows_of((file, ParseResult(first.areas)), quarter(*after))
+    assert rows == rows_of(quarter(*before), quarter(*after))
+    return rows
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "rows"),
+    [
+        # Number 5 is new: it goes with the houses of its schedule. Number 2 is gone.
+        (
+            [("Ryto g.", "1", JAN), ("Ryto g.", "2", JAN), ("Ryto g.", "3", FEB)],
+            [("Ryto g.", "1", APR), ("Ryto g.", "3", MAY), ("Ryto g.", "5", APR)],
+            {"Tarandė (Ryto g. 1, 2, 5)": [JAN, APR], "Tarandė (Ryto g. 3)": [FEB, MAY]},
+        ),
+        # Lubinų g. goes on another route: neither its last pickup nor Kelpių g.'s is lost, and
+        # nobody has to choose.
+        (
+            [("Ryto g.", "1", JAN), ("Lubinų g.", "1", JAN), ("Kelpių g.", "1", FEB)],
+            [("Ryto g.", "1", APR), ("Lubinų g.", "1", MAY), ("Kelpių g.", "1", MAY)],
+            {
+                "Tarandė (Ryto g.)": [JAN, APR],
+                "Tarandė (Lubinų g.)": [JAN, MAY],
+                "Tarandė (Kelpių g.)": [FEB, MAY],
+            },
+        ),
+        # One schedule becomes two, and two become one.
+        (
+            [("Ryto g.", "1", JAN), ("Lubinų g.", "1", JAN)],
+            [("Ryto g.", "1", APR), ("Lubinų g.", "1", MAY)],
+            {"Tarandė (Ryto g.)": [JAN, APR], "Tarandė (Lubinų g.)": [JAN, MAY]},
+        ),
+        (
+            [("Ryto g.", "1", JAN), ("Lubinų g.", "1", FEB)],
+            [("Ryto g.", "1", APR), ("Lubinų g.", "1", APR)],
+            {"Tarandė (Ryto g.)": [JAN, APR], "Tarandė (Lubinų g.)": [FEB, APR]},
+        ),
+        # A street the next list doesn't have keeps its last pickup; so do houses without one, and
+        # a street the register doesn't have.
+        (
+            [("Ryto g.", "1", JAN), ("Lubinų g.", "1", FEB)],
+            [("Ryto g.", "1", APR)],
+            {"Tarandė (Ryto g.)": [JAN, APR], "Tarandė (Lubinų g.)": [FEB]},
+        ),
+        (
+            [("", "1", JAN), ("", "2", FEB), ("Naujoji 2-oji g.", "7", FEB)],
+            [("", "1", APR), ("", "2", MAY), ("Naujoji 2-oji g.", "7", MAY)],
+            {
+                "Tarandė (be gatvės 1)": [JAN, APR],
+                "Tarandė (be gatvės 2, Naujoji 2-oji g.)": [FEB, MAY],
+            },
+        ),
+        # A line for the whole settlement, and then its houses; and the other way round.
+        ([("", "", JAN)], [("", "1", APR), ("", "2", APR)], {"Tarandė": [JAN, APR]}),
+        (
+            [("", "", JAN)],
+            [("Ryto g.", "1", APR), ("Lubinų g.", "1", MAY)],
+            {"Tarandė (Ryto g.)": [JAN, APR], "Tarandė (Lubinų g.)": [JAN, MAY]},
+        ),
+        ([("", "1", JAN), ("", "2", JAN)], [("", "", APR)], {"Tarandė": [JAN, APR]}),
+        (
+            [("Ryto g.", "1", JAN), ("Lubinų g.", "1", FEB)],
+            [("", "", APR)],
+            {"Tarandė (Ryto g.)": [JAN, APR], "Tarandė (Lubinų g.)": [FEB, APR]},
+        ),
+        # The same for a street.
+        (
+            [("Ryto g.", "", JAN), ("Lubinų g.", "1", FEB)],
+            [("Ryto g.", "1", APR), ("Ryto g.", "3", MAY), ("Lubinų g.", "1", APR)],
+            {
+                "Tarandė (Ryto g. 1)": [JAN, APR],
+                "Tarandė (Ryto g. 3)": [JAN, MAY],
+                "Tarandė (Lubinų g.)": [FEB, APR],
+            },
+        ),
+        (
+            [("Ryto g.", "1", JAN), ("Ryto g.", "3", FEB), ("Lubinų g.", "1", FEB)],
+            [("Ryto g.", "", APR), ("Lubinų g.", "1", MAY)],
+            {
+                "Tarandė (Ryto g. 1)": [JAN, APR],
+                "Tarandė (Ryto g. 3)": [FEB, APR],
+                "Tarandė (Lubinų g.)": [FEB, MAY],
+            },
+        ),
+    ],
+)
+def test_the_last_pickups_of_each_address(before, after, rows):
+    assert replaced([address(*a) for a in before], [address(*a) for a in after]) == rows
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "rows"),
+    [
+        # One line without a street next to others is a building of its own, not the settlement.
+        (
+            [("", "", JAN), ("Ryto g.", "1", FEB)],
+            [("Ryto g.", "1", APR), ("Lubinų g.", "1", MAY)],
+            {"Tarandė (Ryto g.)": [FEB, APR], "Tarandė (Lubinų g.)": [MAY]},
+        ),
+        (
+            [("Ryto g.", "", JAN), ("Ryto g.", "1", FEB)],
+            [("Ryto g.", "1", APR), ("Ryto g.", "3", MAY)],
+            {"Tarandė (Ryto g. 1)": [FEB, APR], "Tarandė (Ryto g. 3)": [MAY]},
+        ),
+    ],
+)
+def test_a_line_without_a_number_next_to_others_says_nothing_about_them(before, after, rows):
+    assert (
+        rows_of(quarter(*(address(*a) for a in before)), quarter(*(address(*a) for a in after)))
+        == rows
+    )
+
+
+def test_the_last_pickups_of_places_the_register_or_the_next_list_lacks():
+    def there(*days):
+        return address("", "1", *days, settlement="Nesamos k.")
+
+    here = address("Ryto g.", "1", JAN), address("Ryto g.", "1", APR)
+    # The rows of a place the register doesn't have can still be chosen from the list of rows.
+    assert replaced([here[0], there(FEB)], [here[1], there(MAY)]) == {
+        "Tarandė": [JAN, APR],
+        "Nesamos k.": [FEB, MAY],
+    }
+    elsewhere = address("", "1", FEB, settlement="Aleksandravo k.")
+    assert replaced([here[0], elsewhere], [here[1]]) == {
+        "Tarandė": [JAN, APR],
+        "Aleksandravas": [FEB],
+    }
+
+
+def test_a_list_that_is_gone_is_not_the_schedule_before_the_lists():
+    file, first = quarter(address("Ryto g.", "1", JAN))
+    joined((file, first))
+    parsed = [(file, ParseResult(first.areas)), quarter(address("Ryto g.", "1", APR))]
+    ids, [warning] = address_list.join(parsed, REGISTRY, NEMENCINE.provider, lambda keep: [])
+    assert not ids and "no schedule before the list of addresses found" in warning
+
+
+def test_the_houses_a_row_names():
+    def lines(name, **labels):
+        return address_list._lines(Area("glass", name), "Riešė", {"": "be gatvės", **labels})
+
+    assert lines("Riešė") == [("", "")]
+    streets = {"s1": "Sodų 5-oji g.", "s2": "Sodų g.", "v1": "Sodų g. takas"}
+    name = "Riešė (be gatvės 2, 3, Sodų 5-oji g. 1, 3 K2, 9A, Sodų g., Sodų g. takas 4)"
+    assert lines(name, **streets) == [
+        ("", "2"),
+        ("", "3"),
+        ("s1", "1"),
+        ("s1", "3 K2"),
+        ("s1", "9A"),
+        ("s2", ""),
+        ("v1", "4"),
+    ]
 
 
 def test_from_the_first_day_of_the_list_only_its_dates_count():

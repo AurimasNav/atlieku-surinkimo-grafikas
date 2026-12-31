@@ -16,7 +16,7 @@ from datetime import date
 
 import pdfplumber
 
-from .dates import assign_years, find_year, parse_days, parse_month
+from .dates import assign_years, find_year, months_period, parse_days, parse_month
 from .model import Area, Kind, ParseResult, clean_text
 
 
@@ -25,6 +25,7 @@ def parse_pdf(content: bytes, kind: Kind, file_name: str = "") -> ParseResult:
     warnings: list[str] = []
     year = find_year(file_name)
     month_cols: list[tuple[int, int, int]] = []  # (column, year, month)
+    period: list[tuple[int, int]] = []
 
     with pdfplumber.open(io.BytesIO(content)) as pdf:
         for page_no, page in enumerate(pdf.pages, start=1):
@@ -46,6 +47,7 @@ def parse_pdf(content: bytes, kind: Kind, file_name: str = "") -> ParseResult:
                             raise ValueError(f"{file_name}: month header before any year")
                         years = assign_years([m for _, m in months], year)
                         month_cols = [(i, y, m) for (i, m), y in zip(months, years, strict=True)]
+                        period += [(y, m) for _, y, m in month_cols]
                         continue
 
                     name = cells[0]
@@ -69,4 +71,4 @@ def parse_pdf(content: bytes, kind: Kind, file_name: str = "") -> ParseResult:
                         continue
                     areas.append(area)
 
-    return ParseResult(areas=areas, warnings=warnings)
+    return ParseResult(areas, warnings, months_period(period))

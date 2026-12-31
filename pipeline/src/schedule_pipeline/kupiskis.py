@@ -855,8 +855,6 @@ def combine(
             continue
         if (ended := max(s.end for s, _ in files)) < today:
             warnings.append(f"the {label} schedule ended on {ended}; no newer one is read")
-        elif (first := min(s.start for s, _ in files)) > today:
-            warnings.append(f"no {label} schedule for today; the next starts on {first}")
         for source, result in files:
             for area in result.areas:
                 groups[(LABEL, area.kind)][source.start].append((result, area))

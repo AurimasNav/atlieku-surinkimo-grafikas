@@ -58,7 +58,7 @@ import pdfplumber
 
 from . import addresses as address_points
 from . import build, failure, http, snapshot
-from .dates import WEEKDAY_NAMES
+from .dates import WEEKDAY_NAMES, months_period
 from .locations import (
     _EXCEPT,
     _HOUSE,
@@ -711,12 +711,19 @@ def parse_file(source: SourceFile, content: bytes) -> ParseResult:
     """The routes of one file. Strict: words in the columns of dates that aren't days (but in
     a title or a notice), a day the month doesn't have, dates without a waste type or places,
     places without dates and a file without tables raise ValueError."""
-    return schedules(source, _records(source, content))
+    records, months = _records(source, content)
+    result = schedules(source, records)
+    if period := months_period((month.year, month.month) for month in months):
+        since, until = _validity(source)
+        result.period = max(period[0], since), min(period[1], until)
+    return result
 
 
-def _records(source: SourceFile, content: bytes) -> list[tuple[_Record, str]]:
-    """The rows of the file's tables, with where they are."""
+def _records(source: SourceFile, content: bytes) -> tuple[list[tuple[_Record, str]], set[date]]:
+    """The rows of the file's tables, with where they are, and the first days of the months the
+    tables have."""
     records: list[tuple[_Record, str]] = []
+    months: set[date] = set()
     with pdfplumber.open(io.BytesIO(content)) as pdf:
         header: _Header | None = None
         for page in pdf.pages:
@@ -737,6 +744,7 @@ def _records(source: SourceFile, content: bytes) -> list[tuple[_Record, str]]:
                 new = _header(titles, words, v_rules, where)
                 kind = _title_kind(lines, new.top, start)
                 new.kind = header.kind if kind is False and header else kind or None
+                months |= {month for _, month in new.months}
                 if header:
                     tables.append((header, start, new.top))
                 header, start = new, new.bottom
@@ -756,7 +764,7 @@ def _records(source: SourceFile, content: bytes) -> list[tuple[_Record, str]]:
                 for y0, y1 in zip(rows, rows[1:], strict=False):
                     record = _record(table, words, edges, y0, y1, where)
                     records.append((record, where))
-    return records
+    return records, months
 
 
 def schedules(source: SourceFile, records: list[tuple[_Record, str]]) -> ParseResult:
@@ -805,9 +813,15 @@ def schedules(source: SourceFile, records: list[tuple[_Record, str]]) -> ParseRe
 
 def _in_force(source: SourceFile, dates: set[date]) -> set[date]:
     """The dates within the file's validity on the page."""
+    since, until = _validity(source)
+    return {d for d in dates if since <= d <= until}
+
+
+def _validity(source: SourceFile) -> tuple[date, date]:
+    """The first and the last day of "galioja nuo 2026-12-01" and "galioja iki 2026-11-30"."""
     since = getattr(source, "valid_from", None) or date.min
     until = getattr(source, "valid_until", None) or date.max
-    return {d for d in dates if since <= d <= until}
+    return since, until
 
 
 # --- the places ------------------------------------------------------------------

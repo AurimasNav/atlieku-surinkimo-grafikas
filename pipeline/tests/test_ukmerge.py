@@ -842,11 +842,11 @@ def test_a_period_that_ends_without_the_next():
 
 
 def test_the_next_period_in_place_of_the_last():
-    # Linked in place of the last before it starts: the last one's December dates are lost.
+    # Linked in place of the last before it starts: whether its December dates are missing is
+    # build.LastDates' to say, which has the data published before.
     next_period = shifted(parsed(TOWN_H1), years=1)
     linked = file("town", 2027, (1, 5))
-    warnings = ukmerge.combine([(linked, next_period)], REGISTRY, date(2026, 12, 20))
-    assert warnings == ["no schedule of the town for today; the next starts on 2027-01-01"]
+    assert ukmerge.combine([(linked, next_period)], REGISTRY, date(2026, 12, 20)) == []
 
 
 def test_overlapping_files_fail():
