@@ -442,17 +442,19 @@ def test_a_waste_type_that_moves_while_its_ended_file_is_still_linked():
         assert stood_in([own, (file, result)], lambda: before, MARCH)[0] == {}
 
 
-def test_types_of_one_file_that_go_on_from_different_days():
-    # Its glass moves to a file from May, its paper to one from April: what is kept ends in March.
-    files = [quarter(Q2, "2027-04-13", municipality="A", kind=kind) for kind in ("green", "food")]
-    files[1][1].period = date(2027, 5, 1), date(2027, 6, 30)
+@pytest.mark.parametrize("later", ["green", "food"])
+def test_types_of_one_file_that_go_on_from_different_days(later):
+    # They were in one file and are in two now, from April and from May: what is kept ends in March.
+    may = date(2027, 5, 1), date(2027, 6, 30)
     kinds = ("green", "food")
-    before = published(
-        *(area(kind, "Beržų k.", "2027-03-29", "2027-04-20", files="packaging|A") for kind in kinds)
-    )
-    for order in (files, files[::-1]):
-        rows, _, _ = stood_in(copy.deepcopy(order), lambda: before, MARCH)
-        assert rows == {"Beržų k.": ["2027-03-29"]}
+    parsed = [
+        quarter(may if kind == later else Q2, "2027-05-11", municipality="A", kind=kind)
+        for kind in kinds
+    ]
+    days = "2027-03-29", "2027-04-20"
+    before = published(*(area(kind, "Beržų k.", *days, files="packaging|A") for kind in kinds))
+    rows, _, _ = stood_in(parsed, lambda: before, MARCH)
+    assert rows == {"Beržų k.": ["2027-03-29"]}
 
 
 def test_a_file_whose_dates_go_on_into_the_next_year():

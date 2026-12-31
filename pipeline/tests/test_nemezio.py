@@ -5,7 +5,9 @@ import dataclasses
 import functools
 import json
 import re
+from contextlib import nullcontext
 from datetime import date, timedelta
+from types import SimpleNamespace
 from urllib.parse import unquote
 
 import pytest
@@ -329,6 +331,23 @@ def test_no_place_loses_a_pickup_of_the_last_day():
         }
 
     assert last_day(before) and last_day(before) <= last_day(after)
+
+
+def test_the_period_of_a_file_is_that_of_all_its_tables(monkeypatch):
+    def table(*months):
+        return [
+            ["Seniūnija", "Gyvenvietė", "Diena", *months],
+            ["Nemėžio", "Skaidiškės", "Antradienis", *(["5"] + [""] * (len(months) - 1))],
+        ]
+
+    tables = [table("Sausis", "Vasaris", "Kovas"), table("Balandis", "Gegužė", "Birželis")]
+    page = SimpleNamespace(extract_tables=lambda: tables)
+    monkeypatch.setattr(nemezio, "_above_the_table", lambda _: "2027 m. grafikas")
+    monkeypatch.setattr(
+        nemezio.pdfplumber, "open", lambda _: nullcontext(SimpleNamespace(pages=[page]))
+    )
+    result = nemezio.parse_household(b"", "")
+    assert result.period == (date(2027, 1, 1), date(2027, 6, 30))
 
 
 @functools.cache

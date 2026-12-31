@@ -575,7 +575,7 @@ starts later and has no rows published before gives a new warning ("packaging: n
 the ones published before. If the next file is for a part of a year, another new warning comes every
 day while no pickup is left to keep and there is time for more than two before that file starts
 ("packaging: no schedule for today; the next starts on 2027-07-01"): the file between them is
-missing or wasn't found. Green waste collected from April to November gives neither.
+missing or wasn't found. A file of green waste for April to November gives neither.
 
 Not covered within a year, only at its turn: Jurbarko r.'s packaging (a file per quarter in 2027)
 and Panevėžio r.'s mixed waste (January-July in 2027). Their readers take one file per year of each

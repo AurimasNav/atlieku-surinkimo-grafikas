@@ -409,7 +409,7 @@ def parse_household(content: bytes, file_name: str = "") -> ParseResult:
                         warnings.append(f"{where}: no dates for {name[:60]!r}")
                         continue
                     _merge_into(areas, area, where, warnings)
-    return ParseResult(list(areas.values()), warnings, months_period(every_month) or period)
+    return ParseResult(list(areas.values()), warnings, months_period(every_month))
 
 
 def _check_weekday(area: Area, where: str, warnings: list[str]) -> None:
