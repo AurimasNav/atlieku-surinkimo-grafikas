@@ -234,7 +234,7 @@ def test_elektrenai():
     empty = fixture("elektrenai/2027.html")
     for page_2027 in (
         # The schedules of those that don't sort, a page of no kind we read, content of its own.
-        eku.linking(empty, 690, "Nerūšiuojantiems gyventojams"),
+        eku.linking(empty, 690, "Nerūšiuoju"),
         eku.linking(empty, 690, "Atliekų grafikas"),
         eku.said(empty, eku.SECTION),
     ):
