@@ -26,6 +26,23 @@ and a table of its days, in one of these layouts:
     Sausis  | 08 | 22      Sausis | 22 d.               | -                      | 2026-01-27
     Vasaris | 05 | 19      Kovas  | 26 d.               | 17 d.       2026-02-04 | 2026-02-24
 
+The pages of 2027 have no tables. Each shows a page of its own in a frame, of the same site,
+under a name that says neither the year nor the waste type:
+
+    <iframe src="/data/public/uploads/2026/12/2027_rusiuojantiems.html">     mixed waste
+    <iframe src="/data/public/uploads/2026/12/kitos.html">                   packaging, glass
+
+The framed page has the days in its script, as JSON (`const DATA=[...]`), a row per place:
+
+    {"name": "Abromiškių k. (Orio g. ir Perkūnkiemio g.)", "days": ["07, 21", "04, 18", ...],
+     "kind": "Ankstesnis buitinių atliekų grafikas", "phone": "...", "note": ""}
+    {"name": "Abromiškių k.", "glass": ["", "", "16", ...], "paper": ["21", ...], "phone": ...}
+
+The places with the same days are a route, as the tables' sections are (_framed). Strict: a
+frame of another site, a framed page whose heading is of another year or waste type, or whose
+rows have other fields, a day the month doesn't have or a place twice with other days raise. A
+note or text on it that isn't one of 2027's is a warning that quotes it: it may move a pickup.
+
 The tables are read with the standard library's HTML parser. Strict: a column of no waste type,
 months out of order, a cell that isn't days or a date of the page's year, a day the month
 doesn't have, a page or table of another year, and text next to a table other than the notes
@@ -56,16 +73,16 @@ Run: python -m schedule_pipeline.elektrenai --out ../site/elektrenu-sav
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from collections import defaultdict
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
-from functools import partial
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import unquote, urljoin, urlsplit
 
 from . import aratc, build, failure, http, maatc, raseiniai, snapshot, tratc
 from .dates import WEEKDAY_NAMES
@@ -124,8 +141,9 @@ class _Page(HTMLParser):
     title (<h1 class="main_title">), the breadcrumbs, the links of the list of pages under it
     (<div class="childlist_cont">), the sections of a schedule page (<div class="topic-title">
     with the title in an <h4>, then <div class="topic-description"> with the table and notes),
-    and any other text of the content (<div class="content_template">), and its images, frames,
-    embedded files and links outside the list of pages (`media`)."""
+    and any other text of the content (<div class="content_template">) but the day the page was
+    published (<div class="content_date">2026-12-29</div>), and its images, frames, embedded
+    files and links outside the list of pages (`media`; `frames`: the frames' addresses)."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -135,6 +153,7 @@ class _Page(HTMLParser):
         self.topics: list[_Topic] = []
         self.loose: list[str] = []  # text of the content outside the lists and sections
         self.media: list[str] = []  # "<img /x.png>", "<a /x.pdf>": not text, or not only
+        self.frames: list[str] = []
         self._main = False
         self._divs: list[set[str]] = []  # the classes of the open <div>s
         self._capture: list[str] | None = None  # the text being read for a title or link
@@ -162,7 +181,7 @@ class _Page(HTMLParser):
             return
         if self._inside("topic-description") and self.topics:
             self.topics[-1].text.append(text)
-        else:
+        elif not (self._inside("content_date") and _ISO.fullmatch(text)):
             self.loose.append(text)
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -175,7 +194,11 @@ class _Page(HTMLParser):
         address = attributes.get(_MEDIA.get(tag, ""))
         if address and self._inside("content_template") and not self._inside("childlist_cont"):
             self.media.append(f"<{tag} {address}>")
+            if tag == "iframe":
+                self.frames.append(address)
         if tag == "div":
+            if "content_date" in classes:
+                self._end_paragraph()
             if "topic-title-wrapper" in classes:
                 self._end_paragraph()
                 self.topics.append(_Topic(""))
@@ -260,13 +283,73 @@ class _Page(HTMLParser):
             self._paragraph.append(data)
 
 
+# What a framed page has next to its rows and their texts: controls, not content.
+_CONTROLS = ("label", "option", "select", "button")
+_INLINE = ("a", "b", "strong", "em", "i", "span")
+
+
+class _Frame(HTMLParser):
+    """A page that a schedule page shows in a frame: its heading (<h1>), its scripts, and the
+    other text a reader sees but the controls' (`texts`; an image, a frame, an embedded file or
+    a link as "<img /x.png>")."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.heading = ""
+        self.scripts: list[str] = []
+        self.texts: list[str] = []
+        self._open: list[str] = []  # the open tags whose text isn't one of `texts`
+        self._text: list[str] = []
+
+    @classmethod
+    def read(cls, content: bytes) -> _Frame:
+        frame = cls()
+        frame.feed(content.decode("utf-8"))
+        frame.close()
+        frame._end_text()
+        return frame
+
+    def _end_text(self) -> None:
+        text = clean_text("".join(self._text))
+        self._text = []
+        if text and "h1" in self._open:
+            self.heading = clean_text(f"{self.heading} {text}")
+        elif text and not self._open:
+            self.texts.append(text)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag not in _INLINE:
+            self._end_text()
+        if address := dict(attrs).get(_MEDIA.get(tag, "")):
+            self.texts.append(f"<{tag} {address}>")
+        if tag in ("script", "style", "title", "h1", *_CONTROLS):
+            self._open.append(tag)
+        if tag == "script":
+            self.scripts.append("")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag not in _INLINE:
+            self._end_text()
+        if tag in self._open:
+            # And what was left open in it (<option> needs no end).
+            del self._open[self._open.index(tag) :]
+
+    def handle_data(self, data: str) -> None:
+        if "script" in self._open:
+            self.scripts[-1] += data
+        else:
+            self._text.append(data)
+
+
 @dataclass
 class SchedulePage(SourceFile):
     """A schedule page of a year: `kind` household (mixed waste) or packaging (packaging and
-    glass); `title` is its link's text, which must be its title."""
+    glass); `title` is its link's text, which must be its title; `frame`: the address of the
+    page it shows in a frame, whose content is then the file's (_download)."""
 
     year: int = 0
     title: str = ""
+    frame: str = ""
 
 
 # "2026 m.": a year's page.
@@ -401,6 +484,23 @@ def find_schedules(page: _Page, year: int, url: str) -> tuple[list[SchedulePage]
     return found, warnings
 
 
+def _framed_page(source: SchedulePage, content: bytes) -> str:
+    """The address of the page that a schedule page has in a frame (2027), "" if it has its
+    tables itself. Next to one frame of the same site there must be nothing else: other
+    content, another frame or a frame of another site may be the schedule, and isn't read."""
+    page = _Page.read(content)
+    if not page.frames:
+        return ""
+    _check(page, source.title, source.year, source.url)
+    said = _own(page)
+    if len(said) != 1:
+        raise ValueError(f"{source.file_name}: a frame and other content: {said[:3]}")
+    address = urljoin(source.url, page.frames[0])
+    if urlsplit(address)[:2] != urlsplit(source.url)[:2]:
+        raise ValueError(f"{source.file_name}: a frame of another site: {address}")
+    return address
+
+
 def _year_pages(
     year: int, url: str, get: Callable[[str], bytes]
 ) -> tuple[list[SchedulePage], list[str]]:
@@ -437,7 +537,9 @@ def download(
     except OSError as error:
         if not (COPY_DIR / snapshot.SITE_COPY_INDEX).exists():
             raise
-        files, warnings = _download(today, partial(snapshot.site_copy, COPY_DIR))
+        files, warnings = _download(
+            today, lambda url: snapshot.site_copy(COPY_DIR, _copied_as(url))
+        )
         note = snapshot.site_copy_note(START_URL, error, COPY_DIR, today)
         print(note, file=sys.stderr)
         return files, [note, *warnings]
@@ -446,8 +548,10 @@ def download(
 def _download(
     today: date, get: Callable[[str], bytes]
 ) -> tuple[list[tuple[SourceFile, bytes]], list[str]]:
-    """The schedule pages (get), or NotThePage where the site answers any of the pages with one
-    that has neither a title nor a list of pages (a bot check, an error page)."""
+    """The schedule pages (get), of one with its schedule in a frame the framed page, or
+    NotThePage where the site answers any of the pages with one that has neither a title nor a
+    list of pages, or a framed page with one without a heading or a script (a bot check, an
+    error page)."""
 
     def checked(url: str) -> bytes:
         content = get(url)
@@ -458,6 +562,19 @@ def _download(
                 f"{where}not its page (it answered {snapshot.answered(content)})"
             )
         return content
+
+    def read(source: SchedulePage) -> tuple[SourceFile, bytes]:
+        content = checked(source.url)
+        address = _framed_page(source, content)
+        if not address:
+            return source, content
+        content = get(address)
+        frame = _Frame.read(content)
+        if not (frame.heading and frame.scripts):
+            raise snapshot.NotThePage(
+                f"{address}: not its page (it answered {snapshot.answered(content)})"
+            )
+        return replace(source, frame=address), content
 
     start = checked(START_URL)
     first = _Page.read(start)
@@ -481,7 +598,7 @@ def _download(
                 continue
             pages, more = _year_pages(*max(earlier), checked)
         warnings += more
-        sources += [(page, checked(page.url)) for page in pages]
+        sources += [read(page) for page in pages]
     return sources, warnings
 
 
@@ -494,20 +611,32 @@ def _get(url: str) -> bytes:
 # daily by snapshot.py --copies): eku.lt, on the same servers as skuodas.lt, answers some of
 # GitHub's runners with a page that isn't one of its pages, in main runs each time with
 # skuodas.lt (5 of 56 main runs from 25 November to 16 December 2026). The list is the copy's
-# page, the other pages its files, under the numbers their URLs end with ("652").
+# page, the other pages its files, under the numbers their URLs end with ("652"), and the pages
+# they have in a frame under their addresses (_copied_as).
 COPY_DIR = snapshot.ELEKTRENAI_COPY_DIR
 # The form's one-time token in every page (<input type="hidden" name="SITEXSRF141" value="...">),
 # new at each request: left out of the copy, so the same schedules make the same copy.
 _TOKEN = re.compile(rb'(<input\b[^>]*\bname="[^"]*(?:xsrf|csrf)[^"]*"[^>]*\bvalue=")[^"]*', re.I)
 
 
+def _copied_as(url: str) -> str:
+    """The URL a page's file in the copy is named after (snapshot: its last part). A framed
+    page's name alone can be another year's too ("/data/public/uploads/2026/12/kitos.html"), so
+    it is all of its address: "frame-data-public-uploads-2026-12-kitos.html"."""
+    path = unquote(urlsplit(url).path).strip("/")
+    if path.rsplit("/", 1)[-1].isdigit():
+        return url
+    return urljoin(url, "/frame-" + path.replace("/", "-"))
+
+
 def save_copy(folder: Path | None = None, today: date | None = None) -> bool:
     """Saves the pages the daily job would read in `folder` (COPY_DIR), for download when the
     site answers the runner without them: python -m schedule_pipeline.snapshot --copies, daily,
     so next year's pages come within a day. Each schedule page is read first, so pages the job
-    can't read fail the refresh. The years' pages and the lists under them count as pages: their
-    markup alone is no change; the schedule pages' content is. False if nothing changed, and the
-    copy there is then left as it is."""
+    can't read fail the refresh. The years' pages, the lists under them and the schedule pages
+    that have their schedule in a frame count as pages: their markup alone is no change; the
+    content of the framed pages and of the other schedule pages is. False if nothing changed, and
+    the copy there is then left as it is."""
     today = today or snapshot.utc_today()
     fetched: dict[str, bytes] = {}
 
@@ -521,11 +650,10 @@ def save_copy(folder: Path | None = None, today: date | None = None) -> bool:
     for source, content in files:
         parse_file(source, content)
     start = fetched.pop(START_URL)
-    schedules = {source.url for source, _ in files}
-    others = [url for url in fetched if url not in schedules]
-    return snapshot.save_site_copy(
-        folder or COPY_DIR, START_URL, start, list(fetched.items()), today, others
-    )
+    schedules = {getattr(source, "frame", "") or source.url for source, _ in files}
+    others = [_copied_as(url) for url in fetched if url not in schedules]
+    saved = [(_copied_as(url), content) for url, content in fetched.items()]
+    return snapshot.save_site_copy(folder or COPY_DIR, START_URL, start, saved, today, others)
 
 
 # --- the tables ------------------------------------------------------------------
@@ -662,12 +790,181 @@ def _without(title: str, village: str, where: str) -> str:
     return found[0]
 
 
+# --- the framed pages ------------------------------------------------------------
+
+# A framed page's heading (folded): "2027 m. mišrių komunalinių atliekų surinkimo grafikai
+# rūšiuojantiems gyventojams", not "... atliekų nerūšiuojantiems gyventojams"; "2027 m.
+# rūšiuojamų atliekų surinkimo grafikai pagal gyvenvietes".
+_HEADINGS: dict[Kind, re.Pattern[str]] = {
+    "household": re.compile(
+        r"(?P<year>20\d{2}) m misriu komunaliniu atlieku surinkimo grafikai "
+        r"rusiuojantiems gyventojams"
+    ),
+    "packaging": re.compile(
+        r"(?P<year>20\d{2}) m rusiuojamu atlieku surinkimo grafikai(?: pagal gyvenvietes)?"
+    ),
+}
+# The fields of a row: the days of each waste type, and the others.
+_FIELDS: dict[Kind, dict[str, Kind]] = {
+    "household": {"days": "household"},
+    "packaging": {"paper": "packaging", "glass": "glass"},
+}
+_OTHER_FIELDS: dict[Kind, set[str]] = {
+    "household": {"name", "kind", "phone", "note"},
+    "packaging": {"name", "phone", "note"},
+}
+_MONTH_DAYS = re.compile(r"\d{1,2}(?:\s*,\s*\d{1,2})*")
+# What a mixed waste row's `kind` says: "the former schedule of mixed waste" (it isn't shown),
+# or whose villages they are.
+_ROW_KIND = re.compile(
+    rf"Ankstesnis buitinių atliekų grafikas"
+    rf"|Mišrios buitinės atliekos(?: \((?P<eldership>{_WORD}) seniūnija\))?"
+)
+# The notes of the rows of 2027 that change no day of theirs: _NOTES, and that a household can ask
+# for a collection twice a month (its own agreement; the days are of the monthly one).
+_ROW_NOTES = (
+    *_NOTES,
+    re.compile(
+        r"Pageidaujant išvežimo du kartus per mėnesį, kreiptis el\. paštu \S+@\S+ "
+        r"arba telefonu \+?[\d ]+\d\.?",
+        re.I,
+    ),
+)
+# The text of a framed page next to its rows, that of 2027: the company, whom it is for, what to
+# press, and where it is on the site (with the author's own reminder to check the days).
+_FRAME_TEXTS = (
+    re.compile(rf"{re.escape(COMPANY)}"),
+    re.compile(r"Elektrėnų savivaldybės gyvenvietėms"),
+    re.compile(r"Pasirinkite gyvenvietę(?: iš sąrašo)?\."),
+    re.compile(r"Pasirinkus gyvenvietę bus parodytos visų mėnesių išvežimo dienos\."),
+    re.compile(
+        r"(?:Grafiko informacija: )?www\.eku\.lt → Atliekų ir teritorijų tvarkymas → Grafikai\.?"
+        r"(?: Prieš skelbiant patikrinkite datas su patvirtintu 20\d{2} m\. grafiku\.)?"
+    ),
+)
+
+
+def _variable(name: str, script: str, where: str) -> object:
+    """The JSON a script gives a variable: `const DATA=[...], MONTHS=[...];`. Read as JSON, the
+    script isn't run."""
+
+    def fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        if len({key for key, _ in pairs}) != len(pairs):
+            raise ValueError(f"{where}: a field twice in one row: {[key for key, _ in pairs]}")
+        return dict(pairs)
+
+    found = list(re.finditer(rf"\b{name}\s*=(?!=)\s*", script))
+    if len(found) != 1:
+        raise ValueError(f"{where}: {len(found)} values of {name} on the framed page")
+    try:
+        value, _ = json.JSONDecoder(object_pairs_hook=fields).raw_decode(script, found[0].end())
+    except json.JSONDecodeError as error:
+        raise ValueError(f"{where}: not JSON: {error}") from error
+    return value
+
+
+def _row_dates(cells: object, year: int, where: str) -> frozenset[date]:
+    """The dates of a row's twelve months: "07, 21", "" (none)."""
+    if not isinstance(cells, list) or len(cells) != 12:
+        raise ValueError(f"{where}: not twelve months: {cells!r}")
+    found: set[date] = set()
+    for month, cell in enumerate(cells, start=1):
+        if not isinstance(cell, str) or not (cell == "" or _MONTH_DAYS.fullmatch(cell)):
+            raise ValueError(f"{where}: not days: {cell!r}")
+        found |= {_day(year, month, int(day), where) for day in re.findall(r"\d+", cell)}
+    if not found:
+        raise ValueError(f"{where}: no dates")
+    return frozenset(found)
+
+
+def _framed(source: SourceFile, content: bytes) -> ParseResult:
+    """The rows of a framed page: the places with the same days (and of the same eldership, if
+    their `kind` names one) are a route, named by them as the page writes them, as the sections
+    of the tables are ("Vievio seniūnijos Alesninkų k., Ausieniškių k., ...")."""
+    year = getattr(source, "year", 0)
+    where = source.file_name
+    frame = _Frame.read(content)
+    heading = _HEADINGS[source.kind].fullmatch(fold(frame.heading))
+    if not heading or int(heading["year"]) != year:
+        raise ValueError(f"{where}: a framed page of {frame.heading!r}")
+    script = "\n".join(frame.scripts)
+    months = _variable("MONTHS", script, where)
+    if not isinstance(months, list) or [aratc.MONTHS.get(fold(str(m))) for m in months] != list(
+        range(1, 13)
+    ):
+        raise ValueError(f"{where}: months {months}")
+    rows = _variable("DATA", script, where)
+    if not isinstance(rows, list) or not rows:
+        raise ValueError(f"{where}: no schedules")
+    days, others = _FIELDS[source.kind], _OTHER_FIELDS[source.kind]
+    warnings = [
+        f"{where}: a text of the framed page we don't read: {text[:160]!r}"
+        for text in dict.fromkeys(frame.texts)
+        if not any(known.fullmatch(text) for known in _FRAME_TEXTS)
+    ]
+    places: dict[str, tuple] = {}  # a place's route, by its name (folded)
+    routes: dict[tuple, list[str]] = defaultdict(list)
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {*days, *others}:
+            raise ValueError(f"{where}: a row of other fields: {str(row)[:160]}")
+        texts = {key: clean_text(row[key]) for key in others if isinstance(row[key], str)}
+        if set(texts) != others or not texts["name"]:
+            raise ValueError(f"{where}: a row without its texts: {str(row)[:160]}")
+        name = texts["name"].rstrip(" ,;")
+        here = f"{where}: {name[:40]!r}"
+        eldership = None
+        if source.kind == "household":
+            kind = _ROW_KIND.fullmatch(texts["kind"])
+            if kind:
+                eldership = kind["eldership"]
+            elif "buitini" not in fold(texts["kind"]):
+                raise ValueError(f"{here}: not a schedule of mixed waste: {texts['kind']!r}")
+            else:
+                warnings.append(f"{where}: a schedule we don't know: {texts['kind'][:160]!r}")
+        note = texts["note"]
+        for known in _ROW_NOTES:
+            note = known.sub("", note)
+        if note.strip():
+            warnings.append(f"{where}: a note we don't read: {texts['note'][:160]!r}")
+        found = tuple((kind, _row_dates(row[key], year, here)) for key, kind in days.items())
+        route = (eldership, found)
+        if places.setdefault(fold(name), route) != route:
+            raise ValueError(f"{here}: twice, with other days")
+        if name not in routes[route]:
+            routes[route].append(name)
+    areas: list[Area] = []
+    for (eldership, found), names in routes.items():
+        name = ", ".join(names)
+        every = [d for _, dates in found for d in dates]
+        if sum(d.weekday() < 5 for d in every) < WORKING_DAYS * len(every):
+            raise ValueError(f"{where}: {name[:40]!r}: dates on weekends: the wrong year?")
+        if eldership and re.search(r"\b(?:k|vs|mstl)\.", name):
+            # Its villages; its town's houses ("Vievis, individualūs namai") need no eldership.
+            name = f"{eldership} seniūnijos {name}"
+        areas += [_area(kind, name, dates) for kind, dates in sorted(found)]
+    return ParseResult(areas, list(dict.fromkeys(warnings)))
+
+
+# --- the rows --------------------------------------------------------------------
+
+
+def _area(kind: Kind, name: str, dates: Collection[date]) -> Area:
+    area = Area(kind, name, LABEL, provider=PROVIDER_ID, dates=set(dates))
+    weekdays = {d.weekday() for d in dates}
+    if len(weekdays) == 1:
+        area.weekday = WEEKDAY_NAMES[weekdays.pop()]
+    return area
+
+
 def parse_file(source: SourceFile, content: bytes) -> ParseResult:
     """The rows of a schedule page: one per route and waste type, named by the route's places
     as the page writes them. A village whose packaging is collected a day earlier gets a row of
     its own ("Vievio seniūnijos Dumbliko kaimas"), and the route's packaging row leaves it out.
     Strict (_table, _earlier): also a page titled otherwise than its link, of another year, with
-    text outside its sections, or two sections of one title raise ValueError."""
+    text outside its sections, or two sections of one title raise ValueError. A page that has
+    its schedule in a frame: _framed."""
+    if getattr(source, "frame", ""):
+        return _framed(source, content)
     year = getattr(source, "year", 0)
     where = source.file_name
     page = _Page.read(content)
@@ -701,10 +998,7 @@ def parse_file(source: SourceFile, content: bytes) -> ParseResult:
                 ),
             ]
         for kind, name, found in rows:
-            area = Area(kind, name, LABEL, provider=PROVIDER_ID, dates=set(found))
-            weekdays = {d.weekday() for d in found}
-            if len(weekdays) == 1:
-                area.weekday = WEEKDAY_NAMES[weekdays.pop()]
+            area = _area(kind, name, found)
             if area.id in areas:
                 raise ValueError(f"{here}: two {kind} schedules of one route")
             areas[area.id] = area
@@ -725,16 +1019,28 @@ _FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
     # A letter left over: "G Pievaičių VS.", "L Liaukiškių k." (2025).
     (re.compile(rf"(?<![\w.])[{_UPPER}]\s+(?=[{_UPPER}][a-ząčęėįšųūž])"), ""),
     # A town's individual houses: "Elektrėnų individualių namų kvartalo", "Vievio miesto
-    # individualūs namai": the town.
+    # individualūs namai", "Elektrėnų m. (individualių namų kvartalas)", "Vievis, individualūs
+    # namai": the town.
     (
-        re.compile(rf"\b({_WORD})\s+(?:miesto\s+)?individual\w*\s+nam\w*(?:\s+kvartal\w*)?"),
+        re.compile(
+            rf"\b({_WORD})(?:\s+m(?:iesto\b|\.))?\s*,?\s*\(?\s*individual\w*\s+nam\w*"
+            r"(?:\s+kvartal\w*)?(?:\s*\))?"
+        ),
         r"\1 m.",
     ),
-    # A street of a town before it: "Marių g. Elektrėnų m." -> "Elektrėnų m. (Marių g.)".
-    (re.compile(rf"\b((?:{_WORD}\s+)+?{_STREET}\.)\s+({_WORD}\s+m\.)"), r"\2 (\1)"),
+    # A street of a town before it: "Marių g. Elektrėnų m.", "Marių g. (Elektrėnų m.)" ->
+    # "Elektrėnų m. (Marių g.)".
+    (
+        re.compile(
+            rf"\b((?:{_WORD}\s+)+?{_STREET}\.)\s*(?:\s({_WORD}\s+m\.)|\(\s*({_WORD}\s+m\.)\s*\))"
+        ),
+        r"\2\3 (\1)",
+    ),
+    # The number of a village after its type: "Naujalaukio k. I" (Naujalaukis I).
+    (re.compile(r"\b(k|vs)\.\s+(I{1,3})(?=\s*(?:[(,;]|$))"), r"\2 \1."),
     # A garden community: 'Sodų "Klevas"', 'sodų „Klevas“:', 'Sodai „Klevas“'. Not a place of
-    # the register: reported.
-    (re.compile(r"\b[Ss]od(?:ai|ų)\s*([„“\"][^„“”\"]*[“”\"])\s*:?"), r"SB \1,"),
+    # the register: reported, in one spelling.
+    (re.compile(r"\b[Ss]od(?:ai|ų)\s*[„“\"]([^„“”\"]*)[“”\"]\s*:?"), r'SB "\1",'),
     # A comma left out after a street: "Perkūnkiemio g. Alinkos k.".
     (re.compile(rf"(?<=\bg\.)\s+(?=[{_UPPER}])"), ", "),
     # The streets of a village after a dash: "Abromiškių k. – Orio g., Perkūnkiemio g.": in
