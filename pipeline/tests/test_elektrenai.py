@@ -1,6 +1,7 @@
 """Elektrėnų sav.: the pages of UAB „Elektrėnų komunalinis ūkis“ (eku.lt), found from its list of
 the years' pages, their tables of three layouts, the village whose packaging is collected a day
-earlier, the towns' individual houses, next year's pages, and the folder."""
+earlier, the pages that show their schedule in a frame (2027), the towns' individual houses,
+next year's pages, and the folder."""
 
 import json
 import re
@@ -9,7 +10,7 @@ from datetime import date
 import pytest
 from test_parsers import FIXTURES, fixture
 
-from schedule_pipeline import build, elektrenai, regions, status
+from schedule_pipeline import build, elektrenai, regions, snapshot, status
 from schedule_pipeline.build import build_dataset
 from schedule_pipeline.registry import Registry
 
@@ -548,6 +549,453 @@ def test_notes_and_text_outside_the_tables():
     loose = html.replace('<div class="topicslist">', "<p>Grafikas gali keistis.</p><div>", 1)
     with pytest.raises(ValueError, match="text outside the schedules: 'Grafikas gali keistis.'"):
         elektrenai.parse_file(source, loose.encode())
+
+
+# --- the framed pages ----------------------------------------------------------
+
+# The pages of 2027 as eku.lt had them on 31 December 2026: the schedules are pages in a frame.
+PAGES_2027 = {
+    "569": "grafikai-2026-12-18.html",
+    "671": "2027-su-grafikais.html",
+    "676": "2027-rusiuoju.html",
+    "677": "2027-buitiniu.html",
+    "679": "2027-antriniu.html",
+    "2027_rusiuojantiems.html": "2027-buitiniu-frame.html",
+    "kitos.html": "2027-antriniu-frame.html",
+}
+FRAMES = "https://www.eku.lt/data/public/uploads/2026/12"
+
+
+def serve_2027(url, timeout=0):
+    name = url.rsplit("/", 1)[-1]
+    return fixture(f"elektrenai/{PAGES_2027[name]}") if name in PAGES_2027 else serve(url)
+
+
+def changing(number, old, new):
+    """The pages of 2027, one of them changed."""
+
+    def get(url, timeout=0):
+        html = serve_2027(url)
+        if url.endswith(f"/{number}"):
+            assert old.encode() in html
+            html = html.replace(old.encode(), new.encode(), 1)
+        return html
+
+    return get
+
+
+def framed(kind, change=None, old="", new=""):
+    """A framed page of 2027 read, after `change` of its rows and `old` written as `new`."""
+    title, copy = (HOUSEHOLD, "buitiniu") if kind == "household" else (PACKAGING, "antriniu")
+    html = fixture(f"elektrenai/2027-{copy}-frame.html").decode()
+    if change:
+        start = html.index("const DATA=") + len("const DATA=")
+        found, end = json.JSONDecoder().raw_decode(html, start)
+        change(found)
+        html = html[:start] + json.dumps(found, ensure_ascii=False) + html[end:]
+    assert old in html
+    source = elektrenai.SchedulePage(
+        kind, "https://www.eku.lt/677", copy, year=2027, title=title, frame=f"{FRAMES}/x.html"
+    )
+    return elektrenai.parse_file(source, html.replace(old, new, 1).encode())
+
+
+def build_2027(today, get=serve_2027):
+    files, warnings = elektrenai.download(today, 31, get)
+    registry = Registry.load(FIXTURES / REGISTRY)
+    data, more = build_dataset(files, registry, today, 31, elektrenai.SOURCE)
+    return data, warnings + more
+
+
+def test_finds_the_framed_pages():
+    files, warnings = elektrenai.download(date(2027, 1, 1), 31, serve_2027)
+    assert [(f.kind, f.year, f.url.rsplit("/", 1)[-1], f.frame) for f, _ in files] == [
+        ("household", 2027, "677", f"{FRAMES}/2027_rusiuojantiems.html"),
+        ("packaging", 2027, "679", f"{FRAMES}/kitos.html"),
+    ]
+    assert warnings == []
+    # Next to 2026's, whose pages have their tables.
+    files, warnings = elektrenai.download(date(2026, 12, 31), 31, serve_2027)
+    assert [(f.year, bool(f.frame)) for f, _ in files] == [
+        (2026, False),
+        (2026, False),
+        (2027, True),
+        (2027, True),
+    ]
+    assert warnings == []
+
+
+def test_the_routes_of_the_framed_pages():
+    """The places with the same days are a route: 13 of mixed waste and 9 of packaging and
+    glass, as the tables of 2026 have."""
+    household = framed("household")
+    areas = {a.name: a for a in household.areas}
+    assert len(areas) == 13 and household.warnings == []
+    town = areas[
+        "Abromiškių k. (Orio g. ir Perkūnkiemio g.), Alinkos k., Elektrėnų m. (individualių namų "
+        "kvartalas), Sabališkių k., Šarkinės k."
+    ]
+    # "07, 21": twice a month.
+    assert len(town.dates) == 24 and town.weekday == "Ketvirtadienis"
+    assert sorted(town.dates)[:3] == [date(2027, 1, 7), date(2027, 1, 21), date(2027, 2, 4)]
+    assert max(town.dates) == date(2027, 12, 16)
+    # The villages of an eldership that their rows name, and its town.
+    assert [name[:40] for name in areas if name.startswith("Viev")] == [
+        "Vievio seniūnijos Alesninkų k., Ausieniš",
+        "Vievio seniūnijos Balceriškių k., Baltam",
+        "Vievis, individualūs namai",
+    ]
+    packaging = framed("packaging")
+    kinds = sorted(a.kind for a in packaging.areas)
+    assert kinds == ["glass"] * 9 + ["packaging"] * 9 and packaging.warnings == []
+    vievis = {a.kind: a for a in packaging.areas if a.name == "Vievis (individualūs namai)"}
+    assert sorted(vievis["glass"].dates) == [
+        date(2027, 2, 3),
+        date(2027, 5, 5),
+        date(2027, 8, 4),
+        date(2027, 11, 3),
+    ]
+    assert len(vievis["packaging"].dates) == 12
+    assert min(vievis["packaging"].dates) == date(2027, 1, 26)
+
+
+def test_the_places_of_the_framed_pages():
+    data, warnings = build_2027(date(2027, 1, 1))
+    # Elektrėnai's houses, but Marių g. ("Marių g. (Elektrėnų m.)").
+    (row,) = rows(data, "Elektrėnai")
+    assert row["dates"][0] == "2027-01-07"
+    (row,) = rows(data, "Elektrėnai", street="Marių g.")
+    assert row["dates"][0] == "2027-01-12" and row["name"].startswith("Baubonių k., Belezų k.,")
+    (row,) = rows(data, "Elektrėnai", "packaging", street="Marių g.")
+    assert row["dates"][0] == "2027-01-04"
+    # "Vievis, individualūs namai", "Vievis (individualūs namai)": the town.
+    for waste, first in (("household", "01-05"), ("packaging", "01-26"), ("glass", "02-03")):
+        (row,) = rows(data, "Vievis", waste)
+        assert row["dates"][0] == f"2027-{first}"
+    # "Abromiškių k. (Orio g. ir Perkūnkiemio g.)", and the rest of the village.
+    for street in ("Orio g.", "Perkūnkiemio g."):
+        (row,) = rows(data, "Abromiškės", street=street)
+        assert row["dates"][:2] == ["2027-01-07", "2027-01-21"]
+    (row,) = rows(data, "Abromiškės")
+    assert row["dates"][:2] == ["2027-01-07", "2027-02-04"]
+    # "Naujalaukio k.", "Naujalaukio k. I": two villages.
+    for name in ("Naujalaukis", "Naujalaukis I"):
+        (row,) = rows(data, name, "packaging")
+        assert row["dates"][0] == "2027-01-14"
+    # 2026 listed these on two routes, 2027 on one.
+    (row,) = rows(data, "Skynimai")
+    assert row["dates"][0] == "2027-01-12"
+    # Dumblikas has a row of its own: no day earlier.
+    (row,) = rows(data, "Dumblikas", "packaging")
+    assert row["dates"][0] == "2027-01-21"
+    # What the register doesn't have, as in 2026: the same warnings, but the row's own name.
+    assert sorted(warnings) == sorted(
+        ["not linked to any settlement: household: sodų „Klevas“"]
+        + [
+            f"not a settlement or a street: {kind}: Elektrėnų sav.: {name}"
+            for kind in ("household", "packaging", "glass")
+            for name in (
+                "Paalkių k.",
+                "Senųjų Abromiškių k.",
+                "Senųjų Sabališkių k.",
+                'SB "Klevas"',
+            )
+        ]
+    )
+
+
+def test_the_eldership_a_row_names():
+    """The register has a Būda in Vievio sen. and one in Kietaviškių sen."""
+
+    def one_more(found):
+        row = next(r for r in found if r["name"] == "Dumbliko k.")
+        assert row["kind"] == "Mišrios buitinės atliekos (Vievio seniūnija)"
+        found.append(row | {"name": "Būdos k."})
+
+    parsed_rows = framed("household", one_more)
+    source = elektrenai.SchedulePage("household", "u", "x", year=2027)
+    registry = Registry.load(FIXTURES / REGISTRY)
+    data, _ = build_dataset(
+        [(source, b""), (page("packaging")[0], b"")],
+        registry,
+        date(2027, 1, 1),
+        400,
+        elektrenai.replace(
+            elektrenai.SOURCE,
+            parse=lambda s, _: parsed_rows if s.kind == "household" else parsed("packaging"),
+            combine=None,
+        ),
+    )
+    (row,) = rows(data, "Būda", district="Vievio")
+    assert "Būdos k." in row["name"]
+    assert "household" not in place(data, "Būda", district="Kietaviškių").get("schedule", {})
+
+
+def test_the_framed_pages_continue_this_years_routes():
+    """On 31 December: the routes with the same places have the pickups of both years."""
+    data, warnings = build_2027(date(2026, 12, 31))
+    (row,) = rows(data, "Gilučiai")
+    assert row["dates"][:2] == ["2026-12-01", "2027-01-05"] and len(row["dates"]) == 13
+    (row,) = rows(data, "Vievis", "packaging")
+    assert row["dates"][:2] == ["2026-12-22", "2027-01-26"]
+    # Elektrėnai's packaging route of 2027 has no Sabališkės: its dates come on 1 January.
+    (row,) = rows(data, "Elektrėnai", "packaging")
+    assert row["dates"] == ["2026-12-15"]
+    assert [w[:75] for w in warnings if "packaging: the 2027 route" in w][0] == (
+        "packaging: the 2027 route 'Abromiškių k., Aleksandriškių k., Aliniškių k., "[:75]
+    )
+
+
+def test_only_a_frame_of_the_site_alone_on_its_page_is_read():
+    january = date(2027, 1, 5)
+    src = 'src="/data/public/uploads/2026/12/kitos.html"'
+    for other in (
+        "https://example.lt/data/public/uploads/2026/12/kitos.html",
+        "//example.lt/kitos.html",
+        "http://www.eku.lt/data/public/uploads/2026/12/kitos.html",
+    ):
+        with pytest.raises(ValueError, match="a frame of another site: "):
+            elektrenai.download(january, 31, changing("679", src, f'src="{other}"'))
+    # A notice, a second frame, a picture or a section next to it.
+    at = '<div class="plain_content formatted_text">'
+    for more in (
+        "<p>Sausio 4 d. nevežama.</p>",
+        '<iframe src="/x.html"></iframe>',
+        '<img src="/x.png">',
+        SECTION,
+    ):
+        with pytest.raises(ValueError, match="a frame and other content"):
+            elektrenai.download(january, 31, changing("679", at, at + more))
+    # The page of another kind or year, as for the tables.
+    with pytest.raises(ValueError, match="is titled"):
+        elektrenai.download(
+            january, 31, changing("679", '"main_title"> Antrinių', '"main_title"> Kitų')
+        )
+    with pytest.raises(ValueError, match="isn't under the page of 2027"):
+        elektrenai.download(
+            january,
+            31,
+            lambda url: (
+                serve_2027(url).replace(b">2027 m.</a>", b">2026 m.</a>")
+                if url.endswith("/677")
+                else serve_2027(url)
+            ),
+        )
+
+
+def test_the_day_a_page_was_published_is_no_content():
+    day = '<div class="content_date">2026-12-29</div>'
+    assert elektrenai._Page.read(serve_2027("/677")).loose == []
+    get = changing("677", day, '<div class="content_date">Nuo 2027-02-01</div>')
+    with pytest.raises(ValueError, match="other content: .*'Nuo 2027-02-01'"):
+        elektrenai.download(date(2027, 1, 5), 31, get)
+    # Nor on the pages above, where content of their own leaves the year out.
+    at = '<div class="childlist_cont">'
+    files, warnings = elektrenai.download(
+        date(2026, 12, 31), 31, changing("671", at, "Grafikai" + day + at)
+    )
+    assert [f.year for f, _ in files] == [2026, 2026]
+    assert warnings == [own("2027 m.", "Grafikai")]
+    files, _ = elektrenai.download(date(2026, 12, 31), 31, changing("671", at, day + at))
+    assert [f.year for f, _ in files] == [2026, 2026, 2027, 2027]
+
+
+def test_a_framed_page_of_another_schedule_fails():
+    heading = "<h1>2027 m. mišrių komunalinių atliekų surinkimo grafikai rūšiuojantiems"
+    for other in (
+        heading.replace("2027", "2026"),
+        # The page of the households that don't sort has the days of both.
+        heading.replace("rūšiuojantiems", "atliekų nerūšiuojantiems"),
+        heading.replace("mišrių komunalinių", "rūšiuojamų"),
+    ):
+        with pytest.raises(ValueError, match="a framed page of "):
+            framed("household", None, heading, other)
+    with pytest.raises(ValueError, match="a framed page of "):
+        framed("packaging", None, "<h1>2027 m. rūšiuojamų", "<h1>2027 m. maisto")
+
+
+def test_strict_rows_of_a_framed_page():
+    def setting(**values):
+        return lambda found: found[0].update(values)
+
+    good = [f"{d:02}" for d in (5, 2, 2, 6, 4, 1, 6, 3, 7, 5, 2, 7)]
+    framed("household", setting(days=good))
+    for days, error in (
+        (good[:11], "not twelve months"),
+        ("121212121212", "not twelve months"),
+        ([5, *good[1:]], "not days: 5"),
+        (["5 ir 19", *good[1:]], "not days: '5 ir 19'"),
+        (["05, ", *good[1:]], "not days: '05, '"),
+        ([good[0], "30", *good[2:]], "day 30 of 2027-02"),
+        ([""] * 12, "no dates"),
+        # The days of 2022: weekends in 2027.
+        (["02", "06", "06", "03", "01", "05", "03", "07", "04", "02", "06", "04"], "weekends"),
+    ):
+        with pytest.raises(ValueError, match=error):
+            framed("household", setting(days=days))
+    with pytest.raises(ValueError, match="no dates"):
+        framed("packaging", setting(glass=[""] * 12))
+    # Fields it doesn't have, or has more, or has twice, or no text.
+    for change in (
+        setting(until="2027-06-30"),
+        lambda found: found[0].pop("note"),
+        lambda found: found.insert(0, ["Abromiškių k."]),
+    ):
+        with pytest.raises(ValueError, match="a row of other fields"):
+            framed("household", change)
+    with pytest.raises(ValueError, match="a field twice in one row"):
+        framed("household", None, '"note": ""', '"note": "", "note": "Nevežama."')
+    for change in (setting(name=" "), setting(note=None)):
+        with pytest.raises(ValueError, match="a row without its texts"):
+            framed("household", change)
+    with pytest.raises(ValueError, match="no schedules"):
+        framed("household", lambda found: found.clear())
+    # One place twice: with the same days it is one, with others we can't tell.
+    names = [a.name for a in framed("household", lambda found: found.append(found[0])).areas]
+    assert names == [a.name for a in framed("household").areas]
+    with pytest.raises(ValueError, match="'Abromiškių k.': twice, with other days"):
+        framed("household", lambda found: found.append(found[0] | {"days": good}))
+    # The days are of the months in their order; the rows are JSON, once.
+    with pytest.raises(ValueError, match="months "):
+        framed("household", None, '"Sausis", "Vasaris"', '"Vasaris", "Sausis"')
+    with pytest.raises(ValueError, match="not JSON"):
+        framed("household", None, 'DATA=[{"name"', "DATA=[{name")
+    with pytest.raises(ValueError, match="2 values of DATA"):
+        framed("household", None, "const DATA=", "let DATA=[];DATA=")
+    with pytest.raises(ValueError, match="0 values of DATA"):
+        framed("household", None, "const DATA=", "const ROWS=")
+    # And end there: more rows can follow them in the script.
+    for more in ('.concat([{"name": "Gilučių k."}])', "\n  .slice(5)", " || []"):
+        with pytest.raises(ValueError, match="DATA goes on after its value"):
+            framed("household", None, ", MONTHS=", f"{more}, MONTHS=")
+    # A row of other waste isn't mixed waste.
+    with pytest.raises(ValueError, match="not a schedule of mixed waste: 'Maisto atliekos'"):
+        framed("household", setting(kind="Maisto atliekos"))
+
+
+def test_texts_of_a_framed_page_we_dont_know_are_reported():
+    """Its rows are read, and the warning is new (ScheduleDataNewWarnings): the text may move a
+    pickup."""
+
+    def reported(kind, *change):
+        result = framed(kind, *change)
+        assert len(result.areas) == len(framed(kind).areas)
+        return result.warnings
+
+    def setting(**values):
+        def change(found):
+            for row in found[:3]:
+                row.update(values)
+
+        return change
+
+    notice = "Gruodžio 24 d. išvežimas perkeliamas į 23 d."
+    assert reported("household", setting(note=notice)) == [
+        f"buitiniu: a note we don't read: {notice!r}"
+    ]
+    # Next to one we know.
+    known = "Rūšiuojamų atliekų išvežimas nemokamas."
+    assert reported("packaging", setting(note=f"{known} {notice}")) == [
+        f"antriniu: a note we don't read: {f'{known} {notice}'!r}"
+    ]
+    assert reported("household", setting(kind="Buitinių atliekų grafikas iki birželio")) == [
+        "buitiniu: a schedule we don't know: 'Buitinių atliekų grafikas iki birželio'"
+    ]
+    text = "buitiniu: a text of the framed page we don't read: "
+    for html, said_there in (
+        (f"<p>{notice}</p>", notice),
+        (f"<div><b>Dėmesio!</b> {notice}</div>", f"Dėmesio! {notice}"),
+        ('<img src="/x.png" alt="">', "<img /x.png>"),
+        ('<iframe src="/x.html"></iframe>', "<iframe /x.html>"),
+    ):
+        for at in ("</header>", '<section class="panel">', "<footer>", "<script>"):
+            assert reported("household", None, at, html + at) == [text + repr(said_there)]
+    # A label, a choice or a button of other words, one left open too.
+    for old in ("Ieškoti gyvenvietės", "Pasirinkite gyvenvietę...</option>", "Spausdinti grafiką"):
+        assert reported("household", None, old, notice) == [text + repr(notice)]
+
+
+def test_a_script_we_dont_know_is_reported():
+    """The script draws the page: it can change the rows, or say more than they do."""
+    text = "buitiniu: a script of the framed page we don't know: "
+    found = set()
+    for old, new in (
+        ("const search=", 'DATA[0].days[0]="08";const search='),
+        ("const search=", 'DATA.push({name:"Gilučių k."});const search='),
+        ("const search=", 'const DATA2=[{"name": "Gilučių k."}];const search='),
+        ("</script>", "</script><script>DATA.pop()</script>"),
+        ("'Kontaktai šiai gyvenvietei'", "'Gruodžio 24 d. išvežimas perkeliamas'"),
+    ):
+        result = framed("household", None, old, new)
+        assert len(result.areas) == 13 and len(result.warnings) == 1
+        assert result.warnings[0].startswith(text)
+        found.add(status.normalise(result.warnings[0]))
+    assert len(found) == 5  # each is a new warning, also after another one was acknowledged
+    (warning,) = framed(
+        "household", None, "</body>", '<script src="/x.js"></script></body>'
+    ).warnings
+    assert warning == "buitiniu: a text of the framed page we don't read: '<script /x.js>'"
+    # Its line breaks are no change.
+    assert framed("household", None, "\nfunction fill", "\r\n\nfunction fill").warnings == []
+
+
+def test_the_copy_keeps_the_framed_pages(tmp_path, monkeypatch):
+    today = date(2026, 12, 31)
+    copy = tmp_path / "copy"
+    monkeypatch.setattr(elektrenai.http, "get", serve_2027)
+    assert elektrenai.save_copy(copy, today)
+    index = json.loads((copy / "copy.json").read_text(encoding="utf-8"))
+    household = "frame-data-public-uploads-2026-12-2027_rusiuojantiems.html"
+    packaging = "frame-data-public-uploads-2026-12-kitos.html"
+    assert index["files"][4:] == ["671", "676", "677", household, "679", packaging]
+    # The build from the copy is the build from the pages.
+    january = date(2027, 1, 1)
+    data, warnings = build_2027(january)
+    monkeypatch.setattr(elektrenai, "COPY_DIR", copy)
+    not_the_page = {"569": NOT_THE_PAGE}
+    monkeypatch.setattr(
+        elektrenai.http,
+        "get",
+        lambda url, timeout=0: not_the_page.get(url.rsplit("/", 1)[-1]) or serve_2027(url),
+    )
+    copied, more = build_2027(january, None)
+    assert "used the copy from 2026-12-31" in more[0]
+    assert (copied | {"generatedAt": ""}, more[1:]) == (data | {"generatedAt": ""}, warnings)
+    # So it is where the site answers a framed page alone without it.
+    not_the_page = {"kitos.html": NOT_THE_PAGE}
+    _, warnings = elektrenai.download(today, 31)
+    assert f"unavailable ({FRAMES}/kitos.html: not its page (it answered" in warnings[0]
+
+    # The schedule pages' own markup is no change now; the framed pages' content is.
+    def saved(get):
+        monkeypatch.setattr(elektrenai.http, "get", get)
+        return elektrenai.save_copy(copy, today)
+
+    assert not saved(changing("677", "</body>", "<!-- menu --></body>"))
+    assert saved(changing("kitos.html", '"21", "23"', '"20", "23"'))
+    assert saved(serve_2027)
+    # One the job can't read isn't saved.
+    with pytest.raises(ValueError, match="day 32"):
+        saved(changing("kitos.html", '"21", "23"', '"32", "23"'))
+    assert b'"21", "23"' in (copy / packaging).read_bytes()
+
+
+def test_framed_pages_of_one_name_have_files_of_their_own():
+    names = {
+        snapshot._copy_name(elektrenai._copied_as(url))
+        for url in (
+            f"{FRAMES}/kitos.html",
+            f"{FRAMES.replace('2026', '2027')}/kitos.html",
+            "https://www.eku.lt/page.html",
+            "https://www.eku.lt/2027-m./x/679",
+        )
+    }
+    assert names == {
+        "frame-data-public-uploads-2026-12-kitos.html",
+        "frame-data-public-uploads-2027-12-kitos.html",
+        "frame-page.html",
+        "679",
+    }
 
 
 # --- the places ----------------------------------------------------------------
