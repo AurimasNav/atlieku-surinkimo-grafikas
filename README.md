@@ -88,7 +88,7 @@ municipalities. By publisher:
   PDFs of the company that collects it,
   [UAB "Molėtų švara"](https://www.moletusvara.lt/atlieku-surinkimo-grafikai/).
 - **Skuodas district**: mixed waste, packaging and glass, for private houses, from the spreadsheets
-  of [Skuodo rajono savivaldybė](https://skuodas.lt/atlieku-tvarkymas-ir-surinkimo-grafikai-2025-m/).
+  of [Skuodo rajono savivaldybė](https://skuodas.lt/aktuali-informacija/atlieku-tvarkymas/).
   They give the phone number of UAB "Ekonovus", which collects the waste.
 - **Ukmergė district**: mixed waste, packaging and glass, from the PDFs of the company that
   collects it, UAB "Ukmergės autobusų parkas", on

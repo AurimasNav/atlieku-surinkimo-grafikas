@@ -234,14 +234,16 @@ rows have those days as text instead of dates, with a build warning, and until t
 2026's dates only (`ScheduleDataRunsOut` doesn't count them). Installed apps find `moletu-r/` through
 `regions.json` (below).
 
-`skuodas` is Skuodo r., from the three spreadsheets on the municipality's page (mixed waste,
-packaging, glass), a year at a time. Its own step builds `skuodo-r/`; if it fails, yesterday's
-folder is kept. Next year's file of a kind is read as soon as the page links it; until its year
+`skuodas` is Skuodo r., from the municipality's three spreadsheets (mixed waste, packaging, glass),
+a year at a time. Its page about waste links 2027's, and the post that has 2026's, which is read
+while that page has no file of this year for some kind, and in December none of next year's. Its
+own step builds `skuodo-r/`; if it fails, yesterday's folder is kept. Next year's file of a kind is
+read as soon as a page links it; until its year
 starts, its routes continue this year's whose places they cover. If no newer file is linked
 when a year ends, its routes keep their last dates and the build warns ("no mixed waste schedule
 for 2027 on the page"). Installed apps find `skuodo-r/` through `regions.json` (below).
 skuodas.lt sometimes answers GitHub's runners with a page that links no spreadsheet (HTTP 200;
-in main runs each time with eku.lt, below): the build then reads the copy of the page and its
+in main runs each time with eku.lt, below): the build then reads the copy of the pages and their
 files in `pipeline/data/schedules-skuodo-r/` that the daily refresh takes (as for Kėdainių r.),
 with a build warning that says what the site answered and how old the copy is. A page that
 changed for good (links, but not a spreadsheet of each kind) still fails the build. If the
@@ -514,7 +516,7 @@ for those the rule doesn't watch otherwise (Skuodo r.'s and Elektrėnų sav.'s g
 | Source | What is looked at |
 |---|---|
 | `trakai`, `salcininkai` | the content of their pages on ecoservice.lt |
-| `skuodas` | the post with the schedules, and the site's page that lists each schedule with its year, as next year's may be a new post |
+| `skuodas` | the page about waste, which links the schedules or a post with them (next year's may be a new one), and the post while it is read |
 | `elektrenai` | the list of years, and a later year's pages: one that lists nothing yet is no schedule |
 
 The other sources of `ScheduleDataRunsOut` give no evidence yet, so it fires for them as before:

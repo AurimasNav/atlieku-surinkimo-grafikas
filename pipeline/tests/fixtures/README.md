@@ -211,6 +211,10 @@ it links, downloaded on 2026-11-21 and renamed: `misrios-2026.xls` is "cia-1.xls
 a legacy Excel workbook), `pakuotes-2026.xlsx` "cia.xlsx" (packaging) and `stiklo-2026.xlsx`
 "cia-2.xlsx" (glass) (`test_skuodas.COPIES`). With the Address Register extract for Skuodo r. of
 the same day.
+`atliekos-2027.html` is the site's page about waste
+(<https://skuodas.lt/aktuali-informacija/atlieku-tvarkymas/>) of 2026-12-31, with 2027's
+spreadsheets, `misrios-2027.xls`, `pakuotes-2027.xlsx` and `stiklo-2027.xlsx`, downloaded the same
+day and renamed (`test_skuodas.COPIES_2027`).
 
 `ukmerge/` has the mixed waste page of the Ukmergės r. municipality at
 <https://www.ukmerge.lt/misrios-komunalines-atliekos/> and the four 2026 PDFs of UAB "Ukmergės
