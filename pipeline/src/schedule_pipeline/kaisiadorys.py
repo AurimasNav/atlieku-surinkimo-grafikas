@@ -69,12 +69,14 @@ of its own (the app doesn't ask for the street); only the streets with other dat
 Strict to the row's eldership: a village the row's eldership hasn't ("Mičiūnų k." of Paparčių)
 is a warning, as is a garden community without an eldership (SB „Marios“) and a street
 Kaišiadorys hasn't. Rows that aren't homes (cemeteries, the shared semi-underground containers)
-are left out, with one warning that names them. A place two rows name the same way gets one of
-them if their dates are the same ("Vaidžionys" and "Vadžionių k."); with other dates the app
-asks which, and a warning says so. Rows of one name and eldership are one row with the dates of
-both (Kaišiadorys has some streets twice). So are rows that write a street of Kaišiadorys
-without the initial the register gives it ("Kudirkos g." for V. Kudirkos g.) next to rows that
-write it out, when each kind's dates of the one are among the other's (same_street).
+are left out, with a warning each. Rows of one name and eldership are one row with the dates of
+both (Kaišiadorys has some streets twice). So are rows that write one village in two ways
+("Lomeniai" and "Lomenių k.", "Vadžionių k." and "Vaidžionys"; same_village) or a street of
+Kaišiadorys without the initial the register gives it ("Kudirkos g." for V. Kudirkos g.;
+same_street), when each kind's dates of the one are among the other's: a village on two glass
+routes has a row with both routes' days and one with a route's, and the app can't ask which of
+two spellings of the village a house is in. With days of its own in both rows (Zauliškių and
+Ziauliškių k.: packaging on other Tuesdays) both stay: the app asks which, and a warning says so.
 
 A day of the data that doesn't exist in its month (day 119 of January, 30 February, a day that
 isn't a whole number, null) is the provider's typo: that date is left out of its row, with a
@@ -511,8 +513,10 @@ def parse_file(source: SourceFile, content: bytes) -> ParseResult:
             + impossible[0]
         )
     warnings += impossible
-    if not_homes and source.first:
-        warnings.append("rows that aren't homes left out: " + "; ".join(sorted(set(not_homes))))
+    # A warning each: next year's answer gets them one by one, and in one list each new state of
+    # it would be a new warning (status.normalise).
+    if source.first:
+        warnings += [f"not a row of homes; left out: {where}" for where in sorted(set(not_homes))]
     return ParseResult(areas, warnings)
 
 
@@ -805,6 +809,54 @@ def twice(areas: list[Area], registry: Registry) -> list[str]:
     ]
 
 
+def _one_schedule(mine: list[Area], theirs: list[Area]) -> bool:
+    """Whether the rows of two names say nothing against each other: they have a kind in common,
+    and each such kind's dates of the one are among the other's."""
+
+    def dates(areas: list[Area]) -> dict[Kind, set[date]]:
+        by_kind: dict[Kind, set[date]] = defaultdict(set)
+        for area in areas:
+            by_kind[area.kind] |= area.dates
+        return by_kind
+
+    a, b = dates(mine), dates(theirs)
+    both = a.keys() & b.keys()
+    return bool(both) and all(a[kind] <= b[kind] or b[kind] <= a[kind] for kind in both)
+
+
+def same_village(parsed: list[tuple[SourceFile, ParseResult]], registry: Registry) -> None:
+    """Rows that name one village of their eldership, the whole of it and nothing else, in two
+    ways ("Lomeniai" and "Lomenių k.") take one name, the register's if a row has it, so they are
+    one row with the dates of both (build.merge_areas), as rows of one name are: when nothing in
+    the one is against the other (_one_schedule). The village has a glass route's days in the one
+    row and two routes' in the other; asked "Lomeniai or Lomenių k.?", nobody could tell. With
+    days of their own both stay, and the app asks which (twice)."""
+    reader = Rows(Index(registry), PROVIDER, defaultdict(dict))
+    named: dict[int, dict[str, list[Area]]] = defaultdict(lambda: defaultdict(list))
+    villages: dict[int, Settlement] = {}
+    for _, result in parsed:
+        for area in result.areas:
+            found, unknown = reader.read(area)
+            if len(found) != 1 or unknown:
+                continue
+            ((settlement, clause),) = found
+            if clause.streets is not None or clause.excluded or clause.fallback:
+                continue
+            villages[settlement.code] = settlement
+            named[settlement.code][area.name].append(area)
+    for code, rows in named.items():
+        village = villages[code]
+        spellings = [fold(f"{village.genitive} {village.abbr}"), fold(village.name)]
+        first, *others = sorted(
+            rows, key=lambda n: spellings.index(fold(n)) if fold(n) in spellings else 2
+        )
+        for name in others:
+            if _one_schedule(rows[name], rows[first]):
+                for area in rows[name]:
+                    area.name = first
+                rows[first] += rows[name]
+
+
 def same_street(parsed: list[tuple[SourceFile, ParseResult]], registry: Registry) -> None:
     """Rows of Kaišiadorys that write one of its streets without the initial the register gives
     it ("Kudirkos g." for V. Kudirkos g.) take the name of the rows that write it out, so they
@@ -821,13 +873,6 @@ def same_street(parsed: list[tuple[SourceFile, ParseResult]], registry: Registry
             if area.district == TOWN_ELDERSHIP:
                 rows[area.name].append(area)
     names = {fold(name): name for name in rows}
-
-    def dates(areas: list[Area]) -> dict[Kind, set[date]]:
-        by_kind: dict[Kind, set[date]] = defaultdict(set)
-        for area in areas:
-            by_kind[area.kind] |= area.dates
-        return by_kind
-
     for name, areas in list(rows.items()):
         keys = typed_streets(name, town)
         if len(keys) != 1:
@@ -838,8 +883,7 @@ def same_street(parsed: list[tuple[SourceFile, ParseResult]], registry: Registry
         full = names.get(label)
         if not full or not initials or any(len(word) != 1 for word in initials):
             continue
-        mine, theirs = dates(areas), dates(rows[full])
-        if all(mine[k] <= theirs[k] or theirs[k] <= mine[k] for k in mine.keys() & theirs.keys()):
+        if _one_schedule(areas, rows[full]):
             for area in areas:
                 area.name = full
 
@@ -847,11 +891,12 @@ def same_street(parsed: list[tuple[SourceFile, ParseResult]], registry: Registry
 def combine(
     parsed: list[tuple[SourceFile, ParseResult]], registry: Registry, today: date
 ) -> list[str]:
-    """Gives the rows of a street written without its initial the name of the rows that write
-    it out (same_street). Warns about the places rows of the newest year with other dates name
-    the same way, with the dates the build keeps (the daily job's 31 days). Rows of one name of
-    every year are one (build.merge_areas)."""
+    """Gives the rows of a street written without its initial, and of a village written in two
+    ways, one name (same_street, same_village). Warns about the places rows of the newest year
+    with other dates name the same way, with the dates the build keeps (the daily job's 31 days).
+    Rows of one name of every year are one (build.merge_areas)."""
     same_street(parsed, registry)
+    same_village(parsed, registry)
     current = build.current_rows(parsed, today)
     areas = [replace(a, dates=set(a.dates)) for _, r in parsed for a in r.areas]
     areas = build.drop_old_dates(build.merge_areas(areas), today - timedelta(KEEP_DAYS), current)

@@ -146,9 +146,14 @@ def test_the_rows():
     assert [r.warnings for r in results[1:]] == [[], [], []]
     result = results[0]
     assert result.warnings == [
-        "rows that aren't homes left out: Nemaitonių kapinės (Nemaitonių sen.); Palomenės "
-        "kapinės (Palomenės sen.); Paparčių kapinės (Paparčių sen.); Pusiau požeminiai mišrių "
-        "atliekų konteineriai; Žaslių kapinės (Žaslių sen.)"
+        f"not a row of homes; left out: {name}"
+        for name in (
+            "Nemaitonių kapinės (Nemaitonių sen.)",
+            "Palomenės kapinės (Palomenės sen.)",
+            "Paparčių kapinės (Paparčių sen.)",
+            "Pusiau požeminiai mišrių atliekų konteineriai",
+            "Žaslių kapinės (Žaslių sen.)",
+        )
     ]
     navasodai = [a for r in results for a in r.areas if a.name == "Navasodų k."]
     assert {a.kind for a in navasodai} == {"household", "packaging", "glass", "green"}
@@ -164,6 +169,24 @@ def test_the_rows():
         kaisiadorys.Year(2026, kaisiadorys.PAGE_URL), json.dumps(data).encode()
     )
     assert result.warnings[0] == "waste type „Didžiosios atliekos“ isn't read"
+
+
+def test_next_years_cemeteries_arent_new_warnings():
+    """Next year's answer gets its cemeteries one by one: each is known from this year's, and
+    only one no answer had is new."""
+    (this_year, *_) = parse_year(DATA)
+    known = {status.normalise(w) for w in this_year.warnings}
+    answer = json.loads(DATA_2027)
+    (next_year,) = parse_year(json.dumps(answer).encode(), 2027)
+    cemeteries = [w for w in next_year.warnings if "kapinės" in w]
+    assert len(cemeteries) == 2 and status.new_warnings(cemeteries, known) == []
+    location = next(loc for loc in answer["data"]["locations"] if "Paparčių kapinės" in loc["name"])
+    location["name"] = "Žiežmarių kapinės"
+    answer["data"]["schedules"][str(location["id"])] = {"4": {"1": [27]}}
+    (next_year,) = parse_year(json.dumps(answer).encode(), 2027)
+    assert status.new_warnings([w for w in next_year.warnings if "kapinės" in w], known) == [
+        "not a row of homes; left out: Žiežmarių kapinės (Paparčių sen.)"
+    ]
 
 
 # --- days that don't exist -----------------------------------------------------------
@@ -196,8 +219,8 @@ def test_a_day_that_doesnt_exist_is_left_out_with_a_warning():
     result = packaging_2027()
     assert result.warnings == [
         TYPO,
-        "rows that aren't homes left out: Nemaitonių kapinės (Nemaitonių sen.); Palomenės "
-        "kapinės (Palomenės sen.)",
+        "not a row of homes; left out: Nemaitonių kapinės (Nemaitonių sen.)",
+        "not a row of homes; left out: Palomenės kapinės (Palomenės sen.)",
     ]
     assert len(result.areas) == 241
     (vladipolis,) = [a for a in result.areas if a.name == "Vladipolio k."]
@@ -455,8 +478,9 @@ def test_counts(built):
     kinds = {}
     for area in data["areas"]:
         kinds[area["kind"]] = kinds.get(area["kind"], 0) + 1
-    # One row less of each of the data's kinds: "Kudirkos g." is V. Kudirkos g.'s.
-    assert kinds == {"household": 379, "packaging": 377, "glass": 377, "green": 187, "food": 10}
+    # Eight rows less of the data's kinds: "Kudirkos g." is V. Kudirkos g.'s, and seven villages
+    # are written in two ways (none of the seven has green waste).
+    assert kinds == {"household": 372, "packaging": 370, "glass": 370, "green": 187, "food": 10}
     assert data["coverage"]["household"] == {"from": "2026-10-27", "to": "2026-12-31"}
     assert data["coverage"]["green"] == {"from": "2026-12-16", "to": "2026-12-24"}
     unlinked = sorted({w.split(": ", 2)[2] for w in warnings if w.startswith("not linked")})
@@ -493,8 +517,8 @@ def test_villages_towns_and_typos(built):
     assert rows(data, place(data, "Žiežmariai", "m.")) == ["Žiežmarių miestas"]
     assert rows(data, place(data, "Rumšiškės", "mstl.")) == ["Rumšiškių miestelis"]
     # Typos and the nominative: one village of the eldership that close. "Vaidžionys" and
-    # "Vadžionių k." have the same dates: one of them.
-    assert rows(data, place(data, "Vaidžionys")) == ["Vadžionių k."]
+    # "Vadžionių k." have the same dates: one row, with the register's name.
+    assert rows(data, place(data, "Vaidžionys")) == ["Vaidžionys"]
     assert rows(data, place(data, "Anuprava"), "packaging") == ["Anupravos k"]
     assert rows(data, place(data, "Anglininkai")) == ["Anglininkų k."]
     # "Mankuviškių k.": both numbered villages; Mankuviškės I also has a row of its own.
@@ -556,13 +580,96 @@ def test_a_street_written_without_its_initial_is_the_street(built):
     ]
 
 
+# The locations of the data's two rows of a village of Kruonio and of one of Palomenės.
+ANGLININKAI, ANGLINIKAI = "1145", "1439"
+LOMENIU, LOMENIAI = "1184", "1419"
+
+
+def built_with(change):
+    """The data as on TODAY, its schedules `change`d first (in place)."""
+    answer = json.loads(DATA)
+    change(answer["data"]["schedules"])
+    content = json.dumps(answer).encode()
+    files = [
+        (kaisiadorys.Year(2026, kaisiadorys.PAGE_URL, kind, kind == "household"), content)
+        for kind in ("household", "packaging", "glass", "green")
+    ]
+    registry = Registry.load(FIXTURES / REGISTRY)
+    return build_dataset(files, registry, TODAY, 31, kaisiadorys.SOURCE)
+
+
+def test_a_village_written_in_two_ways_is_one_row(built):
+    """Anglininkų k. has the days of one glass route, Anglinikų k. (a typo) those of it and of
+    another, and both the same other days: one row with every day, and nothing to ask."""
+    _, _, data, warnings = built
+    schedules = json.loads(DATA)["data"]["schedules"]
+    one, both = schedules[ANGLININKAI]["3"], schedules[ANGLINIKAI]["3"]
+    assert one == {"4": [9], "7": [9], "10": [8]}
+    assert both == {**one, "6": [4], "9": [3], "12": [3]}
+    village = place(data, "Anglininkai")
+    for kind in ("household", "packaging", "glass"):
+        assert rows(data, village, kind) == ["Anglininkų k."]
+    glass = next(a for a in data["areas"] if a["id"] == village["schedule"]["glass"]["area"])
+    assert glass["dates"] == ["2026-12-03"]
+    assert not [w for w in warnings if w.startswith("Anglininkai")]
+    # A village named without its type takes the name with it.
+    assert rows(data, place(data, "Lomeniai"), "glass") == ["Lomenių k."]
+
+
+def test_a_village_whose_two_rows_differ_is_asked_about():
+    """With a day of its own in each row, of any kind, they are two routes of the village: both
+    stay, in every kind whose days differ."""
+
+    def change(schedules):
+        schedules[LOMENIU]["3"] = {"12": [10]}
+        schedules[LOMENIAI]["3"] = {"12": [10, 17]}
+        schedules[LOMENIU]["4"] = {"12": [2]}
+        schedules[LOMENIAI]["4"] = {"12": [9]}
+
+    data, warnings = built_with(change)
+    village = place(data, "Lomeniai")
+    for kind in ("packaging", "glass"):
+        assert sorted(rows(data, village, kind)) == ["Lomeniai", "Lomenių k."]
+        assert f"Lomeniai k. (Palomenės sen.) is named by 2 {kind} rows: Lomeniai; Lomenių k." in (
+            warnings
+        )
+    # Their mixed waste has the same days: one of the rows, as ever.
+    assert len(rows(data, village)) == 1
+
+
+def test_a_row_of_more_or_less_than_the_village_stays_its_own():
+    """A row of two numbered villages, or of a village without some of its streets, isn't another
+    spelling of the village, even if its days are among the other row's."""
+    (mankuviskes, first), (uztakai, but_a_street) = ("1169", "1269"), ("1005", "1560")
+
+    def change(schedules):
+        for more, less in ((mankuviskes, first), (uztakai, but_a_street)):
+            schedules[more] = {"3": {"12": [10, 17]}}
+            schedules[less] = {"3": {"12": [10]}}
+
+    data, _ = built_with(change)
+    assert rows(data, place(data, "Mankuviškės II"), "glass") == ["Mankuviškių k."]
+    assert sorted(rows(data, place(data, "Mankuviškės I"), "glass")) == [
+        "Mankuviškių I k.",
+        "Mankuviškių k.",
+    ]
+    assert {a["name"] for a in data["areas"] if a["name"].startswith("Užtakų k.")} >= {
+        "Užtakų k.",
+        "Užtakų k. (išskyrus Nedėjos g.).",
+    }
+
+
 def test_a_place_named_by_two_rows_is_reported(built):
     _, _, _, warnings = built
-    assert (
-        "Anglininkai k. (Kruonio sen.) is named by 2 glass rows: Anglinikų k.; Anglininkų k."
-        in (warnings)
+    # Rows of other places too ("Mankuviškių k." is also Mankuviškės II) or of parts of a
+    # village aren't two spellings of one.
+    assert "Mankuviškės I k. (Kruonio sen.) is named by 2 glass rows: Mankuviškių I k.; " in (
+        "\n".join(warnings)
     )
-    assert sum(1 for w in warnings if " is named by " in w) == 11
+    assert "Užtakai k. (Rumšiškių sen.) is named by 2 glass rows: Užtakų k.; Užtakų k. (iš" in (
+        "\n".join(warnings)
+    )
+    assert sum(1 for w in warnings if " is named by " in w) == 7
 
 
 def test_the_food_waste_places(built):
