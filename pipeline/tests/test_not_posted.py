@@ -8,7 +8,7 @@ import pytest
 import test_elektrenai as eku
 from test_parsers import fixture
 
-from schedule_pipeline import build, ecoservice, elektrenai, not_posted, skuodas, status
+from schedule_pipeline import build, ecoservice, elektrenai, http, not_posted, skuodas, status
 from schedule_pipeline.model import Area, ParseResult, SourceFile
 
 PAGE = "https://ecoservice.lt/trakugrafikai/"
@@ -41,6 +41,7 @@ def test_a_page_with_nothing_but_what_is_read():
 
 
 UPLOADS = "https://ecoservice.lt/wp-content/uploads"
+BEFORE = "atliekų surinkimo grafikas"  # the last words of Trakų r.'s page
 
 
 @pytest.mark.parametrize(
@@ -59,11 +60,46 @@ UPLOADS = "https://ecoservice.lt/wp-content/uploads"
             '<a href="grafikas-2027/">Peržiūrėti</a>',
             "a link 'Peržiūrėti' (grafikas-2027); it names a later year",
         ),
-        # One link in two parts.
+        # One link in two parts, and one year in two elements.
         (
-            '<a href="/naujas/">20</a><a href="/naujas/">27 m.</a><a href="/kitas/">2027</a>',
-            "a link '2027' (kitas); it names a later year",
+            '<a href="/naujas/">Grafikas</a><a href="/naujas/">2027 m.</a>',
+            "a link 'Grafikas 2027 m.' (naujas); it names a later year",
         ),
+        ('<a href="/kitas/">20<b>27</b> m.</a>', "a link '2027 m.' (kitas); it names a later year"),
+        (
+            "<p>Sausis, 20<b>27</b> m.</p>",
+            f"a text '{BEFORE} Sausis, 2027 m.'; it names a later year",
+        ),
+        # Links without an address of their own: what a page opens on the spot.
+        (
+            '<a data-toggle="collapse">2027 m.</a>',
+            f"a text 'stiklo {BEFORE} 2027 m.'; it names a later year",
+        ),
+        (
+            '<a href="#g27">2027 m.</a>',
+            f"a text 'stiklo {BEFORE} 2027 m.'; it names a later year",
+        ),
+        (
+            '<a href="javascript:void(0)">2027 m.</a>',
+            f"a text 'stiklo {BEFORE} 2027 m.'; it names a later year",
+        ),
+        # Documents that a script opens, and pictures that one loads.
+        (
+            '<a data-href="/a/2027.pdf">Grafikas</a>',
+            "a document '' (2027.pdf); it names a later year",
+        ),
+        ("<button onclick=\"window.open('/a/T.pdf')\">Grafikas</button>", "a document '' (T.pdf)"),
+        ('<select><option value="/a/T.xlsx">Trakai</option></select>', "a document '' (T.xlsx)"),
+        (
+            '<img src="data:image/svg+xml;base64,AAAA" data-src="/a/T.jpg" alt="Grafikas">',
+            "an image 'Grafikas' (T.jpg)",
+        ),
+        # A link that says nothing about schedules.
+        (
+            '<a href="https://drive.example.com/d/1AbC/view">Atsisiųsti</a>',
+            "a link 'Atsisiųsti' (view)",
+        ),
+        ('<a href="/?wpdmdl=1234">Atsisiųsti</a>', "a link 'Atsisiųsti'"),
         ('<img src="skenuota-2027.jpg">', "an image '' (skenuota-2027.jpg); it names a later year"),
         (
             "<p>2027 metų grafikas bus paskelbtas sausį.</p>",
@@ -91,10 +127,9 @@ def test_what_isnt_read_is_reported(added, warning):
 def test_what_is_no_schedule_isnt_reported():
     html = page("trakai")
     for added in (
-        '<a href="mailto:info@ecoservice.lt">2027 m. grafikas</a>',
+        '<a href="mailto:info@ecoservice.lt">info@ecoservice.lt</a>',
         '<a href="tel:+37060000000">Skambinkite</a>',
         '<a href="#virsus">Į viršų</a>',
-        '<a href="/kontaktai/">Kontaktai</a>',
         '<img src="data:image/svg+xml;base64,2027">',
         "<script>var expires = '2027-12-31';</script><style>.y2027 {}</style>",
         # Years before the next one, and other numbers.
@@ -109,6 +144,13 @@ def test_what_is_no_schedule_isnt_reported():
     # Next year's schedule is read: its year is no later one.
     read = html.replace("</main>", f'<a href="{UPLOADS}/Traku-2027.pdf">2027 m.</a></main>')
     assert swept(read, [FILE, f"{UPLOADS}/Traku-2027.pdf"], latest=2027) == not_posted.Found()
+
+
+def test_a_stray_end_tag_in_a_table_ends_nothing_around_it():
+    html = """<div class="entry-content"><table><tr><td>Sausis</div></td></tr></table>
+    <a href="/nauji.pdf">Grafikas</a></div><a href="/kitas.pdf">Kitas</a>"""
+    found = swept(html, content=not_posted.Content("div", "entry-content"))
+    assert found.warnings == ["on the page and not read: a document 'Grafikas' (nauji.pdf)"]
 
 
 def test_a_page_without_its_content_shows_nothing():
@@ -154,8 +196,8 @@ LIST = f"""<html><body><nav><a href="/keliai/">Kelių eilė 2025–2027 metų</a
 <main><article><div class="entry-content"><ul>
 <li><a href="{POST}">Skuodo rajono mišrių komunalinių atliekų surinkimo grafikas 2026 m.</a></li>
 <li><a href="{POST}">Skuodo rajono stiklo pakuočių atliekų surinkimo grafikas 2026 m.</a></li>
-<li><a href="/didieji/">Didelių gabaritų atliekų surinkimo grafikas 2025 m.</a></li></ul>
-<p>Skuodo rajono savivaldybės atliekų prevencijos ir tvarkymo 2021–2027 m. planas</p>
+<li><a href="/didieji/">Didelių gabaritų atliekų surinkimas apvažiavimo būdu</a></li></ul>
+<p>Skuodo rajono atliekų surinkimo grafikai ir tvarkymo 2021–2027 m. planas</p>
 </div></article></main></body></html>"""
 COPIES = {"cia-1.xls": "misrios-2026.xls", "cia.xlsx": "pakuotes-2026.xlsx"}
 
@@ -184,6 +226,37 @@ def serve_skuodas(listed=LIST, post=None):
             False,
             [f"on {skuodas.LIST_URL} and not read: 'Grafikas 2027 m.' (nauji)"],
         ),
+        # The same, its year next to the link, in the sentence around it, or not said at all.
+        (
+            LIST.replace("</ul>", '<li>2027 m. <a href="/nauji/">Išvežimo grafikas</a></li></ul>'),
+            False,
+            [
+                f"on {skuodas.LIST_URL} and not read: 'Išvežimo grafikas' (nauji)",
+                f"on {skuodas.LIST_URL} and not read: 'gabaritų atliekų surinkimas apvažiavimo"
+                " būdu 2027 m. Išvežimo grafikas"
+                " Skuodo rajono'",
+            ],
+        ),
+        (
+            LIST.replace("</ul>", '<li>Grafiką 2027 m. rasite <a href="/n/">čia</a></li></ul>'),
+            False,
+            [
+                f"on {skuodas.LIST_URL} and not read: 'atliekų surinkimas apvažiavimo būdu"
+                " Grafiką 2027 m."
+                " rasite čia Skuodo rajono'"
+            ],
+        ),
+        (
+            LIST.replace("</ul>", '<li><a href="/nauji/">Surinkimas 2027 m.</a></li></ul>'),
+            False,
+            [f"on {skuodas.LIST_URL} and not read: 'Surinkimas 2027 m.' (nauji)"],
+        ),
+        # A warning nobody has checked, so status.py withholds the evidence.
+        (
+            LIST.replace("</ul>", '<li><a href="/nauji/">Surinkimo grafikai</a></li></ul>'),
+            True,
+            [f"on {skuodas.LIST_URL} and not read: 'Surinkimo grafikai' (nauji)"],
+        ),
         # This year's in another post than the one that is read.
         (
             LIST.replace("</ul>", '<li><a href="/nauji/">Grafikas 2026 m.</a></li></ul>'),
@@ -194,13 +267,54 @@ def serve_skuodas(listed=LIST, post=None):
         (None, False, []),
         ("<html><body>Atsiprašome</body></html>", False, []),
     ],
-    ids=["nothing", "a new post", "another post", "no answer", "another page"],
+    ids=[
+        "nothing",
+        "a new post",
+        "next to it",
+        "around it",
+        "no grafikas",
+        "no year",
+        "another post",
+        "no answer",
+        "another page",
+    ],
 )
 def test_skuodas(monkeypatch, listed, marked, warnings):
     monkeypatch.setattr(skuodas.http, "get", serve_skuodas(listed))
     files, said = skuodas.download(date(2026, 12, 31), 31)
     assert [f.swept for f, _ in files] == [marked] * 3
     assert said == warnings
+
+
+def next_years(post, *links):
+    """The post with links of next year's schedules, first."""
+    at = '<div class="entry-content">'
+    assert post.count(at) == 1
+    added = "".join(
+        f'<p>2027 m. {what} atliekų surinkimo grafiką rasite <a href="{url}">čia</a></p>'
+        for what, url in links
+    )
+    return post.replace(at, at + added)
+
+
+def test_skuodas_reads_one_of_next_years_and_not_another(monkeypatch):
+    """Its files come on different days. With packaging of 2027 read, 2027 is no later year."""
+    post = fixture("skuodas/page.html").decode("utf-8")
+    packaging = (
+        "pakuočių (išskyrus stiklo)",
+        "https://skuodas.lt/wp-content/uploads/cia.xlsx?2027",
+    )
+    mixed = ("mišrių komunalinių", "https://docs.example.com/spreadsheets/d/1AbC/edit")
+    for links, marked in (((packaging,), True), ((packaging, mixed), False)):
+        html = next_years(post, *links)
+        monkeypatch.setattr(skuodas.http, "get", serve_skuodas(post=html.encode()))
+        files, warnings = skuodas.download(date(2026, 12, 31), 31)
+        assert {f.year for f, _ in files if f.kind == "packaging"} == {2026, 2027}
+        found = [w for w in warnings if "not read" in w]
+        assert found == ([] if marked else ["on the page and not read: a link 'čia' (edit)"])
+        # In January the files of 2026 that are linked next to 2027's are still known ones.
+        files, later = skuodas.download(date(2027, 1, 5), 31)
+        assert [w for w in later if "not read" in w] == found
 
 
 def test_skuodas_reports_a_pdf_in_the_post(monkeypatch):
@@ -260,6 +374,9 @@ def test_a_site_copy_shows_nothing(monkeypatch):
         files, warnings = download(date(2026, 12, 31), 31)
         assert status.used_the_copy(warnings[0])
         assert files and not any(f.swept for f, _ in files)
+        # Nor is it new, on such a day in January, that the copy has no schedule of the year.
+        _, january = download(date(2028, 1, 5), 31)
+        assert not any(map(not_posted.waiting, january))
 
 
 # --- what is published -------------------------------------------------------------------
@@ -294,8 +411,8 @@ def part(built, **more):
 
 
 def published(tmp_path, built, texts=(), kinds=("household",)):
-    """The data, and the source's part of status.json and the evidence in metrics.txt as the daily
-    job's command writes them."""
+    """The data, and the source's part of status.json, its new warnings and the evidence in
+    metrics.txt as the daily job's command writes them."""
     data = build.merge_parts(
         [(skuodas.PROVIDER, part(built, warningTexts=list(texts), notPosted=list(kinds)))]
     )
@@ -305,11 +422,13 @@ def published(tmp_path, built, texts=(), kinds=("household",)):
     known = tmp_path / "known.json"
     known.write_text(json.dumps({"skuodas": ["on the page and not read: an image '' (logo.png)"]}))
     assert status.main(["--site", str(tmp_path), "--known", str(known)]) == 0
-    numbers = json.loads((tmp_path / "status.json").read_text(encoding="utf-8"))
-    assert status.collect(tmp_path, status.load_known(known))["sources"] == numbers["sources"]
+    numbers = json.loads((tmp_path / "status.json").read_text(encoding="utf-8"))["sources"]
+    assert status.collect(tmp_path, status.load_known(known))["sources"] == numbers
+    report = json.loads((tmp_path / "warnings.json").read_text(encoding="utf-8"))["sources"]
+    assert len(report["skuodas"]["new"]) == numbers["skuodas"]["newWarnings"]
     metrics = (tmp_path / "metrics.txt").read_text(encoding="utf-8").splitlines()
     evidence = [x for x in metrics if x.startswith("siuksliaveze_data_not_posted{")]
-    return data, numbers["sources"]["skuodas"], evidence
+    return data, numbers["skuodas"], evidence
 
 
 def test_the_evidence_is_this_runs(tmp_path):
@@ -317,8 +436,9 @@ def test_the_evidence_is_this_runs(tmp_path):
     data, numbers, evidence = published(tmp_path, now)
     assert numbers["notPosted"] == ["household"]
     assert evidence == ['siuksliaveze_data_not_posted{source="skuodas",kind="household"} 1']
-    # A part kept from an earlier build: by the build itself, or its folder as it was published.
-    assert "notPosted" not in build.published_part(data, skuodas.PROVIDER)
+    # A part kept from an earlier build has the time of that build, as its folder published again.
+    kept = build.published_part(data, skuodas.PROVIDER)
+    assert kept["generatedAt"] == now.isoformat(timespec="seconds")
     _, numbers, evidence = published(tmp_path, now - timedelta(hours=3))
     assert "notPosted" not in numbers and evidence == []
 
@@ -332,3 +452,32 @@ def test_a_warning_nobody_has_checked_withholds_the_evidence(tmp_path):
     _, numbers, evidence = published(tmp_path, now, [known, new])
     assert numbers["newWarnings"] == 1
     assert "notPosted" not in numbers and evidence == []
+
+
+@pytest.mark.parametrize("today", [date(2026, 12, 31), date(2027, 1, 1), date(2027, 1, 28)])
+def test_the_evidence_lasts_into_the_year(tmp_path, monkeypatch, today):
+    """From 1 January the builds warn that the year's schedule isn't on the page: that is what
+    the evidence says, not a new warning that withholds it."""
+    sites = {"skuodas.lt": serve_skuodas(), "ecoservice.lt": serve_ecoservice(page("trakai"))}
+    monkeypatch.setattr(http, "get", lambda url, timeout=0: sites[url.split("/")[2]](url))
+    now = datetime.now(UTC)
+    for download, missing in (
+        (skuodas.download, 3),
+        (lambda *args: ecoservice.download(ecoservice.TRAKAI, *args), 1),
+        # Elektrėnų sav.: next year's page lists bulky waste alone, or there is none.
+        (lambda *args: elektrenai.download(*args, eku.serve_december), None),
+        (lambda *args: elektrenai.download(*args, eku.serve), None),
+    ):
+        files, warnings = download(today, 31)
+        assert all(f.swept for f, _ in files) and all(map(not_posted.waiting, warnings))
+        if missing is not None:
+            assert len(warnings) == (missing if today.year == 2027 else 0)
+        _, numbers, evidence = published(tmp_path, now, warnings)
+        assert numbers["newWarnings"] == 0 and len(evidence) == 1
+        assert numbers["warnings"] == len(warnings)
+        # A failed build that day publishes the part again: no evidence, and nothing new either.
+        _, numbers, evidence = published(tmp_path, now - timedelta(hours=20), warnings)
+        assert numbers["newWarnings"] == 0 and evidence == []
+        # Without evidence they are new, as for any source.
+        _, numbers, evidence = published(tmp_path, now, warnings, kinds=())
+        assert numbers["newWarnings"] == len(warnings) and evidence == []

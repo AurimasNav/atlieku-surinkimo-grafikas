@@ -341,15 +341,15 @@ def _look_for_more(
     pages than asked for: no list, or one without the schedules, shows nothing, and isn't worth
     a warning."""
     latest = max(file.year for file, _ in files)
-    read = [file.url for file, _ in files]
     html = page.decode("utf-8", errors="replace")
-    found = not_posted.sweep(html, PAGE_URL, read, CONTENT, latest)
+    linked = [file.url for file in find_files(html)[0]]
+    found = not_posted.sweep(html, PAGE_URL, linked, CONTENT, latest)
     try:
         listed = get(LIST_URL).decode("utf-8", errors="replace")
+        more = not_posted.schedule_links(listed, LIST_URL, [PAGE_URL], CONTENT, latest)
     except OSError as error:
         print(f"{LIST_URL}: {error}", file=sys.stderr)
-        return files, found.warnings
-    more = not_posted.schedule_links(listed, LIST_URL, [PAGE_URL], CONTENT, latest)
+        more = not_posted.Found(later=True)
     found = not_posted.Found(found.warnings + more.warnings, found.later or more.later)
     return not_posted.mark(files, found), found.warnings
 
@@ -374,7 +374,8 @@ def download(today: date, keep_days: int) -> tuple[list[tuple[SourceFile, bytes]
         files, warnings = _download(today, partial(snapshot.site_copy, COPY_DIR))
         note = snapshot.site_copy_note(PAGE_URL, error, COPY_DIR, today)
         print(note, file=sys.stderr)
-        return files, [note, *warnings]
+        # The copy says nothing of what the site has today.
+        return files, [note, *(w for w in warnings if not not_posted.waiting(w))]
 
 
 def save_copy(folder: Path | None = None, today: date | None = None) -> bool:

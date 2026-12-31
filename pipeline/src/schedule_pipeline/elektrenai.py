@@ -546,7 +546,7 @@ def download(
         files = [(replace(file, swept=False), content) for file, content in files]
         note = snapshot.site_copy_note(START_URL, error, COPY_DIR, today)
         print(note, file=sys.stderr)
-        return files, [note, *warnings]
+        return files, [note, *(w for w in warnings if not not_posted.waiting(w))]
 
 
 def _download(

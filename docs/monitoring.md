@@ -486,22 +486,30 @@ that is one problem, so only `ScheduleDataNotPublished` fires, not an alert per 
 When a schedule's dates run out, the next period is either posted and not read, which someone must
 fix, or not posted, and then there is nothing to do but wait. A build that reads the provider's own
 page goes through the rest of the page's content too (`pipeline/src/schedule_pipeline/not_posted.py`):
-every link to a document, image and frame, every link that says schedule, and every link or text
-that names a year after the last one read. Menus, footers and scripts aren't content.
+every link, document, image and frame, whatever it is called, and every text that names a year
+after the last one read. Menus, footers and scripts aren't content.
 
 - **Nothing of the kind:** the waste types of its files get `siuksliaveze_data_not_posted`
   (`notPosted` in `status.json`), and `ScheduleDataRunsOut` waits.
 - **A later year is named:** no evidence, so `ScheduleDataRunsOut` fires as it would without it, and
   the text is a build warning.
-- **Something else that isn't read** (a new document, a picture): a build warning. A source with a
+- **Something else that isn't read** (a new link, a picture): a build warning. A source with a
   warning `known-warnings.json` doesn't list has no evidence, and `ScheduleDataNewWarnings` fires
   the same day. Acknowledge what is no schedule, as any warning.
 
+From 1 January the builds also warn that the year's schedule isn't on the page ("no household
+schedule for 2027 on the page"). Next to the evidence that is nothing new, so it neither withholds
+it nor makes `ScheduleDataNewWarnings` fire.
+
 The evidence is of one run: a part kept from an earlier build, a folder published again after a
 failed build and a site copy have none. The rule reads it over 36 hours, so one day on which the
-site answers the runner with another page changes nothing. It counts until the first missing pickup is 28 days
-overdue; then the alert fires whatever the page has, because the schedule may be somewhere the
-build doesn't look (Skuodo r.'s mixed waste file for 2026 came on 23 January 2026, the latest seen).
+site answers the runner with another page changes nothing. It ends 36 hours after the first publish
+without it, up to 60 hours after the last build that had it.
+
+It counts until the first missing pickup is 28 days overdue. Then the alert fires whatever the page
+has, because the schedule may be somewhere the build doesn't look (Skuodo r.'s mixed waste file for
+2026 came on 23 January 2026, the latest seen). It does so for every waste type with evidence, also
+for those the rule doesn't watch otherwise (Skuodo r.'s and Elektrėnų sav.'s glass).
 
 | Source | What is looked at |
 |---|---|
@@ -842,8 +850,8 @@ groups:
       # Šilutės r., Trakų r. and Šalčininkų r. (UAB „Ecoservice“): calendar-year files whose
       # every kind ends on 28-31 December 2026 (glass and packaging have a route with a pickup in
       # the last week). The 2026 files of Šilutės r. and Šalčininkų r. were made on 17-18
-      # December 2025, Trakų r.'s on 15 January 2026, so expect this to fire for `trakai` from
-      # about 24 December until next year's file is read.
+      # December 2025, Trakų r.'s on 15 January 2026. Until then the evidence below keeps this
+      # quiet for `trakai` and `salcininkai`.
       # Kėdainių r. gets calendar-year files: the latest mixed waste pickup is on 31 December
       # 2026 (Kėdainiai, every two weeks), packaging on 28 December, so this fires from 25
       # December (the next pickup is due on 1 January) if next year's files aren't read by then.
@@ -860,9 +868,8 @@ groups:
       # October) nor the town's green waste (last on 17 December).
       # Skuodo r.: calendar-year files; mixed waste ends on 31 December 2026 (Skuodas town's
       # weekly pickups on 25 and 28 December) and packaging on 29 December. Its 2026 packaging
-      # file was uploaded on 30 December 2025, the mixed waste file on 23 January 2026, so expect
-      # this to fire from 25 December until next year's files are read, maybe into January. Not
-      # glass, five times a year, last on 2 December 2026.
+      # file was uploaded on 30 December 2025, the mixed waste file on 23 January 2026: until then
+      # the evidence below keeps this quiet. Not glass, five times a year, last on 2 December 2026.
       # Ukmergės r.: every kind comes in two periods a year, January to May and June to
       # December, so mixed waste and packaging near their ends every May and December (the last
       # pickups on 28-29 May and 29 December 2026). The files are posted two or three weeks
@@ -954,9 +961,10 @@ groups:
       # year), in the last days before it: the files for January 2027 came on 28 and 29 December
       # 2026. So 2 days' notice. Not glass, collected every month or two.
       # [45m] keeps it firing through two failed fetches in a row.
-      # Not while the source hasn't posted the next period (siuksliaveze_data_not_posted: a build
-      # of the last 36 hours read its page and found nothing that could be it), until the first
-      # missing pickup is 28 days overdue: then it is time to look for the schedule by hand.
+      # Not while the source hasn't posted the next period (siuksliaveze_data_not_posted, there
+      # in the last 36 hours: the build read its page and found nothing that could be it), until
+      # the first missing pickup is 28 days overdue: then it is time to look for the schedule by
+      # hand, also for a waste type of such a source that isn't watched otherwise (glass).
       # Without that series it fires as it always did.
       - alert: ScheduleDataRunsOut
         expr: |-
@@ -1016,6 +1024,10 @@ groups:
             last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="kaisiadorys",kind=~"household|food"}[45m]) - time() < 7 * 86400
               or
             last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source=~"nemencine|nemezio",kind=~"household|packaging"}[45m]) - time() < 2 * 86400
+              or
+            last_over_time(siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data"}[45m]) - time() < -28 * 86400
+              and on (source, kind)
+            last_over_time(siuksliaveze_data_not_posted{job="siuksliaveze-data"}[36h])
           )
             unless on (source, kind)
           (

@@ -34,7 +34,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import snapshot
+from . import not_posted, snapshot
 from .build import LAST_DATES_KEPT
 from .live_builds import BUILDS
 from .model import interval_days
@@ -319,20 +319,32 @@ def load_known(path: Path = KNOWN) -> dict[str, set[str]]:
     return {source: {normalise(text) for text in texts} for source, texts in data.items()}
 
 
-def new_warnings(texts: list[str] | None, known: set[str]) -> list[str]:
+def new_warnings(
+    texts: list[str] | None, known: set[str], numbers: dict | None = None
+) -> list[str]:
     """The warnings of `texts` whose normalised text `known` doesn't list, in the build's order,
     but for the routine ones (routine). None (data published before the builds published
     their warnings) has none. `known` is normalised too, so an entry an older normalise() wrote
-    still matches."""
+    still matches. That this year's schedule isn't on the page is nothing new if the build found
+    that it isn't posted (`notPosted` of the source's `numbers`)."""
     listed = {normalise(text) for text in known}
-    return [text for text in texts or [] if not routine(text) and normalise(text) not in listed]
+    looked = bool(numbers and numbers.get("notPosted"))
+    return [
+        text
+        for text in texts or []
+        if not routine(text)
+        and normalise(text) not in listed
+        and not (looked and not_posted.waiting(text))
+    ]
 
 
 def count_new(status: dict, texts: dict[str, list[str] | None], known: dict[str, set[str]]) -> None:
     """Adds `newWarnings` to each source of `status`: how many of its warnings `known` doesn't
     list, counted like `warnings` (a line each), so never more than that."""
     for source, numbers in status["sources"].items():
-        numbers["newWarnings"] = len(new_warnings(texts.get(source), known.get(source, set())))
+        numbers["newWarnings"] = len(
+            new_warnings(texts.get(source), known.get(source, set()), numbers)
+        )
 
 
 # How much older than this file a part of this run can be: the data job's limit is 45 minutes
@@ -492,7 +504,7 @@ def warnings_report(
     sources = {}
     for source, numbers in status["sources"].items():
         found = texts.get(source)
-        new = new_warnings(found, known.get(source, set()))
+        new = new_warnings(found, known.get(source, set()), numbers)
         sources[source] = {
             "generatedAt": numbers["generatedAt"],
             "warnings": numbers["warnings"],
@@ -681,10 +693,10 @@ def publish(
 ) -> dict:
     """Write the status files and return the warning report for comparison on PRs."""
     count_new(status, texts, known)
+    report = warnings_report(status, texts, known)
     drop_unproven(status)
     # The register's snapshots are the repository's, not the site's: the builds read them.
     status["registerTakenAt"] = snapshot.register_taken_at()
-    report = warnings_report(status, texts, known)
     (site / "status.json").write_text(
         json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )

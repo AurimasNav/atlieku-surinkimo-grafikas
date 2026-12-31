@@ -592,8 +592,7 @@ def _download(
     if (content := CONTENT.get(municipality.provider.id)) and years:
         # The files left out have warnings of their own (tratc.select_files).
         swept = not_posted.sweep(html, page, [f.url for f in found], content, max(years))
-        warnings = warnings + swept.warnings
-        contents = not_posted.mark(contents, swept)
+        return not_posted.mark(contents, swept), warnings + swept.warnings
     return contents, warnings
 
 

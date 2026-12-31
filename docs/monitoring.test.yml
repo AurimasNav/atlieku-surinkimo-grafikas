@@ -1193,6 +1193,13 @@ tests:
         values: "-2332800x120"
       - series: 'siuksliaveze_data_not_posted{job="siuksliaveze-data",source="skuodas",kind="household"}'
         values: "1x120"
+      # Its glass isn't watched before that, nor is that of a source without evidence.
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="skuodas",kind="glass"}'
+        values: "-2332800x120"
+      - series: 'siuksliaveze_data_not_posted{job="siuksliaveze-data",source="skuodas",kind="glass"}'
+        values: "1x120"
+      - series: 'siuksliaveze_data_next_due_timestamp_seconds{job="siuksliaveze-data",source="utena",kind="glass"}'
+        values: "-2332800x120"
     alert_rule_test:
       - eval_time: 23h50m
         alertname: ScheduleDataRunsOut
@@ -1206,6 +1213,13 @@ tests:
               severity: warning
             exp_annotations:
               summary: "skuodas: the next household pickup, over 4 weeks overdue, isn't published; look for the schedule by hand"
+          - exp_labels:
+              job: siuksliaveze-data
+              source: skuodas
+              kind: glass
+              severity: warning
+            exp_annotations:
+              summary: "skuodas: the next glass pickup, over 4 weeks overdue, isn't published; look for the schedule by hand"
 
   - name: Vilniaus r. due in 3 days, then in less than 2
     interval: 15m

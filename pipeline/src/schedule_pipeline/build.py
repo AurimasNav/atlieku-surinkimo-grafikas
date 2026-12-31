@@ -318,6 +318,9 @@ def published_part(published: dict, provider: Provider) -> dict | None:
     # Data published before the texts were (status.py: none of its warnings count as new).
     if "warningTexts" in entry:
         part["warningTexts"] = entry["warningTexts"]
+    # Of the day it was built: too old to be evidence of today (status.drop_unproven).
+    if "notPosted" in entry:
+        part["notPosted"] = entry["notPosted"]
     return part
 
 
@@ -493,8 +496,7 @@ def merge_parts(parts: list[tuple[Provider, dict]], source: str = PAGE_URL) -> d
     `warnings` is how many warnings the part's build gave and `warningTexts` what they said, for
     monitoring (status.py compares them with pipeline/known-warnings.json). A part kept from data
     published before there were texts has the count only. `notPosted`: the waste types whose
-    next period the provider hadn't posted when the part was built (not_posted.py); not in a part
-    kept from an earlier build (published_part)."""
+    next period the provider hadn't posted when the part was built (not_posted.py)."""
     providers = [
         {
             **provider.to_json(),
