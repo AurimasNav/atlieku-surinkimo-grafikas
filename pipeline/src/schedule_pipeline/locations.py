@@ -380,6 +380,35 @@ def household_clauses(
     return [(hits[0], Clause(area.id, {key}))]
 
 
+def listed_places(
+    registry: Registry, area: Area, variants: dict[int, dict[str, str]]
+) -> list[tuple[Settlement, Clause]]:
+    """The places of a row that knows them (address_list.py)."""
+    settlements = {s.code: s for s in registry.settlements}
+    found = []
+    for place in area.listed or []:
+        settlement = settlements[place.settlement]
+        variants[settlement.code].update(place.labels)
+        if place.streets:
+            found.append((settlement, Clause(area.id, set(place.streets))))
+        if place.whole:
+            found.append((settlement, Clause(area.id, None)))
+    return found
+
+
+def newest_list(clauses: list[Clause], areas: dict[str, Area]) -> list[Clause]:
+    """What applies to a settlement that a list of addresses has (address_list.py): the list's
+    rows. Next to them only what a list of private houses leaves out: apartment buildings, and a
+    garden community the older rows name, which has no street of the register."""
+
+    def beside(clause: Clause) -> bool:
+        garden = clause.streets and all(key.startswith("v") for key in clause.streets)
+        return areas[clause.area_id].group == "Daugiabučiai namai" or bool(garden)
+
+    listed = any(areas[c.area_id].from_addresses for c in clauses)
+    return [c for c in clauses if not listed or areas[c.area_id].from_addresses or beside(c)]
+
+
 def listed_clauses(
     index: Index, area: Area
 ) -> tuple[list[tuple[Settlement, Clause]], list, list[str]]:
@@ -1998,10 +2027,18 @@ def build_locations(
     if own:
         own.prepare(areas)
 
+    by_id = {area.id: area for area in areas}
     for area in areas:
         wholes: list = []
         skipped = False
-        if municipal:
+        if area.listed is not None:
+            found = listed_places(registry, area, variants)
+            if not found:
+                unmatched.append(f"{area.kind}: {area.name[:80]} ({area.district} sen.)")
+                skipped = True
+            if area.kind == "household" and (district := index.district(area.district or "")):
+                served.add(district)
+        elif municipal:
             found, skipped = municipal.clauses(area)
             unknown_parts += [f"{area.kind}: {part[:80]}" for part in municipal.unknown]
             served |= provider.elderships
@@ -2039,6 +2076,8 @@ def build_locations(
             for district, excluded, area_id in rules:
                 if district == settlement.district and settlement.code not in excluded:
                     clauses[kind].append(Clause(area_id, None, fallback=True))
+        for kind in clauses:
+            clauses[kind] = newest_list(clauses[kind], by_id)
 
         simplify = place_lists or bool(municipal)
         schedule = {kind: r for kind in kinds if (r := resolve(clauses.get(kind, []), simplify))}

@@ -12,6 +12,8 @@ the place name.
 The first section (individual houses) lists exact days per month. A later section
 (apartment buildings) has no month columns and describes the schedule as a rule,
 e.g. "kiekvienas mėnesio pirmadienis, penktadienis".
+
+Since 2027 the files, of every waste type, are lists of addresses: see address_list.py.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from datetime import date
 
 import openpyxl
 
+from . import address_list
 from .dates import (
     WEEKDAY_NAMES,
     assign_years,
@@ -44,9 +47,14 @@ def parse_xlsx(content: bytes, kind: Kind, file_name: str = "") -> ParseResult:
     workbook = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
     areas: list[Area] = []
     warnings: list[str] = []
+    sheets = [
+        (sheet, [[clean_text(c) for c in row] for row in sheet.iter_rows(values_only=True)])
+        for sheet in workbook.worksheets
+    ]
+    if any(address_list.is_address_list(rows) for _, rows in sheets):
+        return address_list.parse([(s.title, rows) for s, rows in sheets], kind, file_name)
 
-    for sheet in workbook.worksheets:
-        rows = [[clean_text(c) for c in row] for row in sheet.iter_rows(values_only=True)]
+    for sheet, rows in sheets:
         year = find_year(sheet.title) or find_year(file_name)
         if year is None:
             raise ValueError(f"cannot determine year from sheet {sheet.title!r} / {file_name!r}")

@@ -4,18 +4,24 @@ import copy
 import dataclasses
 import functools
 import json
+import re
 from datetime import date
+from urllib.parse import unquote
 
 import pytest
 from test_parsers import REGISTRY, all_sources, fixture
 
 from schedule_pipeline import build, nemezio, status
 from schedule_pipeline.build import NEMENCINE, NEMEZIO, Source, ValidationError, build_dataset
+from schedule_pipeline.handover import hand_over
 from schedule_pipeline.locations import garden_label, split_places
-from schedule_pipeline.model import SourceFile
+from schedule_pipeline.model import Area, ParseResult, SourceFile
 
 HOUSEHOLD = "Grafikas mišrių 2026 (10-12).xlsx - 2026 (10-12).pdf"
 PACKAGING = "Grafikas pakuočių 2026 (10-12).xlsx - 2026 (10-12).pdf"
+# The first quarter of 2027: another name each, a title above the table, a waste type cut short.
+HOUSEHOLD_2027 = "12-29 nemezio-komunalininkas_atnaujintas buitinių.pdf"
+PACKAGING_2027 = "Pakuočių 2027 01-03.pdf"
 NEMENCINE_ELDERSHIPS = NEMENCINE.provider.elderships
 
 
@@ -78,6 +84,11 @@ def test_period_from_the_file_name():
         date(2026, 6, 30),
     )
     assert nemezio.file_period("Grafikas 2026.pdf") is None
+    # The first quarter of 2027 came without the brackets; a date is no period.
+    assert nemezio.file_period("Pakuočių 2027 01-03.pdf") == (date(2027, 1, 1), date(2027, 3, 31))
+    assert nemezio.file_period(HOUSEHOLD_2027) is None
+    assert nemezio.file_period("Grafikas 2026-12-29.pdf") is None
+    assert nemezio.file_period("Grafikas 2027 01-03-05.pdf") is None
 
 
 def test_selects_the_current_quarter_and_the_previous_one_while_it_is_kept():
@@ -168,6 +179,214 @@ def test_packaging_and_glass_from_one_file(packaging):
     ]
     assert sorted(rows["glass"].dates) == [date(2026, 10, 1)]
     assert rows["packaging"].id != rows["glass"].id
+
+
+# --- the first quarter of 2027 ---------------------------------------------------
+
+
+@functools.cache
+def next_quarter():
+    return (
+        nemezio.parse_household(fixture("nemezio-household-2027-q1.pdf"), HOUSEHOLD_2027),
+        nemezio.parse_packaging(fixture("nemezio-packaging-2027-q1.pdf"), PACKAGING_2027),
+    )
+
+
+def test_the_title_above_the_table_gives_the_year():
+    # Without the period in the file's name too.
+    named = nemezio.parse_packaging(fixture("nemezio-packaging-2027-q1.pdf"), "Pakuočių.pdf")
+    assert {d.year for a in named.areas for d in a.dates} == {2027}
+    assert len(named.areas) == 90
+
+
+def test_the_packaging_of_2027():
+    _, result = next_quarter()
+    rows = {(a.kind, a.name.split(" (")[0], a.name[:40]): a for a in result.areas}
+    assert sum(a.kind == "packaging" for a in result.areas) == 45
+    assert sum(a.kind == "glass" for a in result.areas) == 45
+    # "Plastiko, popieriaus ir metalinės": the packaging, though the title lacks the word.
+    name = "Pakalnė"
+    [packaging] = [a for a in rows.values() if a.name == name and a.kind == "packaging"]
+    [glass] = [a for a in rows.values() if a.name == name and a.kind == "glass"]
+    assert packaging.dates == {date(2027, 1, 29), date(2027, 2, 26), date(2027, 3, 30)}
+    assert glass.dates == {date(2027, 3, 5)}
+
+
+def test_the_mixed_waste_of_2027():
+    result, _ = next_quarter()
+    assert len(result.areas) == 143
+    dates = {d for a in result.areas for d in a.dates}
+    assert (min(dates), max(dates)) == (date(2027, 1, 1), date(2027, 3, 31))
+
+
+def test_months_without_a_waste_type_fail(monkeypatch):
+    monkeypatch.setattr(nemezio, "_type", lambda title: "glass" if "Stikl" in title else None)
+    with pytest.raises(ValueError, match="months without a waste type"):
+        nemezio.parse_packaging(fixture("nemezio-packaging-2027-q1.pdf"), PACKAGING_2027)
+
+
+# The page on 31 December 2026: the third quarter's files are still there, the fourth's gone.
+SITE = {
+    "Grafikas mišriu 2026 (07-09).pdf": None,  # answers 403
+    "Grafikas pakuociu 2026 (07-09).pdf": None,
+    HOUSEHOLD_2027: "nemezio-household-2027-q1.pdf",
+    PACKAGING_2027: "nemezio-packaging-2027-q1.pdf",
+}
+
+
+def nkom(monkeypatch, files=SITE):
+    page = "".join(f'<a href="/uploads/{name}">PDF</a>' for name in files)
+
+    def get(url, **_):
+        name = unquote(url).rpartition("/")[2]
+        if url == nemezio.PAGE_URL:
+            return page.encode()
+        if files[name] is None:
+            raise OSError("HTTP 403")
+        return fixture(files[name])
+
+    monkeypatch.setattr(nemezio.http, "get", get)
+
+
+@pytest.mark.parametrize("today", [date(2026, 12, 31), date(2027, 1, 20)])
+def test_a_file_whose_name_has_no_period_is_read_for_it(monkeypatch, today):
+    # By their names the third quarter's mixed waste would be the newest: last year's dates.
+    nkom(monkeypatch)
+    sources, warnings = nemezio.download(today, 31)
+    assert [f.file_name for f, _ in sources] == [HOUSEHOLD_2027, PACKAGING_2027]
+    assert not warnings
+
+
+def test_a_file_without_a_period_must_be_there(monkeypatch):
+    # The third quarter's file is served: it would be taken for the newest one.
+    old = "Grafikas mišriu 2026 (07-09).pdf"
+    files = {**SITE, old: "nemezio-household-2026-q4.pdf", HOUSEHOLD_2027: None}
+    nkom(monkeypatch, files)
+    with pytest.raises(OSError):
+        nemezio.download(date(2026, 12, 31), 31)
+
+
+# --- both quarters on the page -----------------------------------------------------
+
+
+@functools.cache
+def both_quarters():
+    """31 December: the last quarter runs, the next one is posted."""
+    old, new = nemezio_sources(), next_quarter()
+    files = [f for f, _ in old] + [
+        SourceFile("household", "h27", HOUSEHOLD_2027),
+        SourceFile("packaging", "p27", PACKAGING_2027),
+    ]
+    parsed = {f.url: r for f, r in zip(files[2:], new, strict=True)}
+    for f, content in old:
+        parsed[f.url] = nemezio.parse_file(f, content)
+    source = dataclasses.replace(NEMEZIO, parse=lambda f, _: copy.deepcopy(parsed[f.url]))
+    sources = [(f, b"") for f in files]
+    return build_dataset(sources, REGISTRY, date(2026, 12, 31), 31, source)[0]
+
+
+def offered(data, name, district, kind="household"):
+    """The rows for a place that isn't split by street."""
+    place = next(p for p in data["locations"] if (p["name"], p["district"]) == (name, district))
+    schedule = place["schedule"][kind]
+    ids = schedule.get("candidates") or [schedule["area"]]
+    return [a for a in data["areas"] if a["id"] in ids]
+
+
+def test_a_reworded_row_takes_the_last_pickups_of_the_old_one():
+    # "Didžioji Kuosinė, Leoniškės, Mažoji Kuosinė, Šiliškės" lost its last name.
+    [row] = offered(both_quarters(), "Didžioji Kuosinė", "Kalvelių")
+    assert row["name"] == "Didžioji Kuosinė, Leoniškės, Mažoji Kuosinė"
+    assert {"2026-12-10", "2026-12-24", "2027-01-07"} <= set(row["dates"])
+    names = {a["name"] for a in both_quarters()["areas"]}
+    assert "Didžioji Kuosinė, Leoniškės, Mažoji Kuosinė, Šiliškės" not in names
+
+
+def test_a_pickup_the_new_row_can_not_take_keeps_the_old_one():
+    # Juodiškės left the row of Ančeriškės, collected on 31 December too, for one that isn't:
+    # the old row stays until then, or that pickup would be lost.
+    data = both_quarters()
+    found = offered(data, "Juodiškės", "Rukainių")
+    [old] = [a for a in found if a["name"].startswith("Ančeriškės")]
+    assert old["current"] and old["dates"][-1] == "2026-12-31"
+    assert all("2026-12-31" not in a["dates"] for a in found if a is not old)
+
+
+def test_no_place_loses_a_pickup_of_the_last_day():
+    before = build_dataset(
+        nemezio_sources(), REGISTRY, today=date(2026, 12, 31), keep_days=31, source=NEMEZIO
+    )[0]
+    after = both_quarters()
+
+    def last_day(data):
+        rows = {a["id"] for a in data["areas"] if "2026-12-31" in a["dates"]}
+        return {
+            (place["name"], place["district"])
+            for place in data["locations"]
+            if rows & set(re.findall(r"[hpg]-\w{10}", json.dumps(place.get("schedule", {}))))
+        }
+
+    assert last_day(before) and last_day(before) <= last_day(after)
+
+
+OLD, NEW, LATER = date(2026, 12, 31), date(2027, 1, 7), date(2027, 1, 14)
+
+
+def handed(old, new, today=date(2026, 12, 30)):
+    """The dates of the new rows, the old rows left and those that stay in force, by name."""
+
+    def result(rows):
+        return SourceFile("household", "", ""), ParseResult(
+            [Area("household", n, district="Rukainių", group=g, dates=set(d)) for n, g, d in rows]
+        )
+
+    parsed = [result(old), result(new)]
+    names = {a.id: a.name for a in parsed[0][1].areas}
+    stay = hand_over(parsed, REGISTRY, NEMEZIO.provider, today)
+    after = [{(a.name, a.group): a.dates for a in r.areas} for _, r in parsed]
+    return after[1], [name for name, _ in after[0]], sorted(names[id] for id in stay)
+
+
+HOUSES, APARTMENTS = "Individualūs namai", "Daugiabučiai namai"
+
+
+def test_a_street_with_a_new_row_of_its_own_takes_the_last_pickup_too():
+    new = [("Rukainiai", HOUSES, [NEW]), ("Rukainiai (Ateities g.)", HOUSES, [LATER])]
+    after, left, stay = handed([("Rukainiai", HOUSES, [OLD])], new)
+    assert after == {
+        ("Rukainiai", HOUSES): {OLD, NEW},
+        ("Rukainiai (Ateities g.)", HOUSES): {OLD, LATER},
+    }
+    assert left == stay == []
+
+
+def test_houses_and_apartment_buildings_hand_over_apart():
+    sooner = date(2026, 12, 30)
+    old = [("Rukainiai", HOUSES, [OLD]), ("Rukainiai", APARTMENTS, [sooner])]
+    new = [("Rukainiai", HOUSES, [NEW]), ("Rukainiai", APARTMENTS, [LATER])]
+    after, left, _ = handed(old, new)
+    assert after == {("Rukainiai", HOUSES): {OLD, NEW}, ("Rukainiai", APARTMENTS): {sooner, LATER}}
+    assert left == []
+
+
+def test_the_old_row_of_a_place_the_new_file_lacks_stays_until_its_schedule_ends():
+    old = [("Rukainiai", HOUSES, [OLD]), ("Juodiškės", HOUSES, [OLD])]
+    new = [("Rukainiai", HOUSES, [NEW])]
+    assert handed(old, new)[1:] == (["Juodiškės"], ["Juodiškės"])
+    # Its last day has passed: it isn't in force any more.
+    assert handed(old, new, today=date(2027, 1, 1))[2] == []
+
+
+def test_from_its_first_day_only_the_new_file_counts():
+    after, _, _ = handed([("Rukainiai", HOUSES, [OLD, LATER])], [("Rukainiai", HOUSES, [NEW])])
+    assert after == {("Rukainiai", HOUSES): {OLD, NEW}}
+
+
+def test_a_title_above_the_mixed_waste_table_is_read_too(monkeypatch):
+    # The company's packaging file was printed that way, its mixed waste not yet.
+    monkeypatch.setattr(nemezio, "_above_the_table", lambda page: "2028 m. sausio - kovo mėnesių")
+    result = nemezio.parse_household(fixture("nemezio-household-2027-q1.pdf"), "buitinių.pdf")
+    assert {d.year for a in result.areas for d in a.dates} == {2028}
 
 
 def test_unknown_day_format_fails_loudly():
