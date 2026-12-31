@@ -133,8 +133,11 @@ def page(*links):
     return "".join(f'<p><a href="/{name}">{text}</a></p>' for name, text in links).encode()
 
 
-def test_the_post_is_read_while_it_can_have_a_file(monkeypatch):
+def test_the_post_is_read_while_it_can_have_a_file(monkeypatch, tmp_path):
     """The page about waste has 2027's files; the post, which comes and goes, those of 2026."""
+    monkeypatch.setattr(skuodas.http, "get", serve_2027)
+    assert skuodas.save_copy(tmp_path / "copy", date(2026, 12, 31))
+    monkeypatch.setattr(skuodas, "COPY_DIR", tmp_path / "copy")
     asked = []
 
     def serve_post(answer):
@@ -157,7 +160,11 @@ def test_the_post_is_read_while_it_can_have_a_file(monkeypatch):
         for today in (date(2027, 12, 20), date(2028, 1, 5)):
             files, warnings = skuodas.download(today, 31)
             assert [f.file_name for f, _ in files] == list(COPIES_2027)
-            assert not any("copy" in w for w in warnings)
+            # Nor a warning about the post: what the page in its place has says nothing.
+            assert not any("copy" in w or skuodas.PAGE_URL in w for w in warnings)
+        # On 31 December 2026 it has the files of the year: the site copy, not 2027's alone.
+        files, warnings = skuodas.download(date(2026, 12, 31), 31)
+        assert {f.year for f, _ in files} == {2026, 2027} and "used the copy" in warnings[0]
 
 
 def test_the_copy_of_a_year_without_the_post(monkeypatch, tmp_path):

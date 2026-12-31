@@ -17,7 +17,8 @@ says 2025), which has a paragraph per file, each linking it by "čia" ("here"):
 the texts of their paragraphs, with the year these name. The post is read while the page about
 waste has no file of this year for some waste type, and in December none of next year. The mixed
 waste file is a legacy Excel workbook (.xls, read with xlrd), the others .xlsx (openpyxl). Each is
-a sheet with a title that names the waste type and the year, a row of months, and a row per route, its places in one cell:
+a sheet with a title that names the waste type and the year, a row of months, and a row per route,
+its places in one cell:
 
     SKUODO RAJONO GYVENTOJŲ MIŠRIŲ KOMUNALINIŲ ATLIEKŲ SURINKIMO GRAFIKAS 2026 M.
     Aptarnavimas            | Vietovės pavadinimas               | Sausis | Vasaris | ...
