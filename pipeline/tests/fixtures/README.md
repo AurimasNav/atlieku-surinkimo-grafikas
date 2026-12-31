@@ -14,7 +14,8 @@ komunalininkas" at <https://www.nkom.lt/kita.html>, downloaded on 2026-11-17:
 `nemezio-packaging-2026-q4.pdf` is "Grafikas pakuočių 2026 (10-12).xlsx - 2026 (10-12).pdf"
 (packaging and glass). The files of January-March 2027 were downloaded on 2026-12-31:
 `nemezio-household-2027-q1.pdf` is "12-29 nemezio-komunalininkas_atnaujintas buitinių.pdf",
-`nemezio-packaging-2027-q1.pdf` is "Pakuočių 2027 01-03.pdf".
+`nemezio-packaging-2027-q1.pdf` is "Pakuočių 2027 01-03.pdf", both without the name of their
+author in the file's properties.
 
 `tratc/` has the Mažeikiai page of UAB "Telšių regiono atliekų tvarkymo centras" at
 <https://tratc.lt/atlieku-surinkimo-grafikai/atlieku-surinkimo-grafikai-mazeikiai/> and the
