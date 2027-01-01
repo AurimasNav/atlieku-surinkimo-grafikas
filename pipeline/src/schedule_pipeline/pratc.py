@@ -978,8 +978,8 @@ OTHERS = (
 # The washing of shared containers as a second subject of a file of pickups: "Maisto atliekų
 # surinkimo ir bendro naudojimo konteinerių plovimo grafikas" (2027).
 _AND_WASHING = re.compile(
-    r"\b(surinkimo|aptarnavimo) ir (?:bendro naudojimo )?konteineriu plovimo\b"
-    r"(?: ir dezinfekavimo\b)?"
+    r"\b(surinkimo|aptarnavimo|isvezimo) ir bendro naudojimo konteineriu plovimo\b"
+    r"(?:(?: ir)? dezinfekavimo\b)?"
 )
 
 
@@ -1077,19 +1077,12 @@ def content_year(content: bytes) -> int | None:
 def select_files(
     files: list[tuple[SourceFile, int | None]], municipality: Municipality, today: date
 ) -> tuple[list[SourceFile], list[str]]:
-    """Per kind, the files of this year and later; if there are none, the newest one, with a
-    warning unless this year's schedule is in the file of another kind (Panevėžio r.'s glass,
-    from 2027 in the packaging file). Of two for one year (a correction linked next to the
-    original), the one linked last."""
+    """Per kind, the files of this year and later; if there are none, the newest one (combine
+    warns then). Of two for one year (a correction linked next to the original), the one linked
+    last."""
     where = municipality.label
     selected: list[SourceFile] = []
     warnings: list[str] = []
-    elsewhere = {
-        kind
-        for f, y in files
-        if y and y >= today.year
-        for kind in municipality.file_kinds.get(f.kind, ())
-    }
     for kind in sorted({f.kind for f, _ in files}):
         mine = [(f, y) for f, y in files if f.kind == kind]
         warnings += [
@@ -1102,8 +1095,6 @@ def select_files(
         if not running and dated:
             newest = max(y for _, y in dated)
             running = [(f, y) for f, y in dated if y == newest]
-        if dated and max(y for _, y in running) < today.year and kind not in elsewhere:
-            warnings.append(f"{where}: no {kind} schedule for {today.year} on the page")
         for year in sorted({y for _, y in running}):
             same = [f for f, y in running if y == year]
             selected.append(same[-1])
@@ -1632,8 +1623,22 @@ def combine(
     its places and more (tratc.gained_places: Biržų r.'s 2027 route of Palaima, Remeikiai, ... is
     2026's with Martišiūnai added). The rest is left out, with a warning, until its year starts
     and it becomes the schedule in force; routes of earlier years are dropped. Next year's file
-    is checked now, not on 1 January: too few routes in it raise ValueError."""
-    return tratc.combine(parsed, registry, today, municipality)  # type: ignore[arg-type]
+    is checked now, not on 1 January: too few routes in it raise ValueError. A waste type whose
+    newest schedule has ended with an earlier year is reported."""
+    # By the rows, not the files: a waste type may have moved to the file of another one
+    # (Panevėžio r.'s glass, in the packaging file from 2027).
+    last = {
+        kind: max(
+            (d for _, r in parsed for a in r.areas if a.kind == kind for d in a.dates), default=None
+        )
+        for kind in sorted(municipality.provider.kinds)
+    }
+    ended = [
+        f"{municipality.label}: no {kind} schedule for {today.year} on the page"
+        for kind, day in last.items()
+        if day and day.year < today.year
+    ]
+    return ended + tratc.combine(parsed, registry, today, municipality)  # type: ignore[arg-type]
 
 
 def source(

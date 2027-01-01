@@ -218,15 +218,24 @@ def test_a_file_of_pickups_that_also_says_when_containers_are_washed():
         (m.label, f.kind, FILES[f.file_name]) for m, f, _ in files
     }
     link = '<li>{} <a href="/uploads/x.xlsx">grafikas</a></li>'
-    for washed in ("bendro naudojimo konteinerių", "konteinerių"):
-        assert found(link.format(f"Maisto atliekų surinkimo ir {washed} plovimo")) == 1
+    for item in (
+        "Maisto atliekų surinkimo ir bendro naudojimo konteinerių plovimo",
+        "Maisto atliekų išvežimo ir bendro naudojimo konteinerių plovimo (dezinfekavimo)",
+        "Maisto atliekų surinkimo ir bendro naudojimo konteinerių plovimo, dezinfekavimo",
+    ):
+        assert found(link.format(item)) == 1, item
     for other in (
         # The washing alone, and the pickups of what isn't read.
         "Maisto atliekų konteinerių plovimo ir dezinfekavimo",
+        "Maisto atliekų surinkimo bendro naudojimo konteinerių plovimo",
         "Bendro naudojimo pakuočių atliekų surinkimo konteinerių plovimo ir dezinfekavimo",
         "Bendro naudojimo maisto atliekų surinkimo ir bendro naudojimo konteinerių plovimo",
         "Tekstilės ir pakuočių atliekų surinkimo ir bendro naudojimo konteinerių plovimo",
-        "Kapinių mišrių atliekų surinkimo ir konteinerių plovimo (dezinfekavimo)",
+        "Kapinių mišrių atliekų surinkimo ir bendro naudojimo konteinerių plovimo (dezinfekavimo)",
+        # Panevėžio r.'s item as the page has it, and shared containers in other words.
+        "Bendro naujdojimo mišrių komunalinių atliekų surinkimo konteinerių plovimo ir "
+        "dezinfekavimo",
+        "Daugiabučių namų maisto atliekų surinkimo ir konteinerių plovimo",
     ):
         assert found(link.format(other)) == 0, other
 
@@ -287,28 +296,44 @@ def test_reads_this_year_and_later():
         "Pasvalio r.: f.xlsx: no year in its link or titles; not read",
         "Pasvalio r.: d.xlsx: not read, e.xlsx is a newer packaging schedule for 2026",
     ]
-    # In January, before next year's files: the newest, with a warning.
+    # In January, before next year's files: the newest (combine warns).
     selected, warnings = pratc.select_files(files[:2], pratc.PASVALYS, date(2027, 1, 5))
     assert [f.file_name for f in selected] == ["b.xlsx"]
-    assert warnings == ["Pasvalio r.: no household schedule for 2027 on the page"]
-
-
-def test_a_waste_type_that_moved_to_another_file():
-    """Panevėžio r.'s glass had a file of its own in 2026 and is in the packaging one in 2027."""
-
-    def file(kind, name):
-        return SourceFile(kind, f"https://www.pratc.lt/uploads/{name}", name)
-
-    glass, packaging = (file("glass", "g.xlsx"), 2026), file("packaging", "p.xlsx")
-    january = date(2027, 1, 1)
-    selected, warnings = pratc.select_files([glass, (packaging, 2027)], pratc.PANEVEZIO_R, january)
-    assert [f.file_name for f in selected] == ["g.xlsx", "p.xlsx"]
     assert warnings == []
-    # Not with last year's packaging file.
-    _, warnings = pratc.select_files([glass, (packaging, 2026)], pratc.PANEVEZIO_R, january)
-    assert warnings == [
-        "Panevėžio r.: no glass schedule for 2027 on the page",
-        "Panevėžio r.: no packaging schedule for 2027 on the page",
+
+
+def test_a_waste_type_without_a_schedule_of_this_year():
+    """By the rows: Panevėžio r.'s glass had a file of its own in 2026 and is in the packaging
+    file in 2027."""
+
+    def file(kind, *years):
+        rows = [
+            Area(k, f"{k} {year}", dates={date(year, 1, 5), date(year, 12, 21)})
+            for k, year in years
+        ]
+        return SourceFile(kind, "", f"{kind}.xlsx"), ParseResult(rows)
+
+    def said(municipality, *files, day=date(2027, 1, 1)):
+        bare = dataclasses.replace(municipality, min_areas={})
+        found = pratc.combine(copy.deepcopy(list(files)), registry(municipality), day, bare)
+        return [w for w in found if "on the page" in w]
+
+    glass = file("glass", ("glass", 2026))
+    both = file("packaging", ("packaging", 2027), ("glass", 2027))
+    assert said(pratc.PANEVEZIO_R, glass, both) == []
+    missing = ["Panevėžio r.: no glass schedule for 2027 on the page"]
+    # The packaging file of 2027 without its glass, or with one of 2026 only.
+    assert said(pratc.PANEVEZIO_R, glass, file("packaging", ("packaging", 2027))) == missing
+    old = file("packaging", ("packaging", 2027), ("glass", 2026))
+    assert said(pratc.PANEVEZIO_R, old) == missing
+    # Until the year starts there is nothing to report, nor is there with next year's.
+    december = date(2026, 12, 31)
+    assert (
+        said(pratc.PANEVEZIO_R, glass, file("packaging", ("packaging", 2026)), day=december) == []
+    )
+    food = file("food", ("food", 2026))
+    assert said(pratc.PASVALYS, food, both) == [
+        "Pasvalio r.: no food schedule for 2027 on the page"
     ]
 
 
