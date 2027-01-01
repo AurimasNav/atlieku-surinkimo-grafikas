@@ -1,5 +1,6 @@
 """Klaipėdos r.: the Gargždų švara page, the yearly spreadsheet, its rows and the joined years."""
 
+import dataclasses
 import io
 import json
 from collections import defaultdict
@@ -11,7 +12,13 @@ from test_parsers import FIXTURES, fixture
 
 from schedule_pipeline import gargzdu, status
 from schedule_pipeline.build import ValidationError, build_dataset, merge_parts
-from schedule_pipeline.locations import Index, SettlementRows, variant_key
+from schedule_pipeline.locations import (
+    Index,
+    SettlementRows,
+    street_key,
+    typed_streets,
+    variant_key,
+)
 from schedule_pipeline.model import Area, ParseResult, SourceFile
 from schedule_pipeline.registry import Registry
 
@@ -456,6 +463,29 @@ def test_typos_in_the_names(part):
     assert rows(data, packaging[streets(lelia)["Mostaičių g."]])[0].startswith(
         "Lelių k. (tik Moctaičių g."
     )
+
+
+def test_a_street_written_with_other_vowels():
+    """Trušeliai's packaging row of 2027: "..., Labguvos g., Laukuvus g., Laukininkų g., ..."."""
+    village = next(s for s in REGISTRY.settlements if s.name == "Trušeliai")
+    names = {street_key(t): t.name for t in village.streets}
+
+    def read(part, settlement=village):
+        return sorted(names[key] for key in typed_streets(part, settlement))
+
+    assert read("Laukuvus g.") == ["Laukavos"]
+    # Another type of street, another consonant, a letter more.
+    for other in ("Laukuvus skg.", "Laukuvut g.", "Laukuvuos g."):
+        assert read(other) == []
+    # A short name may be another one: Liepų g. isn't "Luopų g.".
+    assert "Liepų" in names.values() and read("Luopų g.") == []
+    # Of two streets that close, neither.
+    laukavos = next(t for t in village.streets if t.name == "Laukavos")
+    near = dataclasses.replace(laukavos, code=1, name="Laukovas")
+    two = dataclasses.replace(village, streets=[*village.streets, near])
+    assert read("Laukuvus g.", two) == []
+    # A name the village has is that street alone.
+    assert read("Laukavos g.", two) == ["Laukavos"]
 
 
 def test_a_street_and_a_lane_of_the_same_name(part):

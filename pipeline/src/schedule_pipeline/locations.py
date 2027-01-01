@@ -233,6 +233,18 @@ def _typo(a: str, b: str) -> bool:
     return len(a) == len(b) >= 7 and a[n : n + 2] == b[n : n + 2][::-1] and a[n + 2 :] == b[n + 2 :]
 
 
+def _other_vowels(a: str, b: str) -> bool:
+    """The same word with other vowels in the same places ("Laukuvus" for "Laukavos"), long
+    enough not to be another name."""
+    return len(a) == len(b) >= 7 and all(
+        x == y or {x, y} <= set("aeiouy") for x, y in zip(a, b, strict=True)
+    )
+
+
+def _misspelt(a: str, b: str) -> bool:
+    return _typo(a, b) or _other_vowels(a, b)
+
+
 def _common_prefix(a: str, b: str) -> str:
     n = 0
     while n < min(len(a), len(b)) and a[n] == b[n]:
@@ -1233,15 +1245,15 @@ def typed_streets(part: str, settlement: Settlement) -> set[str]:
     }
     if typed or found:
         return typed or found
-    # A typo in the name ("Moctaičių g." for "Mostaičių g."), if only one street of that type
-    # is that close.
+    # A typo in the name ("Moctaičių g." for "Mostaičių g.", "Laukuvus g." for "Laukavos g."),
+    # if only one street of that type is that close.
     words = fold(re.sub(r"\d.*$", "", part)).split()
     close = {
         street_key(t)
         for t in settlement.streets
         if _street_type(t) in types
         and (n := len(fold(t.name).split())) < len(words)
-        and _typo(" ".join(words[-n - 1 : -1]), fold(t.name))
+        and _misspelt(" ".join(words[-n - 1 : -1]), fold(t.name))
     }
     return close if len(close) == 1 else set()
 
