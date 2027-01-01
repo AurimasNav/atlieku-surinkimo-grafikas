@@ -12,9 +12,8 @@ import {
   type KaunoIndex,
   kaunoPersonal,
 } from '@/lib/kauno';
+import { useSetupTarget } from '@/lib/setup-target';
 import { searchLabels } from '@/lib/words';
-import { useSchedule } from '@/store/schedule';
-import { useSettings } from '@/store/settings';
 import { spacing, useTheme } from '@/theme';
 
 /**
@@ -24,6 +23,7 @@ import { spacing, useTheme } from '@/theme';
 export default function ChooseAddress() {
   const { t } = useTranslation();
   const theme = useTheme();
+  const target = useSetupTarget();
   const params = useLocalSearchParams<{ eldership: string; eldershipName: string; town: string; street?: string }>();
   const [files, setFiles] = useState<{ index: KaunoIndex; addresses: KaunoAddresses } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -78,9 +78,8 @@ export default function ChooseAddress() {
       setFailed(true);
       return;
     }
-    useSettings.getState().setKaunoAddress(address);
-    useSchedule.getState().setPersonal(personal);
-    router.push('/setup/done');
+    target.setKaunoAddress(address, personal);
+    router.push(target.done);
   };
 
   const pick = (option: string) => {

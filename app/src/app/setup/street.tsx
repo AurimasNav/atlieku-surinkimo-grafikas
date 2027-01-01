@@ -4,16 +4,16 @@ import { useTranslation } from 'react-i18next';
 import { FlatList, StyleSheet, View } from 'react-native';
 
 import { Button, ListRow, ScreenHeader, SearchField } from '@/components/ui';
-import { nextSetupStep } from '@/lib/setup-flow';
+import { useSetupTarget } from '@/lib/setup-target';
 import { searchLabels } from '@/lib/words';
 import { useSchedule } from '@/store/schedule';
-import { useSettings } from '@/store/settings';
 import { spacing } from '@/theme';
 
 export default function ChooseStreet() {
   const { t } = useTranslation();
   const data = useSchedule((s) => s.data);
-  const place = useSettings((s) => s.place);
+  const target = useSetupTarget();
+  const { place } = target;
   const location = data?.locations?.find((loc) => loc.id === place?.locationId);
   // The street typed with the place ("Riešė, Sodų g."), if it is one of these.
   const { street: typed = '' } = useLocalSearchParams<{ street?: string }>();
@@ -28,8 +28,8 @@ export default function ChooseStreet() {
 
   const pick = (street: string) => {
     if (!place?.locationId) return;
-    useSettings.getState().setLocation(place.locationId, street);
-    router.push(nextSetupStep(data, useSettings.getState().place));
+    target.setLocation(place.locationId, street);
+    router.push(target.next());
   };
 
   return (

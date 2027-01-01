@@ -23,6 +23,11 @@ export type SettingsState = {
   /** More places, e.g. a summer house or a parent's home: they get reminders too. */
   otherPlaces: SavedPlace[];
   reminder: ReminderSettings;
+  /**
+   * The alarms of a shared calendar of the user's places (app/share): absent for the reminders
+   * above, each waste type's own included, and an empty list for none.
+   */
+  calendarTimes?: ReminderTime[];
   /** How home lists the coming pickups. */
   homeView: 'list' | 'month';
   /** Home asked once to allow "Alarms & reminders" (Android); Settings keeps the way to it. */
@@ -53,11 +58,12 @@ export type SettingsState = {
   /** Starts a place without an official location, for users who set their own schedules. */
   startCustomPlace: () => void;
   setReminder: (reminder: ReminderSettings) => void;
+  setCalendarTimes: (times: ReminderTime[] | undefined) => void;
   setHomeView: (homeView: 'list' | 'month') => void;
   setExactAlarmsAsked: () => void;
   setUnusedAppAsked: () => void;
-  /** Saves the current place among the others and starts an empty one to set up. */
-  addPlace: () => void;
+  /** Saves the current place among the others and shows the new one: if not given, an empty one to set up. */
+  addPlace: (place?: Place) => void;
   /** Shows another saved place. */
   switchPlace: (id: string) => void;
   renamePlace: (id: string, name: string) => void;
@@ -155,16 +161,17 @@ export const useSettings = create<SettingsState>()(
         }),
       startCustomPlace: () => set((state) => ({ place: { choices: {}, custom: state.place?.custom ?? {} } })),
       setReminder: (reminder) => set({ reminder }),
+      setCalendarTimes: (calendarTimes) => set({ calendarTimes }),
       homeView: 'list',
       setHomeView: (homeView) => set({ homeView }),
       exactAlarmsAsked: false,
       setExactAlarmsAsked: () => set({ exactAlarmsAsked: true }),
       unusedAppAsked: false,
       setUnusedAppAsked: () => set({ unusedAppAsked: true }),
-      addPlace: () =>
+      addPlace: (place) =>
         set((state) => ({
           otherPlaces: isEmpty(state.place) ? state.otherPlaces : [{ id: state.placeId, name: state.placeName, place: state.place }, ...state.otherPlaces],
-          place: null,
+          place: place ?? null,
           placeId: newPlaceId(),
           placeName: undefined,
         })),

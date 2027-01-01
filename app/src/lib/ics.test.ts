@@ -4,6 +4,7 @@ describe('alarmOffset', () => {
   it('counts from midnight of the pickup day', () => {
     expect(alarmOffset({ daysBefore: 1, hour: 19, minute: 0 })).toBe('-PT5H');
     expect(alarmOffset({ daysBefore: 1, hour: 20, minute: 30 })).toBe('-PT3H30M');
+    expect(alarmOffset({ daysBefore: 1, hour: 7, minute: 0 })).toBe('-PT17H');
     expect(alarmOffset({ daysBefore: 0, hour: 6, minute: 30 })).toBe('PT6H30M');
     expect(alarmOffset({ daysBefore: 0, hour: 0, minute: 0 })).toBe('PT0M');
   });
@@ -15,6 +16,7 @@ describe('buildIcs', () => {
       { date: '2026-12-31', kinds: ['household', 'glass'] },
       { date: '2027-01-14', kinds: ['household'] },
     ],
+    placeKey: 'riese',
     kindName: (kind) => ({ household: 'Mišrios', glass: 'Stiklas' })[kind as 'household' | 'glass'],
     timesFor: (kind) =>
       kind === 'glass'
@@ -30,8 +32,35 @@ describe('buildIcs', () => {
     expect(lines).toContain('DTSTART;VALUE=DATE:20261231');
     expect(lines).toContain('DTEND;VALUE=DATE:20270101');
     expect(lines).toContain('SUMMARY:Mišrios\\, Stiklas');
-    expect(lines).toContain('UID:20261231-household-glass@siuksliaveze');
     expect(lines).toContain('DTSTAMP:20261121T100000Z');
+  });
+
+  it('identifies an event by its day and place, whatever is collected', () => {
+    const uids = (placeKey: string, kinds: ('household' | 'glass')[]) =>
+      buildIcs({
+        pickups: [{ date: '2026-12-31', kinds }, { date: '2027-01-14', kinds }],
+        placeKey,
+        kindName: (kind) => kind,
+        timesFor: () => [],
+        description: '',
+      }).match(/UID:.*/g)!;
+    const home = uids('riese|bajoru', ['household']);
+    expect(home[0]).toMatch(/^UID:20261231-[0-9a-f]{8}@siuksliaveze$/);
+    expect(new Set([...home, ...uids('riese|liepu', ['household'])]).size).toBe(4);
+    expect(uids('riese|bajoru', ['household', 'glass'])).toEqual(home);
+  });
+
+  it('starts the title with the place only when given one', () => {
+    const titled = buildIcs({
+      pickups: [{ date: '2026-12-31', kinds: ['household'] }],
+      placeKey: 'riese',
+      titlePlace: 'Sodyba, Riešė',
+      kindName: () => 'Mišrios',
+      timesFor: () => [{ daysBefore: 1, hour: 7, minute: 0 }],
+      description: '',
+    });
+    expect(titled).toContain('SUMMARY:Sodyba\\, Riešė: Mišrios\r\n');
+    expect(titled).toContain('ACTION:DISPLAY\r\nDESCRIPTION:Sodyba\\, Riešė: Mišrios\r\n');
   });
 
   it('adds each distinct reminder time once as an alarm', () => {
@@ -50,6 +79,7 @@ describe('buildIcs', () => {
   it('folds lines longer than 75 octets', () => {
     const long = buildIcs({
       pickups: [{ date: '2026-12-31', kinds: ['household'] }],
+      placeKey: '',
       kindName: () => 'Š'.repeat(60),
       timesFor: () => [],
       description: '',

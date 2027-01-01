@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Effective date:** 23 December 2026
+**Effective date:** 1 January 2027
 
 This policy covers the "Šiukšliavežė" mobile app (the "app"), an open
 source project published at <https://github.com/AurimasNav/atlieku-surinkimo-grafikas>.
@@ -26,7 +26,8 @@ To work, the app saves the following **only on your device**:
 - when you last opened the app or pressed a reminder's button, to remind you before Android
   pauses an app that isn't used.
 
-This data never leaves your phone, except as part of device backups you enable yourself
+This data never leaves your phone, except in a calendar you share yourself (see below) and as
+part of device backups you enable yourself
 (for example iCloud or Google backup), which are governed by Apple's or Google's terms. It is
 deleted when you uninstall the app or clear its data.
 
@@ -40,6 +41,14 @@ files for every user) and finds the
 nearest address **on your phone**. Your position is never sent
 anywhere and is not stored; only the place you confirm is saved, as when you search by name.
 You can refuse the permission and search for your place instead.
+
+## Sharing the calendar (optional)
+
+If you tap "Share" under "Share the calendar", the app makes a calendar file **on your phone** and
+opens the phone's share menu. The file has the pickup dates, the waste types, the reminder times
+and the name of the place: the one you gave it, or its town or address. It goes only to the
+person or app you pick there, whose own privacy policy applies. We don't receive it. An address
+you look up only to share its calendar isn't saved.
 
 ## Reporting problems and ideas
 
@@ -74,11 +83,11 @@ and operations. We have no access to those logs. See the
 
 The requests contain nothing about your address or settings, and every user downloads the same
 files, with one exception. In Kaunas district the schedules are published per
-address, so the app downloads the address list of your **eldership** (seniūnija, for example
-`kauno-r/addresses/ringaudu.json`): when you choose your address and each time the schedule
-is refreshed. GitHub's servers can therefore see which eldership a request is for, together
-with the technical information above. Your town, street and house number are looked up on
-your phone and are never sent.
+address, so the app downloads the address list of the **eldership** (seniūnija, for example
+`kauno-r/addresses/ringaudu.json`): when you choose your address or look one up to share its
+calendar, and, for your places, each time the schedule is refreshed. GitHub's servers can
+therefore see which eldership a request is for, together with the technical information above.
+The town, street and house number are looked up on your phone and are never sent.
 
 The glass and packaging schedules of UAB „Ekonovus“ in Kaunas district are in the same
 `kauno-r/` files. The project's daily data job reads them from Ekonovus' Power BI report on
@@ -125,7 +134,7 @@ Questions about this policy: open an issue at
 
 # Privatumo politika
 
-**Įsigalioja:** 2026 m. gruodžio 23 d.
+**Įsigalioja:** 2027 m. sausio 1 d.
 
 Ši politika taikoma „Šiukšliavežė“ mobiliajai programėlei (toliau – programėlė). Tai
 atvirojo kodo projektas, skelbiamas
@@ -147,7 +156,8 @@ Kad veiktų, programėlė **tik jūsų įrenginyje** išsaugo:
 - kada paskutinį kartą atidarėte programėlę ar paspaudėte priminimo mygtuką, kad primintų prieš
   „Android“ pristabdant nenaudojamą programėlę.
 
-Šie duomenys iš telefono neišeina, nebent į jūsų pačių įjungtas atsargines kopijas (pvz.,
+Šie duomenys iš telefono neišeina, nebent su kalendoriumi, kuriuo pasidalijate patys (žr. žemiau),
+arba į jūsų pačių įjungtas atsargines kopijas (pvz.,
 „iCloud“ ar „Google“), kurioms taikomos „Apple“ ar „Google“ sąlygos. Ištrinus programėlę ar jos
 duomenis, jie pašalinami.
 
@@ -161,6 +171,14 @@ tuos pačius failus) ir artimiausią
 adresą randa **jūsų telefone**. Jūsų buvimo vieta
 niekur nesiunčiama ir nesaugoma; išsaugoma tik jūsų patvirtinta vietovė, kaip ir ieškant
 pagal pavadinimą. Leidimo galite neduoti ir vietovę surasti paieškoje.
+
+## Dalijimasis kalendoriumi (neprivaloma)
+
+Lange „Dalytis kalendoriumi“ paspaudus „Dalytis“, programėlė **jūsų telefone** sukuria kalendoriaus
+failą ir atidaro telefono dalijimosi meniu. Faile yra išvežimo datos, atliekų rūšys, priminimų
+laikai ir vietovės pavadinimas: jūsų suteiktas arba gyvenvietė ar adresas. Failas patenka tik
+ten pasirinktam žmogui ar programėlei, kuriai taikoma jos pačios privatumo politika. Mes jo
+negauname. Adresas, kurio ieškote tik norėdami pasidalyti jo kalendoriumi, neišsaugomas.
 
 ## Pranešimai apie klaidas ir pasiūlymai
 
@@ -196,11 +214,12 @@ prie šių žurnalų prieigos neturime. Žr.
 
 Užklausose nėra jokios informacijos apie jūsų adresą ar nustatymus, ir visi naudotojai
 atsisiunčia tuos pačius failus, išskyrus vieną atvejį. Kauno rajone grafikai
-skelbiami kiekvienam adresui atskirai, todėl programėlė atsisiunčia jūsų **seniūnijos** adresų sąrašą
-(pvz., `kauno-r/addresses/ringaudu.json`): kai pasirenkate adresą ir kaskart atnaujinant
-grafiką. Taigi „GitHub“ serveriai gali matyti, kurios seniūnijos failo prašoma, kartu su
-aukščiau minėta technine informacija. Jūsų gyvenvietė, gatvė ir namo numeris surandami
-jūsų telefone ir niekur nesiunčiami.
+skelbiami kiekvienam adresui atskirai, todėl programėlė atsisiunčia to adreso **seniūnijos**
+adresų sąrašą (pvz., `kauno-r/addresses/ringaudu.json`): kai pasirenkate savo adresą ar ieškote
+adreso, kurio kalendoriumi norite pasidalyti, o jūsų vietovėms – ir kaskart atnaujinant grafiką.
+Taigi „GitHub“ serveriai gali matyti, kurios seniūnijos failo prašoma, kartu su aukščiau minėta
+technine informacija. Gyvenvietė, gatvė ir namo numeris surandami jūsų telefone ir niekur
+nesiunčiami.
 
 UAB „Ekonovus“ stiklo ir pakuočių grafikai Kauno rajone yra tuose pačiuose `kauno-r/` failuose.
 Juos iš „Ekonovus“ „Power BI“ ataskaitos kasdien nuskaito projekto duomenų užduotis „GitHub“

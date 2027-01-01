@@ -25,6 +25,21 @@ export const REMINDER_TIMES: Record<ReminderTime['daysBefore'], [number, number]
   ],
 };
 
+/**
+ * Offered for a shared calendar: its alarms are often for planning, so the day before starts in
+ * the morning.
+ */
+export const CALENDAR_TIMES: typeof REMINDER_TIMES = {
+  1: [
+    [7, 0],
+    [12, 0],
+    [19, 0],
+    [20, 0],
+    [21, 0],
+  ],
+  0: REMINDER_TIMES[0],
+};
+
 export const formatTime = (hour: number, minute: number) => `${hour}:${String(minute).padStart(2, '0')}`;
 
 export const capitalize = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1);
@@ -58,6 +73,11 @@ export function useDateFormat() {
     longInSentence: (iso: string) => longDate(lang, iso),
     /** "October 15" */
     dayMonth: (iso: string) => dayMonth(lang, iso),
+    /** "October 15", plus the year only when it isn't this year. */
+    dayMonthYear: (iso: string) =>
+      Number(iso.slice(0, 4)) === new Date().getFullYear()
+        ? dayMonth(lang, iso)
+        : format(iso, { year: 'numeric', month: 'long', day: 'numeric' }),
     /** "Oct 15" */
     short: (iso: string) => format(iso, { month: 'short', day: 'numeric' }),
     /** "Thu" */

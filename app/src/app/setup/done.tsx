@@ -11,7 +11,7 @@ import { AppText, Button, Card, KindIcon, PressableScale, ScreenHeader } from '@
 import { toIsoDate } from '@/lib/dates';
 import { useDateFormat } from '@/lib/format';
 import { requestNotificationPermission } from '@/lib/notifications';
-import { ekonovusLinkKinds, type KindStatus, placeLabel, resolvePlace, visibleKinds } from '@/lib/resolve';
+import { ekonovusLinkKinds, type KindStatus, placeAddress, resolvePlace, visibleKinds } from '@/lib/resolve';
 import { useMotion } from '@/lib/motion';
 import { useSchedule } from '@/store/schedule';
 import { useSettings } from '@/store/settings';
@@ -28,11 +28,7 @@ export default function SetupDone() {
   const today = toIsoDate(new Date());
   const resolved = resolvePlace(data, place, today);
   const linkKinds = ekonovusLinkKinds(data, place);
-  const label = placeLabel(place, resolved);
-  const street = resolved.location?.streets?.find(([key]) => key === place?.street)?.[1];
-  const placeName =
-    (place?.kauno ? [label.name, place.kauno.town] : [label.name, street]).filter(Boolean).join(', ') ||
-    t('custom.title');
+  const placeName = placeAddress(place, resolved) || t('custom.title');
 
   const describe = (status: KindStatus) => {
     if (status.status !== 'ok')

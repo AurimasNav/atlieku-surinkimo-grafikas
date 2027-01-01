@@ -20,6 +20,7 @@ import { placeName as savedPlaceName } from '@/lib/places';
 import { clearLastCrash, lastCrash } from '@/lib/crash';
 import { parseIsoDate, toIsoDate } from '@/lib/dates';
 import { useToday } from '@/lib/use-today';
+import { canExportCalendar } from '@/lib/export-calendar';
 import { openIssue } from '@/lib/feedback';
 import { formatTime, useDateFormat } from '@/lib/format';
 import { checkOverdue, placeLastChecked, staleSources } from '@/lib/freshness';
@@ -404,6 +405,11 @@ export default function Home() {
               <View style={styles.viewToggle}>
                 <Chip label={t('home.viewList')} selected={homeView === 'list'} onPress={() => useSettings.getState().setHomeView('list')} />
                 <Chip label={t('home.viewMonth')} selected={homeView === 'month'} onPress={() => useSettings.getState().setHomeView('month')} />
+                {canExportCalendar && (
+                  <View style={styles.share}>
+                    <IconButton icon="share-social-outline" label={t('share.title')} onPress={() => router.push('/share')} />
+                  </View>
+                )}
               </View>
             )}
 
@@ -538,5 +544,6 @@ const styles = StyleSheet.create({
   footer: { textAlign: 'center' },
   reportLink: { marginTop: spacing.md },
   noticeActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  viewToggle: { flexDirection: 'row', gap: spacing.sm },
+  viewToggle: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  share: { marginLeft: 'auto' },
 });

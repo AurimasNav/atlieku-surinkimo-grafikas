@@ -120,6 +120,10 @@ export function withPersonals(data: ScheduleData, personals: Personal[]): Schedu
   return { ...rest, personals };
 }
 
+/** `data` with one more address's schedules, in place of those it had of it. */
+export const withPersonal = (data: ScheduleData, personal: Personal): ScheduleData =>
+  withPersonals(data, [...personalsOf(data).filter(({ key }) => key !== personal.key), personal]);
+
 export class UnsupportedScheduleError extends Error {}
 
 type Download = { data: ScheduleData; etag?: string };

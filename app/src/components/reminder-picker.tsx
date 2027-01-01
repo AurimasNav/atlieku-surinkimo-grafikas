@@ -12,8 +12,8 @@ import { radius, spacing, useTheme } from '@/theme';
 import { Button, Chip, IconButton } from './ui';
 
 /** The time a new reminder starts with, the middle one offered: 19:00, or 5:00 that morning. */
-function usualTime(daysBefore: ReminderTime['daysBefore']): ReminderTime {
-  const times = REMINDER_TIMES[daysBefore];
+function usualTime(offered: typeof REMINDER_TIMES, daysBefore: ReminderTime['daysBefore']): ReminderTime {
+  const times = offered[daysBefore];
   const [hour, minute] = times[Math.floor(times.length / 2)];
   return { daysBefore, hour, minute };
 }
@@ -25,10 +25,22 @@ export function ReminderPicker() {
   return <ReminderTimesEditor value={reminder.times} onChange={(times) => setReminder({ ...reminder, times })} />;
 }
 
+type Offer = {
+  /** The times to choose from without opening the clock. */
+  offered?: typeof REMINDER_TIMES;
+  /** What to call the day before when not only its evening is offered. */
+  dayBeforeLabel?: string;
+};
+
 /** One or more reminders: "Evening before / That morning" plus the time of each. */
-export function ReminderTimesEditor({ value, onChange }: { value: ReminderTime[]; onChange: (times: ReminderTime[]) => void }) {
+export function ReminderTimesEditor({
+  value,
+  onChange,
+  offered = REMINDER_TIMES,
+  dayBeforeLabel,
+}: Offer & { value: ReminderTime[]; onChange: (times: ReminderTime[]) => void }) {
   const { t } = useTranslation();
-  const add = () => onChange(sortTimes([...value, usualTime(value.some((time) => time.daysBefore === 0) ? 1 : 0)]));
+  const add = () => onChange(sortTimes([...value, usualTime(offered, value.some((time) => time.daysBefore === 0) ? 1 : 0)]));
 
   return (
     <View style={styles.list}>
@@ -36,6 +48,8 @@ export function ReminderTimesEditor({ value, onChange }: { value: ReminderTime[]
         <ReminderTimeRow
           key={index}
           value={time}
+          offered={offered}
+          dayBeforeLabel={dayBeforeLabel}
           onChange={(changed) => onChange(value.map((old, i) => (i === index ? changed : old)))}
           onRemove={value.length > 1 ? () => onChange(value.filter((_, i) => i !== index)) : undefined}
         />
@@ -49,9 +63,11 @@ export function ReminderTimesEditor({ value, onChange }: { value: ReminderTime[]
 
 function ReminderTimeRow({
   value,
+  offered = REMINDER_TIMES,
+  dayBeforeLabel,
   onChange,
   onRemove,
-}: {
+}: Offer & {
   value: ReminderTime;
   onChange: (time: ReminderTime) => void;
   onRemove?: () => void;
@@ -59,12 +75,12 @@ function ReminderTimeRow({
   const { t } = useTranslation();
   const theme = useTheme();
   const [picking, setPicking] = useState(false);
-  const presets = REMINDER_TIMES[value.daysBefore];
+  const presets = offered[value.daysBefore];
   const isPreset = presets.some(([hour, minute]) => hour === value.hour && minute === value.minute);
 
   const setDaysBefore = (daysBefore: ReminderTime['daysBefore']) => {
     if (daysBefore === value.daysBefore) return;
-    onChange(usualTime(daysBefore));
+    onChange(usualTime(offered, daysBefore));
   };
   const pickerValue = new Date(2000, 0, 1, value.hour, value.minute);
   const pick = (date?: Date) => date && onChange({ ...value, hour: date.getHours(), minute: date.getMinutes() });
@@ -72,7 +88,7 @@ function ReminderTimeRow({
   return (
     <View style={[styles.row, { backgroundColor: theme.surface }]}>
       <View style={styles.line}>
-        <Chip label={t('settings.eveningBefore')} selected={value.daysBefore === 1} onPress={() => setDaysBefore(1)} />
+        <Chip label={dayBeforeLabel ?? t('settings.eveningBefore')} selected={value.daysBefore === 1} onPress={() => setDaysBefore(1)} />
         <Chip label={t('settings.morningOf')} selected={value.daysBefore === 0} onPress={() => setDaysBefore(0)} />
         {onRemove && (
           <View style={styles.remove}>

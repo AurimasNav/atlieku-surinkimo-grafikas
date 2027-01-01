@@ -7,9 +7,8 @@ import { AppText, Button, KindIcon, ListRow, PressableScale, ScreenHeader } from
 import { toIsoDate } from '@/lib/dates';
 import { isHousingChoice, resolvePlace } from '@/lib/resolve';
 import type { Area, WasteKind } from '@/lib/schedule';
-import { nextSetupStep } from '@/lib/setup-flow';
+import { useSetupTarget } from '@/lib/setup-target';
 import { useSchedule } from '@/store/schedule';
-import { useSettings } from '@/store/settings';
 import { radius, spacing, useTheme } from '@/theme';
 
 /** Asks which row applies when a location matches several: house vs apartment, or a list. */
@@ -17,7 +16,8 @@ export default function ChooseRow() {
   const { kind, from } = useLocalSearchParams<{ kind: WasteKind; from?: 'manage' }>();
   const { t } = useTranslation();
   const data = useSchedule((s) => s.data);
-  const place = useSettings((s) => s.place);
+  const target = useSetupTarget();
+  const { place } = target;
   // Ignore an earlier answer for this kind, so the choice can be made again from Settings.
   const resolved = resolvePlace(
     data,
@@ -29,9 +29,9 @@ export default function ChooseRow() {
   const placeName = resolved.location?.name ?? '';
 
   const answer = (areaId: string | null) => {
-    useSettings.getState().choose(kind, areaId);
+    target.choose(kind, areaId);
     if (from === 'manage') router.back();
-    else router.push(nextSetupStep(data, useSettings.getState().place));
+    else router.push(target.next());
   };
 
   if (isHousingChoice(candidates)) {

@@ -220,6 +220,7 @@ export function ListRow({
   icon,
   trailing,
   selected,
+  expanded,
   onPress,
 }: {
   title: string;
@@ -227,6 +228,8 @@ export function ListRow({
   icon?: ReactNode;
   trailing?: ReactNode;
   selected?: boolean;
+  /** For a row that shows or hides what is below it. */
+  expanded?: boolean;
   onPress?: () => void;
 }) {
   const theme = useTheme();
@@ -236,7 +239,7 @@ export function ListRow({
       disabled={!onPress}
       haptic={onPress ? 'select' : undefined}
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityState={{ selected }}
+      accessibilityState={{ selected, expanded }}
       style={[
         styles.row,
         { backgroundColor: theme.surface, borderColor: selected ? theme.primary : 'transparent' },

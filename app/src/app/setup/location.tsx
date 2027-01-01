@@ -29,7 +29,7 @@ import {
 } from '@/lib/kauno';
 import { type FoundPlace, searchPlaces } from '@/lib/place-search';
 import { locationArea } from '@/lib/schedule';
-import { nextSetupStep } from '@/lib/setup-flow';
+import { useSetupTarget } from '@/lib/setup-target';
 import { useMotion } from '@/lib/motion';
 import { useSchedule } from '@/store/schedule';
 import { useSettings } from '@/store/settings';
@@ -49,12 +49,15 @@ const CITY_HINTS = {
   panevezys: 'setup.locationPanevezysCity',
 } as const satisfies Record<UncoveredCity, string>;
 
+/** Searches for the user's own place, or for an address to share the calendar of (setup-target.ts). */
 export default function ChooseLocation() {
+  const target = useSetupTarget();
+  const { forShare } = target;
   const motion = useMotion();
   const { t } = useTranslation();
   const theme = useTheme();
   const { data, error, refresh } = useSchedule();
-  const current = useSettings((s) => s.place?.locationId);
+  const current = target.place?.locationId;
   const [query, setQuery] = useState('');
   const deferred = useDeferredValue(query);
   const [locating, setLocating] = useState(false);
@@ -77,9 +80,8 @@ export default function ChooseLocation() {
 
   /** `typed`: the street typed with the place, for the step that asks for it. */
   const pick = (locationId: string, streetKey?: string, typed?: string) => {
-    useSettings.getState().setLocation(locationId, streetKey);
-    const next = nextSetupStep(useSchedule.getState().data, useSettings.getState().place);
-    router.push(next === '/setup/street' && typed ? { pathname: next, params: { street: typed } } : next);
+    target.setLocation(locationId, streetKey);
+    router.push(target.next(typed));
   };
 
   const locate = async () => {
@@ -115,7 +117,7 @@ export default function ChooseLocation() {
       const askAddress = () =>
         router.push({
           pathname: '/setup/address',
-          params: { eldership: kauno.eldership, eldershipName: kauno.eldershipName, town: kauno.town },
+          params: { ...target.params, eldership: kauno.eldership, eldershipName: kauno.eldershipName, town: kauno.town },
         });
       if (found.street !== 'ok') return askAddress();
       setConfirming(true);
@@ -123,9 +125,8 @@ export default function ChooseLocation() {
       setConfirming(false);
       if (!loaded) return askAddress();
       const { address, ...personal } = loaded;
-      useSettings.getState().setKaunoAddress(address);
-      useSchedule.getState().setPersonal(personal);
-      return router.push('/setup/done');
+      target.setKaunoAddress(address, personal);
+      return router.push(target.done);
     }
     // Only pass the street when we trust it; otherwise the street step asks.
     pick(found.address.locationId, found.street === 'ok' ? found.address.street : undefined);
@@ -136,7 +137,7 @@ export default function ChooseLocation() {
       {found && (foundLocation || !found.address) ? (
         <Animated.View entering={motion(FadeInDown.duration(300))} style={[styles.found, { backgroundColor: theme.surface, borderColor: theme.primary }]}>
           <AppText variant="overline" style={{ color: theme.primary }}>
-            {t('setup.foundTitle')}
+            {forShare ? t('share.foundHere') : t('setup.foundTitle')}
           </AppText>
           {/* The nearest address is far: it is probably on another street, so only the
               settlement is suggested. */}
@@ -168,7 +169,7 @@ export default function ChooseLocation() {
             </AppText>
           )}
           <View style={styles.foundActions}>
-            <Button icon="checkmark" title={t('setup.confirmHome')} onPress={confirmFound} disabled={confirming} />
+            <Button icon="checkmark" title={forShare ? t('share.confirmHere') : t('setup.confirmHome')} onPress={confirmFound} disabled={confirming} />
             <Button variant="ghost" title={t('setup.notHome')} onPress={() => setGps(null)} />
           </View>
         </Animated.View>
@@ -229,7 +230,10 @@ export default function ChooseLocation() {
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader title={t('setup.locationTitle')} subtitle={t('setup.locationHint')} />
+      <ScreenHeader
+        title={forShare ? t('share.findTitle') : t('setup.locationTitle')}
+        subtitle={forShare ? t('share.findHint') : t('setup.locationHint')}
+      />
 
       {!data ? (
         <View style={styles.center}>
@@ -272,6 +276,7 @@ export default function ChooseLocation() {
                       router.push({
                         pathname: '/setup/address',
                         params: {
+                          ...target.params,
                           eldership: item.kauno.eldership,
                           eldershipName: item.kauno.eldershipName,
                           town: item.kauno.town,
@@ -297,20 +302,25 @@ export default function ChooseLocation() {
           ListFooterComponent={
             found ? undefined : (
               <View style={styles.manual}>
-                <Button
-                  variant="secondary"
-                  icon="calendar"
-                  title={t('custom.notListed')}
-                  onPress={() => {
-                    useSettings.getState().startCustomPlace();
-                    router.push('/setup/custom');
-                  }}
-                />
-                <Button
-                  variant="ghost"
-                  title={t('setup.manualLink')}
-                  onPress={() => router.push({ pathname: '/select/[kind]', params: { kind: 'household', flow: 'manual' } })}
-                />
+                {/* Own schedules and rows picked by hand are for the user's own places. */}
+                {!forShare && (
+                  <>
+                    <Button
+                      variant="secondary"
+                      icon="calendar"
+                      title={t('custom.notListed')}
+                      onPress={() => {
+                        useSettings.getState().startCustomPlace();
+                        router.push('/setup/custom');
+                      }}
+                    />
+                    <Button
+                      variant="ghost"
+                      title={t('setup.manualLink')}
+                      onPress={() => router.push({ pathname: '/select/[kind]', params: { kind: 'household', flow: 'manual' } })}
+                    />
+                  </>
+                )}
                 {deferred && !results.length && (
                   <Button
                     variant="ghost"
