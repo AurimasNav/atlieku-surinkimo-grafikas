@@ -17,6 +17,7 @@ from test_parsers import FIXTURES, fixture
 
 from schedule_pipeline import pratc, pratc_word, status
 from schedule_pipeline.build import build_dataset, merge_parts
+from schedule_pipeline.locations import Index
 from schedule_pipeline.model import Area, ParseResult, SourceFile
 from schedule_pipeline.registry import Registry
 
@@ -1580,3 +1581,10 @@ def test_the_food_waste_of_2027_continues_that_of_2026(monkeypatch):
     files, warnings = pratc.download(pratc.BIRZAI, date(2027, 1, 1), 31, page=lambda: page)
     assert [FILES[f.file_name] for f, _ in files if f.kind == "food"] == [FOOD_2027]
     assert not any("food" in w for w in warnings)
+
+
+def test_a_gardens_street_is_the_one_of_that_name_before_one_it_may_be_a_typo_of():
+    """Rokiškio r.: Meldučiai has Kurkliečių g., Kurklaičiai II Kurklaičių g."""
+    index = Index(registry(pratc.ROKISKIS))
+    places = pratc.Places(index, pratc.ROKISKIS.provider, defaultdict(dict))
+    assert places.garden("Sodų", "Kurkliečių g.").startswith("Meldučių k. (Kurkliečių g.)")

@@ -233,6 +233,14 @@ def _typo(a: str, b: str) -> bool:
     return len(a) == len(b) >= 7 and a[n : n + 2] == b[n : n + 2][::-1] and a[n + 2 :] == b[n + 2 :]
 
 
+def _other_vowels(a: str, b: str) -> bool:
+    """The same word with other vowels in the same places ("Laukuvus" for "Laukavos"). Two real
+    names can be that close too ("Lietaus" and "Liūties"): for a name that nothing else is."""
+    return len(a) == len(b) >= 7 and all(
+        x == y or {x, y} <= set("aeiouy") for x, y in zip(a, b, strict=True)
+    )
+
+
 def _common_prefix(a: str, b: str) -> str:
     n = 0
     while n < min(len(a), len(b)) and a[n] == b[n]:
@@ -1207,9 +1215,10 @@ def _street_type(street: Street) -> str:
     return _STREET_TYPES.get(abbr, abbr)
 
 
-def typed_streets(part: str, settlement: Settlement) -> set[str]:
+def typed_streets(part: str, settlement: Settlement, exact: bool = False) -> set[str]:
     """The streets of `settlement` one part of a list names ("tik Airių g.", "Gedimino sk.
-    34"). Only parts with a street type: "naujoji Kalotė" isn't "Naujoji g."."""
+    34"). Only parts with a street type: "naujoji Kalotė" isn't "Naujoji g.". `exact`:
+    only names written as the register has them, no typos."""
     folded = f" {fold(part)} "
     types = {_STREET_TYPES[m.group(1)] for m in _STREET_TYPE.finditer(folded)}
     if not types:
@@ -1231,19 +1240,22 @@ def typed_streets(part: str, settlement: Settlement) -> set[str]:
         for t in settlement.streets
         if street_key(t) in found and written_with_its_type(t)
     }
-    if typed or found:
+    if typed or found or exact:
         return typed or found
-    # A typo in the name ("Moctaičių g." for "Mostaičių g."), if only one street of that type
-    # is that close.
+    # A typo in the name ("Moctaičių g." for "Mostaičių g."), if only one street of that type is
+    # that close; if none is, other vowels ("Laukuvus g." for "Laukavos g.").
     words = fold(re.sub(r"\d.*$", "", part)).split()
-    close = {
-        street_key(t)
-        for t in settlement.streets
-        if _street_type(t) in types
-        and (n := len(fold(t.name).split())) < len(words)
-        and _typo(" ".join(words[-n - 1 : -1]), fold(t.name))
-    }
-    return close if len(close) == 1 else set()
+    for misspelt in (_typo, _other_vowels):
+        close = {
+            street_key(t)
+            for t in settlement.streets
+            if _street_type(t) in types
+            and (n := len(fold(t.name).split())) < len(words)
+            and misspelt(" ".join(words[-n - 1 : -1]), fold(t.name))
+        }
+        if close:
+            return close if len(close) == 1 else set()
+    return set()
 
 
 class SettlementRows:

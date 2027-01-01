@@ -1,5 +1,6 @@
 """Klaipėdos r.: the Gargždų švara page, the yearly spreadsheet, its rows and the joined years."""
 
+import dataclasses
 import io
 import json
 from collections import defaultdict
@@ -11,7 +12,13 @@ from test_parsers import FIXTURES, fixture
 
 from schedule_pipeline import gargzdu, status
 from schedule_pipeline.build import ValidationError, build_dataset, merge_parts
-from schedule_pipeline.locations import Index, SettlementRows, variant_key
+from schedule_pipeline.locations import (
+    Index,
+    SettlementRows,
+    street_key,
+    typed_streets,
+    variant_key,
+)
 from schedule_pipeline.model import Area, ParseResult, SourceFile
 from schedule_pipeline.registry import Registry
 
@@ -456,6 +463,48 @@ def test_typos_in_the_names(part):
     assert rows(data, packaging[streets(lelia)["Mostaičių g."]])[0].startswith(
         "Lelių k. (tik Moctaičių g."
     )
+
+
+def test_a_street_written_with_other_vowels():
+    """Trušeliai's packaging row of 2027: "..., Labguvos g., Laukuvus g., Laukininkų g., ..."."""
+    village = next(s for s in REGISTRY.settlements if s.name == "Trušeliai")
+    names = {street_key(t): t.name for t in village.streets}
+
+    def read(part, settlement=village):
+        return sorted(names[key] for key in typed_streets(part, settlement))
+
+    assert read("Laukuvus g.") == ["Laukavos"]
+    # Another type of street, another consonant, a letter more at the end.
+    for other in ("Laukuvus skg.", "Laukuvut g.", "Laukuvusa g."):
+        assert read(other) == []
+
+    def among(*real):
+        street = village.streets[0]
+        streets = [dataclasses.replace(street, code=i, name=n) for i, n in enumerate(real)]
+        return {f"s{i}": n for i, n in enumerate(real)}, dataclasses.replace(
+            village, streets=streets
+        )
+
+    def picked(part, *real):
+        by_key, place = among(*real)
+        return [by_key[key] for key in typed_streets(part, place)]
+
+    # From 7 letters on, with any vowels: a shorter name may be another one.
+    assert picked("Mielevas g.", "Mielavos") == ["Mielavos"]
+    assert picked("Gertrida g.", "Gartrudo") == ["Gartrudo"]
+    assert picked("Lyputes g.", "Liepatos") == []
+    assert picked("Ryngeja g.", "Ringuja") == ["Ringuja"]
+    assert picked("Ragopi g.", "Ragupė") == []
+    # Of two streets that close, neither; one written as it is, that one alone.
+    assert picked("Laukuvus g.", "Laukavos", "Laukovas") == []
+    assert picked("Laukavos g.", "Laukavos", "Laukovas") == ["Laukavos"]
+    # Nor one with its consonants next to two that are one letter off.
+    assert picked("Laukavot g.", "Laukavos", "Laukavor", "Laukuvet") == []
+    # A name one letter off a street is that street, whatever has its consonants.
+    assert picked("Kęstučiu g.", "Kęstučio", "Kastyčio") == ["Kęstučio"]
+    # No typos where only the register's own names count.
+    assert typed_streets("Laukuvus g.", village, exact=True) == set()
+    assert len(typed_streets("Laukavos g.", village, exact=True)) == 1
 
 
 def test_a_street_and_a_lane_of_the_same_name(part):
