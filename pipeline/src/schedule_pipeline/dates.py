@@ -43,6 +43,11 @@ WEEKDAY_NAMES = [
     "Šeštadienis",
     "Sekmadienis",
 ]
+# The months as the title of a column has them.
+MONTH_NAMES = (
+    "Sausis Vasaris Kovas Balandis Gegužė Birželis Liepa Rugpjūtis Rugsėjis Spalis Lapkritis "
+    "Gruodis"
+).split()
 # The months as a date has them: "sausio 11".
 MONTHS_OF = (
     "sausio vasario kovo balandžio gegužės birželio liepos rugpjūčio rugsėjo spalio lapkričio "

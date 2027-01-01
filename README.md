@@ -52,7 +52,8 @@ municipalities. By publisher:
   [UAB "Alytaus regiono atliekų tvarkymo centras"](https://www.aratc.lt/atlieku-surinkimo-grafikai/),
   which publishes the schedules of every company that empties the containers.
 - **Biržai, Pasvalys, Rokiškis and Panevėžys districts**: mixed waste, packaging and glass, and
-  food waste in parts of Biržai, Pasvalys and Rokiškis and a few villages, for private houses,
+  food waste in parts of Biržai, Pasvalys and Rokiškis and a few villages (Dembava and Pažagieniai
+  in Panevėžys district), for private houses,
   from the spreadsheets and documents of the regional waste centre,
   [UAB "Panevėžio regiono atliekų tvarkymo centras"](https://www.pratc.lt/atlieku-isvezimas-atlieku-isvezimas/).
   Panevėžys district's mixed waste comes from a Word document whose routes name 248 of its 737

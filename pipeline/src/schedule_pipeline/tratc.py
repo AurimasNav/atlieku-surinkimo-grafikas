@@ -64,6 +64,7 @@ Run: python -m schedule_pipeline.tratc --out ../site/mazeikiu-r
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
 import json
 import re
@@ -82,8 +83,8 @@ import openpyxl
 
 from . import addresses as address_points
 from . import build, failure, http, snapshot
-from .dates import WEEKDAY_NAMES, parse_month, parse_weekdays
-from .locations import Index, MixedRoutes, RouteList, SectionRoutes
+from .dates import MONTH_NAMES, WEEKDAY_NAMES, parse_month, parse_weekdays
+from .locations import Index, MixedRoutes, RouteList, SectionRoutes, _typo
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
 from .registry import Registry, fold
 
@@ -542,6 +543,36 @@ def _month_row(texts: list[list[str]]) -> int | None:
     )
 
 
+def month_columns(cells: list[str], where: str) -> list[tuple[int, int]]:
+    """(column, month) of the row of the months' names. A title one letter off is its month
+    (Panevėžio r.'s food waste: "Balanadis"), if the name has 7 letters or more (_typo), and so is
+    one without its diacritics. Strict: a month twice, out of order or left out between two
+    others raises ValueError, or the dates below a title that isn't read would be lost without a
+    word. For one left out at an end: _beside_the_months."""
+    months = []
+    for i, cell in enumerate(cells):
+        key = fold(cell)
+        close = (m for m, n in enumerate(MONTH_NAMES, 1) if key == fold(n) or _typo(key, fold(n)))
+        if month := parse_month(cell) or next(close, None):
+            months.append((i, month))
+    found = [m for _, m in months]
+    if found != list(range(found[0], found[0] + len(found))):
+        raise ValueError(f"{where}: unexpected month columns {cells}")
+    return months
+
+
+def _beside_the_months(row: list[object], months: list[tuple[int, int]], others: set[int]) -> str:
+    """The days a route's row has in the column just before its first month or just after the
+    last, but for the columns of `others`: of a month whose title isn't read ("Leipa"). "" if
+    none. A month that is over may be a hidden column, which is empty here (_visible_rows)."""
+    for i in (months[0][0] - 1, months[-1][0] + 1):
+        if 0 <= i < len(row) and i not in others:
+            with contextlib.suppress(ValueError):
+                if parse_days(row[i]):
+                    return clean_text(row[i])
+    return ""
+
+
 def _row_kind(text: str) -> Kind | None:
     folded = fold(text)
     if "stikl" in folded or folded == "sp":
@@ -570,9 +601,7 @@ def parse_sheet(
     header = _month_row(texts)
     if header is None:
         return ParseResult(areas=[])
-    months = [(i, m) for i, c in enumerate(texts[header]) if (m := parse_month(c))]
-    if [m for _, m in months] != sorted({m for _, m in months}):
-        raise ValueError(f"{where}: unexpected month columns {texts[header]}")
+    months = month_columns(texts[header], where)
     above = " ".join(c for row in texts[: header + 1] for c in row)
     years = re.findall(r"(?<!\d)(20\d{2})(?!\d)", f"{above} {title}") or re.findall(
         r"(?<!\d)(20\d{2})(?!\d)", where
@@ -624,6 +653,11 @@ def parse_sheet(
                 warnings.append(f"{where} row {line_no}: shared containers; not read")
         if skipping:
             continue
+        if days := _beside_the_months(row, months, {name_col, kind_col, weekday_col} - {None}):
+            raise ValueError(
+                f"{where} row {line_no}: {days!r} beside the months {texts[header]}: a title that "
+                "isn't read"
+            )
         row_kind = kind
         # A second line of the row above, for a second date in a month: the other cells are
         # merged with the row above (Plungės r. 2026: "28" over "20" in January).

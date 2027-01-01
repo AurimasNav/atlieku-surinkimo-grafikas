@@ -8,7 +8,7 @@ grafikas"); the link's own text is mostly just "grafikas". The files of individu
 found by these texts. Those of shared containers ("bendro naudojimo"), businesses, textiles,
 bulky waste, cemeteries and container washing aren't read (a file of pickups that also says when
 shared containers are washed is: the food waste files of 2027), nor a link without text (an old
-file still linked, but not shown on the page), nor Panevėžio r.'s food waste. Panevėžio r.'s 2026
+file still linked, but not shown on the page). Panevėžio r.'s 2026
 mixed waste schedule is a Word document (.doc), a table of routes with notes in free words, which
 pratc_word.py reads with the help of a transcription of its notes; when it can't be read, its
 rows of yesterday's data are kept (parse_file). The year of a file is in its address ("2026
@@ -20,9 +20,9 @@ The spreadsheets come in three layouts:
     M01 5783 | Pasvalio apylinkių sen.: Brazdigala, ...      | 8      | 5       | ...
 
   read by tratc.parse_sheet, as the files of Telšių RATC: Pasvalio r. (every kind), Rokiškio r.
-  (packaging and glass; food), Panevėžio r. (packaging; glass; 2027: packaging and glass, mixed
-  waste) and Biržų r. (food). A file with several sheets has one per waste type, which the title
-  above its table names ("... STIKLO PAKUOČIŲ ATLIEKŲ SURINKIMO ... GRAFIKAS 2026 M.").
+  (packaging and glass; food), Panevėžio r. (packaging; glass; food; 2027: packaging and glass,
+  mixed waste) and Biržų r. (food). A file with several sheets has one per waste type, which the
+  title above its table names ("... STIKLO PAKUOČIŲ ATLIEKŲ SURINKIMO ... GRAFIKAS 2026 M.").
 
     Nr. | Maršrutas (vietovė)              | 2026 m.
         |                                  | Sausis                      | Vasaris | ...
@@ -66,6 +66,7 @@ import argparse
 import contextlib
 import io
 import json
+import math
 import re
 import zipfile
 from collections import Counter, defaultdict
@@ -103,7 +104,7 @@ from .locations import (
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
 from .registry import Registry, Settlement, fold
 from .sratc import _Block, _close, _days, _month
-from .tratc import _month_row, _visible_rows, parse_days, parse_sheet
+from .tratc import _month_row, _visible_rows, month_columns, parse_days, parse_sheet
 
 PAGE_URL = "https://www.pratc.lt/atlieku-isvezimas-atlieku-isvezimas/"
 # Yesterday's data, for the part of a municipality whose build fails today.
@@ -230,6 +231,32 @@ def _shared_type(match: re.Match[str]) -> str:
     return f"({lead[0].strip()} {', '.join(streets)})".replace("( ", "(")
 
 
+# How many times nearer to a list's other settlements one of two settlements of a name must be
+# than the other to be the one meant. Measured on the 2026 and 2027 files of the four
+# municipalities, where a section names the eldership of such a settlement (387 times): the
+# distance decides 258 of them, all rightly. At 3 times there is a wrong one (3.3 times:
+# Kunigiškiai in Raguvos sen.). Of their rows only Panevėžio r.'s food waste needs the rule.
+NEARER = 4
+
+
+@cache
+def _centres(addresses_file: Path) -> dict[int, tuple[float, float]]:
+    """The middle of each settlement's addresses, by its code: (latitude, longitude)."""
+    at: dict[int, list[tuple[float, float]]] = defaultdict(list)
+    for point in snapshot.load_points(addresses_file)[0]:
+        at[point.settlement].append((point.lat, point.lon))
+    return {
+        code: (sum(lat for lat, _ in found) / len(found), sum(lon for _, lon in found) / len(found))
+        for code, found in at.items()
+    }
+
+
+def _km(a: tuple[float, float], b: tuple[float, float]) -> float:
+    """The distance of two places of one municipality, on a flat map."""
+    east = (a[1] - b[1]) * math.cos(math.radians(a[0]))
+    return 111.2 * math.hypot(a[0] - b[0], east)
+
+
 class Places(SectionRoutes):
     """Reads one row of the centre's schedules: settlements and streets of one municipality,
 
@@ -248,8 +275,9 @@ class Places(SectionRoutes):
     one of that name and no row of its kind names it in its own). A list without is read in the
     whole municipality: an eldership after a settlement ("Pagojų k. Kazliškio sen.", "Parovėja
     (Papilio sen.)") tells which, and of settlements of one name in several elderships the one
-    in the eldership of most of the list, or around its town, is meant (which); if none is, the
-    name is reported and not read, rather than given to a village far away. Hyphens
+    in the eldership of most of the list, or around its town, or much nearer to its other
+    places than the next, is meant (which); if none is, the name is reported and not read,
+    rather than given to a village far away. Hyphens
     between names are commas, but in a name of the register ("G. Petkevičaitės-Bitės g.");
     "...-Ramybės gatvės" are streets of the municipality's town. Streets after a settlement are
     its streets: those of a route, with "išskyrus" those it leaves out, and with house numbers
@@ -277,6 +305,7 @@ class Places(SectionRoutes):
         self.kind = ""
         self.town = _NO_TOWN
         self.common: list[str] = []
+        self.sure: list[Settlement] = []
         self.municipality = BY_ID[provider.id]
         mine = [s for s in index.registry.settlements if s.district in provider.elderships]
         self.forms: dict[str, list[tuple[Settlement, tuple[str, str]]]] = defaultdict(list)
@@ -525,18 +554,36 @@ class Places(SectionRoutes):
     def which(self, places: list[Settlement]) -> str | None:
         """Of settlements of one name in several elderships, the eldership meant: the one of
         most of the list's other settlements, or the one around their town ("Bajorų k.,
-        Rokiškio m. - ...": Rokiškio kaimiškoji, not Kriaunų)."""
+        Rokiškio m. - ...": Rokiškio kaimiškoji, not Kriaunų), or the one much nearer to them
+        (nearest)."""
         districts = {s.district for s in places}
         chosen = next((d for d in self.common if d in districts), None)
         if chosen is None:
             stems = {fold(d).split()[0] for d in self.common}
             around = [d for d in districts if fold(d).split()[0] in stems]
-            chosen = around[0] if len(around) == 1 else None
+            chosen = around[0] if len(around) == 1 else self.nearest(places)
         return chosen
 
+    def nearest(self, places: list[Settlement]) -> str | None:
+        """Of settlements of one name, the eldership of the one much nearer (NEARER) to the
+        list's other settlements than the next: "Dembava, Pažagieniai" is the Dembava 5 km
+        from Pažagieniai, not the one 31 km away. None: not that clear."""
+        centres = _centres(self.municipality.addresses_file)
+        others = [centres[s.code] for s in self.sure if s.code in centres]
+        if not others or any(s.code not in centres for s in places):
+            return None
+        away: dict[str, float] = {}
+        for s in places:
+            km = min(_km(centres[s.code], other) for other in others)
+            away[s.district] = min(km, away.get(s.district, km))
+        first, second = sorted(away, key=away.__getitem__)[:2]
+        return first if away[second] >= NEARER * away[first] else None
+
     def elderships_of(self, text: str) -> list[str]:
-        """The elderships of the settlements a list names that are of only one, most first."""
+        """The elderships of the settlements a list names that are of only one, most first;
+        the settlements themselves are `sure`."""
         counts: Counter[str] = Counter()
+        self.sure = []
         for part in _section_parts(text):
             head = part.partition("(")[0].strip(" ,;:")
             match = _ITEM.fullmatch(head)
@@ -546,6 +593,7 @@ class Places(SectionRoutes):
             districts = {s.district for s in hits}
             if len(districts) == 1:
                 counts[districts.pop()] += 1
+                self.sure += hits
         return [district for district, _ in counts.most_common()]
 
     # -- the lists -------------------------------------------------------------------
@@ -751,7 +799,7 @@ def _provider(
     reader: type = Places,
     **more,
 ) -> Provider:
-    """`kinds`: also the kinds of the files read (Panevėžio r.: not its food waste)."""
+    """`kinds`: also the kinds of the files read."""
     return Provider(
         id=id,
         name=COMPANY,
@@ -900,7 +948,7 @@ PANEVEZIO_R = Municipality(
             "Vadoklių",
             "Velžio",
         },
-        ("household", "packaging", "glass"),
+        ("household", "packaging", "glass", "food"),
         reader=DocumentRoutes,
     ),
     "panevezio r",
@@ -910,8 +958,9 @@ PANEVEZIO_R = Municipality(
     town="",
     # 2026: 26 mixed waste routes in 29 rows (pratc_word; route 3 is four), 16 packaging and 48
     # glass routes, which gave a mixed waste schedule to 248 of the 737 settlements (97 of them
-    # all of Karsakiškio sen.), a packaging schedule to 398 and some schedule to 453.
-    min_areas={"household": 22, "packaging": 12, "glass": 36},
+    # all of Karsakiškio sen.), a packaging schedule to 398 and some schedule to 453. One food
+    # waste route: Dembava and Pažagieniai.
+    min_areas={"household": 22, "packaging": 12, "glass": 36, "food": 1},
     min_household_places=190,
     min_places=300,
     # About 30,600 addresses in 2026.
@@ -1039,8 +1088,6 @@ def find_files(
         kind = file_kind(text)
         if municipality is None or kind is None or _for_others(text):
             continue
-        if kind not in municipality.provider.kinds:
-            continue  # Panevėžio r.'s food waste
         for href, label in links:
             if not label:
                 continue  # not shown on the page: an old file still linked
@@ -1377,7 +1424,7 @@ def parse_rules(
     """A table of a rule per route ("Pirmą ir trečią antradienį") and the row of its days below
     it. Routes of shared containers have a rule and no days, and aren't read; a day the rule
     doesn't allow is a warning. Strict: a cell that isn't a list of days raises ValueError."""
-    months = [(i, m) for i, c in enumerate(texts[header]) if (m := parse_month(c))]
+    months = month_columns(texts[header], where)
     if [m for _, m in months] != list(range(1, 13)):
         raise ValueError(f"{where}: unexpected month columns {texts[header]}")
     above = " ".join(c for row in texts[: header + 1] for c in row)
