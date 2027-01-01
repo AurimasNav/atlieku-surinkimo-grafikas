@@ -17,6 +17,7 @@ from test_parsers import FIXTURES, fixture
 
 from schedule_pipeline import pratc, pratc_word, status
 from schedule_pipeline.build import build_dataset, merge_parts
+from schedule_pipeline.locations import Index
 from schedule_pipeline.model import Area, ParseResult, SourceFile
 from schedule_pipeline.registry import Registry
 
@@ -1472,3 +1473,10 @@ def test_a_route_to_transcribe_again_keeps_yesterdays_mixed_waste(
     assert "re-transcribe it" in out
     # --strict (the live-build check): the build fails.
     assert pratc.main(["--strict", "--out", str(tmp_path / "strict")]) == 1
+
+
+def test_a_gardens_street_is_the_one_of_that_name_before_one_it_may_be_a_typo_of():
+    """Rokiškio r.: Meldučiai has Kurkliečių g., Kurklaičiai II Kurklaičių g."""
+    index = Index(registry(pratc.ROKISKIS))
+    places = pratc.Places(index, pratc.ROKISKIS.provider, defaultdict(dict))
+    assert places.garden("Sodų", "Kurkliečių g.").startswith("Meldučių k. (Kurkliečių g.)")

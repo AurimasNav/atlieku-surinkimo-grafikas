@@ -410,10 +410,15 @@ class Places(SectionRoutes):
             match = _ITEM.fullmatch(part)
             owner = None
             if match and match["type"] and match["type"] not in _SETTLEMENT_TYPES:
-                owner = next((s for s in first if self.typed(part, match["type"], s)), None)
-                if owner is None:
-                    others = [s for s, _ in self.forms[""] if self.typed(part, match["type"], s)]
-                    owner = others[0] if len(others) == 1 else None
+                # A street of the name as written, before one it may be a typo of.
+                for exact in (True, False):
+                    has = partial(self.typed, part, match["type"], exact=exact)
+                    owner = next((s for s in first if has(s)), None)
+                    if owner is None:
+                        others = [s for s, _ in self.forms[""] if has(s)]
+                        owner = others[0] if len(others) == 1 else None
+                    if owner is not None:
+                        break
             if owner is None:
                 unknown.append(part)
             else:
@@ -426,11 +431,11 @@ class Places(SectionRoutes):
         return "".join(f"{s.genitive} {s.abbr} ({', '.join(p)}), " for s, p in owners.values())
 
     @staticmethod
-    def typed(part: str, kind: str, settlement: Settlement) -> set[str]:
+    def typed(part: str, kind: str, settlement: Settlement, exact: bool = False) -> set[str]:
         """The streets of `settlement` a part names with their type: "Karklų g.", not Karklų
         tak."""
         wanted = _STREET_TYPES.get(fold(kind), fold(kind))
-        found = typed_streets(part, settlement)
+        found = typed_streets(part, settlement, exact)
         return {
             street_key(t)
             for t in settlement.streets
