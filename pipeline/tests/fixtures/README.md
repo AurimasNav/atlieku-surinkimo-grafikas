@@ -147,6 +147,8 @@ for Pasvalio r., Rokiškio r., Biržų r. and Panevėžio r. of the same day. `p
 Panevėžio r.'s 2026 mixed waste schedule, "Mišrių komunalinių grafikas1.doc" (a Word 97-2003
 document, uploaded on 5 January 2026), downloaded on 2026-11-22; the transcription of its notes
 in `pipeline/data/schedule-panevezio-r-mixed.json` is of this file.
+`birzu-r-maistas-2027.xlsx` is "Maisto atliekų surinkimo ir BN konteinerių plovimo grafikas Biržų
+r-.xlsx" (`uploads/`), downloaded on 2027-01-01.
 
 `kedainiai/` has the page of waste schedules of Kėdainių rajono savivaldybė at
 <https://www.kedainiai.lt/gyventojui/atlieku-tvarkymas/atlieku-isvezimo-grafikai/1538> (line

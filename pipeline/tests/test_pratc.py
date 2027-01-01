@@ -50,6 +50,9 @@ FILES = {
     "2027 m- mišrių komunalinių atliekų išvežimo grafikas (iki 2027-07).xlsx": (
         "panevezio-r-mka-2027.xlsx"
     ),
+    "Maisto atliekų surinkimo ir BN konteinerių plovimo grafikas Biržų r-.xlsx": (
+        "birzu-r-maistas-2027.xlsx"
+    ),
 }
 REGISTRIES = {
     "pasvalys": "registry-pasvalio-r-2026-11-21.json",
@@ -70,6 +73,20 @@ PAGE_2027 = PAGE.replace(
     'komunalini%C5%B3%20atliek%C5%B3%20i%C5%A1ve%C5%BEimo%20grafikas%20(iki%202027-07).xlsx">'
     f"grafikas</a></li>\n{DOC_ITEM}",
 )
+
+# The page on 1 January 2027: the food waste files also say when shared containers are washed.
+FOOD_2027 = "birzu-r-maistas-2027.xlsx"
+FOOD_ITEM = (
+    "<li>Maisto atliekų konteinerių aptarnavimo ir bendro naudojimo konteinerių plovimo ir "
+    'dezinfekavimo <a href="/uploads/Maisto%20atliek%C5%B3%20surinkimo%20ir%20BN%20konteineri%C5%B3'
+    '%20plovimo%20grafikas%20Bir%C5%BE%C5%B3%20r-.xlsx">grafikas</a></li>'
+)
+
+
+def with_item(heading, item):
+    """The page with one more item at the start of a municipality's section."""
+    at = PAGE.index("<li", PAGE.index(heading))
+    return PAGE[:at] + item + PAGE[at:]
 
 
 def serve(url, timeout=0):
@@ -188,6 +205,41 @@ def test_the_kind_of_a_file_by_its_item(text, kind):
     assert pratc.file_kind(text) == kind
 
 
+def test_a_file_of_pickups_that_also_says_when_containers_are_washed():
+    """The items of 2027: the washing is of shared containers, the pickups of everyone's."""
+
+    def found(item):
+        files, warnings = pratc.find_files(with_item("Biržų r. atliekų", item))
+        assert warnings == []
+        return len(files) - len(pratc.find_files(PAGE)[0])
+
+    files, _ = pratc.find_files(with_item("Biržų r. atliekų", FOOD_ITEM))
+    assert ("Biržų r.", "food", FOOD_2027) in {
+        (m.label, f.kind, FILES[f.file_name]) for m, f, _ in files
+    }
+    link = '<li>{} <a href="/uploads/x.xlsx">grafikas</a></li>'
+    for item in (
+        "Maisto atliekų surinkimo ir bendro naudojimo konteinerių plovimo",
+        "Maisto atliekų išvežimo ir bendro naudojimo konteinerių plovimo (dezinfekavimo)",
+        "Maisto atliekų surinkimo ir bendro naudojimo konteinerių plovimo, dezinfekavimo",
+    ):
+        assert found(link.format(item)) == 1, item
+    for other in (
+        # The washing alone, and the pickups of what isn't read.
+        "Maisto atliekų konteinerių plovimo ir dezinfekavimo",
+        "Maisto atliekų surinkimo bendro naudojimo konteinerių plovimo",
+        "Bendro naudojimo pakuočių atliekų surinkimo konteinerių plovimo ir dezinfekavimo",
+        "Bendro naudojimo maisto atliekų surinkimo ir bendro naudojimo konteinerių plovimo",
+        "Tekstilės ir pakuočių atliekų surinkimo ir bendro naudojimo konteinerių plovimo",
+        "Kapinių mišrių atliekų surinkimo ir bendro naudojimo konteinerių plovimo (dezinfekavimo)",
+        # Panevėžio r.'s item as the page has it, and shared containers in other words.
+        "Bendro naujdojimo mišrių komunalinių atliekų surinkimo konteinerių plovimo ir "
+        "dezinfekavimo",
+        "Daugiabučių namų maisto atliekų surinkimo ir konteinerių plovimo",
+    ):
+        assert found(link.format(other)) == 0, other
+
+
 def test_a_word_document_of_a_kind_that_is_read_is_reported():
     html = PAGE.replace("Pasvalio%20r-.xlsx", "Pasvalio%20r-.docx")  # Pasvalio r.'s food waste file
     _, warnings = pratc.find_files(html)
@@ -244,10 +296,45 @@ def test_reads_this_year_and_later():
         "Pasvalio r.: f.xlsx: no year in its link or titles; not read",
         "Pasvalio r.: d.xlsx: not read, e.xlsx is a newer packaging schedule for 2026",
     ]
-    # In January, before next year's files: the newest, with a warning.
+    # In January, before next year's files: the newest (combine warns).
     selected, warnings = pratc.select_files(files[:2], pratc.PASVALYS, date(2027, 1, 5))
     assert [f.file_name for f in selected] == ["b.xlsx"]
-    assert warnings == ["Pasvalio r.: no household schedule for 2027 on the page"]
+    assert warnings == []
+
+
+def test_a_waste_type_without_a_schedule_of_this_year():
+    """By the rows: Panevėžio r.'s glass had a file of its own in 2026 and is in the packaging
+    file in 2027."""
+
+    def file(kind, *years):
+        rows = [
+            Area(k, f"{k} {year}", dates={date(year, 1, 5), date(year, 12, 21)})
+            for k, year in years
+        ]
+        return SourceFile(kind, "", f"{kind}.xlsx"), ParseResult(rows)
+
+    def said(municipality, *files, day=date(2027, 1, 1)):
+        bare = dataclasses.replace(municipality, min_areas={})
+        found = pratc.combine(copy.deepcopy(list(files)), registry(municipality), day, bare)
+        return [w for w in found if "on the page" in w]
+
+    glass = file("glass", ("glass", 2026))
+    both = file("packaging", ("packaging", 2027), ("glass", 2027))
+    assert said(pratc.PANEVEZIO_R, glass, both) == []
+    missing = ["Panevėžio r.: no glass schedule for 2027 on the page"]
+    # The packaging file of 2027 without its glass, or with one of 2026 only.
+    assert said(pratc.PANEVEZIO_R, glass, file("packaging", ("packaging", 2027))) == missing
+    old = file("packaging", ("packaging", 2027), ("glass", 2026))
+    assert said(pratc.PANEVEZIO_R, old) == missing
+    # Until the year starts there is nothing to report, nor is there with next year's.
+    december = date(2026, 12, 31)
+    assert (
+        said(pratc.PANEVEZIO_R, glass, file("packaging", ("packaging", 2026)), day=december) == []
+    )
+    food = file("food", ("food", 2026))
+    assert said(pratc.PASVALYS, food, both) == [
+        "Pasvalio r.: no food schedule for 2027 on the page"
+    ]
 
 
 # --- the spreadsheets --------------------------------------------------------------------
@@ -1472,3 +1559,24 @@ def test_a_route_to_transcribe_again_keeps_yesterdays_mixed_waste(
     assert "re-transcribe it" in out
     # --strict (the live-build check): the build fails.
     assert pratc.main(["--strict", "--out", str(tmp_path / "strict")]) == 1
+
+
+def test_the_food_waste_of_2027_continues_that_of_2026(monkeypatch):
+    monkeypatch.setattr(pratc.http, "get", serve)
+    page = with_item("Biržų r. atliekų", FOOD_ITEM)
+    files, warnings = pratc.download(pratc.BIRZAI, TODAY, 31, page=lambda: page)
+    food = [(f, content) for f, content in files if f.kind == "food"]
+    assert [FILES[f.file_name] for f, _ in food] == ["birzu-r-maistas.xlsx", FOOD_2027]
+    assert not any("food" in w for w in warnings)
+    old, new = (pratc.parse_file(f, content, pratc.BIRZAI) for f, content in food)
+    # The rows of shared containers, one with a day typed wrong ("7;14;2128"), aren't read.
+    assert len(new.areas) == 3
+    assert all(len(a.dates) == 21 and {d.year for d in a.dates} == {2027} for a in new.areas)
+    assert date(2027, 1, 12) in new.areas[2].dates and date(2027, 12, 28) in new.areas[2].dates
+    parts = list(zip([f for f, _ in food], [copy.deepcopy(old), copy.deepcopy(new)], strict=True))
+    assert pratc.combine(parts, registry(pratc.BIRZAI), TODAY, pratc.BIRZAI) == []
+    assert [max(a.dates).year for a in parts[0][1].areas] == [2027] * 3
+    # In January last year's file isn't read any more.
+    files, warnings = pratc.download(pratc.BIRZAI, date(2027, 1, 1), 31, page=lambda: page)
+    assert [FILES[f.file_name] for f, _ in files if f.kind == "food"] == [FOOD_2027]
+    assert not any("food" in w for w in warnings)
