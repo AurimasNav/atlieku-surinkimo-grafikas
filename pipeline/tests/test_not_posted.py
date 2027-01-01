@@ -358,11 +358,13 @@ def test_elektrenai():
     assert {(f.year, f.swept) for f, _ in files} == {(2026, True), (2027, True)}
 
 
-def test_a_site_copy_shows_nothing(monkeypatch, copy_day):
+def test_a_site_copy_shows_nothing(monkeypatch, copy_day, tmp_path):
     def refused(url, timeout=0):
         raise OSError("HTTP Error 403: Forbidden")
 
-    for module, download in ((skuodas, skuodas.download), (elektrenai, elektrenai.download)):
+    sites = ((skuodas, skuodas.download, serve_skuodas()),)
+    sites += ((elektrenai, elektrenai.download, eku.serve_2027),)
+    for module, download, serve in sites:
         monkeypatch.setattr(module.http, "get", refused)
         # On the day of the copy: refreshed in January, it has no files of last year any more.
         taken = copy_day(module.COPY_DIR)
@@ -370,7 +372,15 @@ def test_a_site_copy_shows_nothing(monkeypatch, copy_day):
         assert status.used_the_copy(warnings[0])
         assert files and not any(f.swept for f, _ in files)
         # Nor is it new, on such a day in January, that the copy has no schedule of the year.
-        _, january = download(date(max(f.year for f, _ in files) + 1, 1, 5), 31)
+        # From a copy of the saved pages: the committed one may have a page of next year that
+        # can't be read yet, which fails from 1 January on purpose.
+        copy = tmp_path / module.__name__
+        monkeypatch.setattr(module.http, "get", serve)
+        assert module.save_copy(copy, date(2026, 12, 31))
+        monkeypatch.setattr(module.http, "get", refused)
+        monkeypatch.setattr(module, "COPY_DIR", copy)
+        files, january = download(date(2028, 1, 5), 31)
+        assert files and status.used_the_copy(january[0])
         assert not any(map(not_posted.waiting, january))
 
 
