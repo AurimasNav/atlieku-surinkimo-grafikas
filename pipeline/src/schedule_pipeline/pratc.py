@@ -6,8 +6,9 @@ Its page has a section per municipality ("Pasvalio r. atliekų išvežimo grafik
 per file that says what the file is ("Pakuočių (individualių valdų) konteinerių aptarnavimo
 grafikas"); the link's own text is mostly just "grafikas". The files of individual houses are
 found by these texts. Those of shared containers ("bendro naudojimo"), businesses, textiles,
-bulky waste, cemeteries and container washing aren't read, nor a link without text (an old file
-still linked, but not shown on the page), nor Panevėžio r.'s food waste. Panevėžio r.'s 2026
+bulky waste, cemeteries and container washing aren't read (a file of pickups that also says when
+shared containers are washed is: the food waste files of 2027), nor a link without text (an old
+file still linked, but not shown on the page), nor Panevėžio r.'s food waste. Panevėžio r.'s 2026
 mixed waste schedule is a Word document (.doc), a table of routes with notes in free words, which
 pratc_word.py reads with the help of a transcription of its notes; when it can't be read, its
 rows of yesterday's data are kept (parse_file). The year of a file is in its address ("2026
@@ -979,6 +980,20 @@ OTHERS = (
 )
 
 
+# The washing of shared containers as a second subject of a file of pickups: "Maisto atliekų
+# surinkimo ir bendro naudojimo konteinerių plovimo grafikas" (2027).
+_AND_WASHING = re.compile(
+    r"\b(surinkimo|aptarnavimo|isvezimo) ir bendro naudojimo konteineriu plovimo\b"
+    r"(?:(?: ir)? dezinfekavimo\b)?"
+)
+
+
+def _for_others(text: str) -> bool:
+    """Whether a file, by the text of its item, isn't of the individual houses' pickups."""
+    subject = _AND_WASHING.sub(r"\1", fold(text))
+    return any(word in subject for word in OTHERS)
+
+
 def file_name(url: str) -> str:
     return PurePosixPath(unquote(urlsplit(url).path)).name
 
@@ -1022,7 +1037,7 @@ def find_files(
     for section, text, links in page.items:
         municipality = next((m for m in MUNICIPALITIES if m.heading in fold(section)), None)
         kind = file_kind(text)
-        if municipality is None or kind is None or any(w in fold(text) for w in OTHERS):
+        if municipality is None or kind is None or _for_others(text):
             continue
         if kind not in municipality.provider.kinds:
             continue  # Panevėžio r.'s food waste
@@ -1067,8 +1082,9 @@ def content_year(content: bytes) -> int | None:
 def select_files(
     files: list[tuple[SourceFile, int | None]], municipality: Municipality, today: date
 ) -> tuple[list[SourceFile], list[str]]:
-    """Per kind, the files of this year and later; if there are none, the newest one. Of two
-    for one year (a correction linked next to the original), the one linked last."""
+    """Per kind, the files of this year and later; if there are none, the newest one (combine
+    warns then). Of two for one year (a correction linked next to the original), the one linked
+    last."""
     where = municipality.label
     selected: list[SourceFile] = []
     warnings: list[str] = []
@@ -1084,8 +1100,6 @@ def select_files(
         if not running and dated:
             newest = max(y for _, y in dated)
             running = [(f, y) for f, y in dated if y == newest]
-        if dated and max(y for _, y in running) < today.year:
-            warnings.append(f"{where}: no {kind} schedule for {today.year} on the page")
         for year in sorted({y for _, y in running}):
             same = [f for f, y in running if y == year]
             selected.append(same[-1])
@@ -1614,8 +1628,22 @@ def combine(
     its places and more (tratc.gained_places: Biržų r.'s 2027 route of Palaima, Remeikiai, ... is
     2026's with Martišiūnai added). The rest is left out, with a warning, until its year starts
     and it becomes the schedule in force; routes of earlier years are dropped. Next year's file
-    is checked now, not on 1 January: too few routes in it raise ValueError."""
-    return tratc.combine(parsed, registry, today, municipality)  # type: ignore[arg-type]
+    is checked now, not on 1 January: too few routes in it raise ValueError. A waste type whose
+    newest schedule has ended with an earlier year is reported."""
+    # By the rows, not the files: a waste type may have moved to the file of another one
+    # (Panevėžio r.'s glass, in the packaging file from 2027).
+    last = {
+        kind: max(
+            (d for _, r in parsed for a in r.areas if a.kind == kind for d in a.dates), default=None
+        )
+        for kind in sorted(municipality.provider.kinds)
+    }
+    ended = [
+        f"{municipality.label}: no {kind} schedule for {today.year} on the page"
+        for kind, day in last.items()
+        if day and day.year < today.year
+    ]
+    return ended + tratc.combine(parsed, registry, today, municipality)  # type: ignore[arg-type]
 
 
 def source(
