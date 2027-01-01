@@ -32,6 +32,10 @@ export type Place = {
 export const placeKey = (place: Place): string =>
   place.kauno ? kaunoKey(place.kauno) : [place.locationId, place.street].filter(Boolean).join('|');
 
+/** The same address with the same answers, e.g. a house or an apartment building there. */
+export const isSamePlace = (a: Place, b: Place): boolean =>
+  placeKey(a) === placeKey(b) && WASTE_KINDS.every((kind) => a.choices[kind] === b.choices[kind]);
+
 /** The waste types every place is asked about. */
 const BASE_KINDS: WasteKind[] = ['household', 'packaging', 'glass'];
 
@@ -185,6 +189,13 @@ export function placeLabel(place: Place | null, resolved: Resolved): { name?: st
   if (!location) return {};
   const street = location.streets?.find(([key]) => key === place?.street)?.[1];
   return { name: location.name, detail: [street, `${location.district} sen.`].filter(Boolean).join(' · ') };
+}
+
+/** "Ganyklų g. 2, Ringaudų k.", "Pikeliškės, Lauko g.": empty for a place without an address. */
+export function placeAddress(place: Place | null, resolved: Resolved): string {
+  const { name } = placeLabel(place, resolved);
+  const street = resolved.location?.streets?.find(([key]) => key === place?.street)?.[1];
+  return (place?.kauno ? [name, place.kauno.town] : [name, street]).filter(Boolean).join(', ');
 }
 
 /**

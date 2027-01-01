@@ -17,6 +17,7 @@ import {
   personalsOf,
   type ScheduleData,
   UnsupportedScheduleError,
+  withPersonal,
   withPersonals,
   withRegion,
 } from '@/lib/schedule';
@@ -113,10 +114,7 @@ export const useSchedule = create<ScheduleState>()(
       },
       setPersonal: (personal) => {
         const data = get().data;
-        if (data) {
-          const others = personalsOf(data).filter((p) => p.key !== personal.key);
-          set({ data: withPersonals(data, [...others, { ...personal, checkedAt: new Date().toISOString() }]) });
-        }
+        if (data) set({ data: withPersonal(data, { ...personal, checkedAt: new Date().toISOString() }) });
       },
       refresh: async () => {
         if (get().refreshing) return false;

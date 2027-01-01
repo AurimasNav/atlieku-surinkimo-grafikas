@@ -15,7 +15,7 @@ import { UnusedAppRow } from '@/components/unused-app';
 import { AppText, Button, Card, Chip, KindIcon, ListRow, PressableScale, ScreenHeader } from '@/components/ui';
 import { LANGUAGE_NAMES, LANGUAGES, type Language } from '@/i18n';
 import { COMPANIES, PRIVACY_URL, REPOSITORY_URL } from '@/lib/config';
-import { canExportCalendar, exportCalendar } from '@/lib/export-calendar';
+import { canExportCalendar } from '@/lib/export-calendar';
 import { toIsoDate } from '@/lib/dates';
 import { openIssue } from '@/lib/feedback';
 import { formatTime } from '@/lib/format';
@@ -114,13 +114,11 @@ export default function Settings() {
         {canExportCalendar && (
           <Section title={t('settings.calendar')}>
             <ListRow
-              icon={<Ionicons name="calendar-number" size={22} color={theme.primary} />}
-              title={t('settings.exportCalendar')}
-              onPress={() => exportCalendar().catch(() => false)}
+              icon={<Ionicons name="share-social" size={22} color={theme.primary} />}
+              title={t('share.title')}
+              subtitle={t('share.settingsHint')}
+              onPress={() => router.push('/share')}
             />
-            <AppText variant="caption" muted>
-              {t('settings.exportHint')}
-            </AppText>
           </Section>
         )}
 

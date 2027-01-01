@@ -6,7 +6,7 @@ import Settings from '@/app/settings';
 import i18n from '@/i18n';
 import { exportCalendar } from '@/lib/export-calendar';
 import { useSchedule } from '@/store/schedule';
-import { useSettings } from '@/store/settings';
+import { allPlaces, useSettings } from '@/store/settings';
 import { Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 
@@ -62,6 +62,7 @@ it('still shows a later time chosen before', async () => {
 });
 
 it('is in the calendar file too', async () => {
-  expect(await exportCalendar(new Date('2027-01-04T08:00:00'))).toBe(true);
+  const shared = allPlaces(useSettings.getState())[0];
+  expect(await exportCalendar({ data: null, shared, now: new Date('2027-01-04T08:00:00') })).toBe(true);
   expect(mockWrite.mock.calls[0][0]).toContain('DESCRIPTION:Put your bins out by 6:00.\r\n');
 });
