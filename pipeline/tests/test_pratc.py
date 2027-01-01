@@ -218,9 +218,8 @@ def test_a_file_of_pickups_that_also_says_when_containers_are_washed():
         (m.label, f.kind, FILES[f.file_name]) for m, f, _ in files
     }
     link = '<li>{} <a href="/uploads/x.xlsx">grafikas</a></li>'
-    assert (
-        found(link.format("Maisto atliekų surinkimo ir bendro naudojimo konteinerių plovimo")) == 1
-    )
+    for washed in ("bendro naudojimo konteinerių", "konteinerių"):
+        assert found(link.format(f"Maisto atliekų surinkimo ir {washed} plovimo")) == 1
     for other in (
         # The washing alone, and the pickups of what isn't read.
         "Maisto atliekų konteinerių plovimo ir dezinfekavimo",
