@@ -20,9 +20,9 @@ The spreadsheets come in three layouts:
     M01 5783 | Pasvalio apylinkių sen.: Brazdigala, ...      | 8      | 5       | ...
 
   read by tratc.parse_sheet, as the files of Telšių RATC: Pasvalio r. (every kind), Rokiškio r.
-  (packaging and glass; food), Panevėžio r. (packaging; glass; 2027: packaging and glass, mixed
-  waste) and Biržų r. (food). A file with several sheets has one per waste type, which the title
-  above its table names ("... STIKLO PAKUOČIŲ ATLIEKŲ SURINKIMO ... GRAFIKAS 2026 M.").
+  (packaging and glass; food), Panevėžio r. (packaging; glass; food; 2027: packaging and glass,
+  mixed waste) and Biržų r. (food). A file with several sheets has one per waste type, which the
+  title above its table names ("... STIKLO PAKUOČIŲ ATLIEKŲ SURINKIMO ... GRAFIKAS 2026 M.").
 
     Nr. | Maršrutas (vietovė)              | 2026 m.
         |                                  | Sausis                      | Vasaris | ...
@@ -233,8 +233,9 @@ def _shared_type(match: re.Match[str]) -> str:
 
 # How many times nearer to a list's other settlements one of two settlements of a name must be
 # than the other to be the one meant. Measured on the 2026 and 2027 files of the four
-# municipalities, where sections name the eldership: of 493 such names, 4 times decided 351,
-# all rightly (3 times: 390, one of them wrongly).
+# municipalities, where a section names the eldership of such a settlement (387 times): the
+# distance decides 258 of them, all rightly. At 3 times there is a wrong one (3.3 times:
+# Kunigiškiai in Raguvos sen.). Of their rows only Panevėžio r.'s food waste needs the rule.
 NEARER = 4
 
 
@@ -274,8 +275,9 @@ class Places(SectionRoutes):
     one of that name and no row of its kind names it in its own). A list without is read in the
     whole municipality: an eldership after a settlement ("Pagojų k. Kazliškio sen.", "Parovėja
     (Papilio sen.)") tells which, and of settlements of one name in several elderships the one
-    in the eldership of most of the list, or around its town, is meant (which); if none is, the
-    name is reported and not read, rather than given to a village far away. Hyphens
+    in the eldership of most of the list, or around its town, or much nearer to its other
+    places than the next, is meant (which); if none is, the name is reported and not read,
+    rather than given to a village far away. Hyphens
     between names are commas, but in a name of the register ("G. Petkevičaitės-Bitės g.");
     "...-Ramybės gatvės" are streets of the municipality's town. Streets after a settlement are
     its streets: those of a route, with "išskyrus" those it leaves out, and with house numbers
@@ -552,7 +554,8 @@ class Places(SectionRoutes):
     def which(self, places: list[Settlement]) -> str | None:
         """Of settlements of one name in several elderships, the eldership meant: the one of
         most of the list's other settlements, or the one around their town ("Bajorų k.,
-        Rokiškio m. - ...": Rokiškio kaimiškoji, not Kriaunų)."""
+        Rokiškio m. - ...": Rokiškio kaimiškoji, not Kriaunų), or the one much nearer to them
+        (nearest)."""
         districts = {s.district for s in places}
         chosen = next((d for d in self.common if d in districts), None)
         if chosen is None:
@@ -1084,8 +1087,6 @@ def find_files(
         municipality = next((m for m in MUNICIPALITIES if m.heading in fold(section)), None)
         kind = file_kind(text)
         if municipality is None or kind is None or _for_others(text):
-            continue
-        if kind not in municipality.provider.kinds:
             continue
         for href, label in links:
             if not label:

@@ -151,7 +151,8 @@ in `pipeline/data/schedule-panevezio-r-mixed.json` is of this file.
 r-.xlsx" (`uploads/`), downloaded on 2027-01-01. `panevezio-r-maistas.xlsx` and
 `panevezio-r-maistas-2027.xlsx` are "Maisto atliekų konteinerių aptarnavimo grafikas Panevėžio
 r-.xlsx" and "Maisto atliekų surinkimo ir BN konteinerių plovimo grafikas Panevėžio r-.xlsx", of
-the same day.
+the same day, without the
+names of their editors.
 
 `kedainiai/` has the page of waste schedules of Kėdainių rajono savivaldybė at
 <https://www.kedainiai.lt/gyventojui/atlieku-tvarkymas/atlieku-isvezimo-grafikai/1538> (line
