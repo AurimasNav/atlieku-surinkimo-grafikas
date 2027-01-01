@@ -82,8 +82,8 @@ import openpyxl
 
 from . import addresses as address_points
 from . import build, failure, http, snapshot
-from .dates import WEEKDAY_NAMES, parse_month, parse_weekdays
-from .locations import Index, MixedRoutes, RouteList, SectionRoutes
+from .dates import MONTH_NAMES, WEEKDAY_NAMES, parse_month, parse_weekdays
+from .locations import Index, MixedRoutes, RouteList, SectionRoutes, _typo
 from .model import Area, Kind, ParseResult, Provider, SourceFile, clean_text
 from .registry import Registry, fold
 
@@ -542,6 +542,22 @@ def _month_row(texts: list[list[str]]) -> int | None:
     )
 
 
+def month_columns(cells: list[str], where: str) -> list[tuple[int, int]]:
+    """(column, month) of the row of the months' names. A title one letter off is its month
+    (Panevėžio r.'s food waste: "Balanadis"). Strict: a month twice, out of order or left out (of
+    a whole year's twelve, the first or the last too) raises ValueError, or the dates below a
+    title that isn't read would be lost without a word."""
+    months = []
+    for i, cell in enumerate(cells):
+        typo = (m for m, name in enumerate(MONTH_NAMES, 1) if _typo(fold(cell), fold(name)))
+        if month := parse_month(cell) or next(typo, None):
+            months.append((i, month))
+    found = [m for _, m in months]
+    if found != list(range(found[0], found[0] + len(found))) or len(found) == 11:
+        raise ValueError(f"{where}: unexpected month columns {cells}")
+    return months
+
+
 def _row_kind(text: str) -> Kind | None:
     folded = fold(text)
     if "stikl" in folded or folded == "sp":
@@ -570,9 +586,7 @@ def parse_sheet(
     header = _month_row(texts)
     if header is None:
         return ParseResult(areas=[])
-    months = [(i, m) for i, c in enumerate(texts[header]) if (m := parse_month(c))]
-    if [m for _, m in months] != sorted({m for _, m in months}):
-        raise ValueError(f"{where}: unexpected month columns {texts[header]}")
+    months = month_columns(texts[header], where)
     above = " ".join(c for row in texts[: header + 1] for c in row)
     years = re.findall(r"(?<!\d)(20\d{2})(?!\d)", f"{above} {title}") or re.findall(
         r"(?<!\d)(20\d{2})(?!\d)", where

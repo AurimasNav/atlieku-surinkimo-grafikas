@@ -840,7 +840,7 @@ groups:
       # and Pagėgių sav. green waste last on 11 December, so not those.
       # Panevėžio RATC: the mixed waste, packaging and glass of its four municipalities end on
       # 25-31 December 2026 (glass is collected once a quarter, but some route has a pickup in
-      # the last week). Not food waste, whose last pickups are on 10-23 December. Its 2026
+      # the last week). Not food waste, whose last pickups are on 8-23 December. Its 2026
       # files were uploaded on 30 and 31 December 2025, so expect this to fire in the last week
       # of December until next year's are read. Panevėžio r.'s mixed waste (a Word document
       # in 2026, a spreadsheet for January to July 2027, whose routes give the 2026 routes their

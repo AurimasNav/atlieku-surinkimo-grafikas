@@ -15,7 +15,7 @@ import openpyxl
 import pytest
 from test_parsers import FIXTURES, fixture
 
-from schedule_pipeline import pratc, pratc_word, status
+from schedule_pipeline import pratc, pratc_word, status, tratc
 from schedule_pipeline.build import build_dataset, merge_parts
 from schedule_pipeline.locations import Index
 from schedule_pipeline.model import Area, ParseResult, SourceFile
@@ -53,6 +53,10 @@ FILES = {
     ),
     "Maisto atliekų surinkimo ir BN konteinerių plovimo grafikas Biržų r-.xlsx": (
         "birzu-r-maistas-2027.xlsx"
+    ),
+    "Maisto atliekų konteinerių aptarnavimo grafikas Panevėžio r-.xlsx": "panevezio-r-maistas.xlsx",
+    "Maisto atliekų surinkimo ir BN konteinerių plovimo grafikas Panevėžio r-.xlsx": (
+        "panevezio-r-maistas-2027.xlsx"
     ),
 }
 REGISTRIES = {
@@ -178,10 +182,11 @@ def test_finds_the_files_of_individual_houses():
         ("Biržų r.", "household", "birzu-r-individualios.xlsx", 2026),
         # Linked from /uploads/ without a year: read from its title.
         ("Biržų r.", "food", "birzu-r-maistas.xlsx", None),
-        # Panevėžio r.: its mixed waste is a Word document; its food waste isn't read.
+        # Panevėžio r.: its mixed waste is a Word document.
         ("Panevėžio r.", "household", "panevezio-r-mka.doc", 2026),
         ("Panevėžio r.", "packaging", "panevezio-r-pakuotes.xlsx", 2026),
         ("Panevėžio r.", "glass", "panevezio-r-stiklas.xlsx", 2026),
+        ("Panevėžio r.", "food", "panevezio-r-maistas.xlsx", 2026),
     }
     assert warnings == []
     assert all(f.url.startswith("https://www.pratc.lt/uploads/") for _, f, _ in files)
@@ -888,9 +893,9 @@ def test_counts(parts):
             24,
         ),
         "panevezio-r": (
-            {"household": 29, "packaging": 16, "glass": 48},
-            {"household": 248, "packaging": 398, "glass": 397},
-            6,
+            {"household": 29, "packaging": 16, "glass": 48, "food": 1},
+            {"household": 248, "packaging": 398, "glass": 397, "food": 2},
+            7,
         ),
     }
 
@@ -1554,7 +1559,7 @@ def test_a_route_to_transcribe_again_keeps_yesterdays_mixed_waste(
     # Read as the document's rows: route 1's "... ir kitų Karsakiškio seniūnijos gyvenviečių".
     karsakiskio = [loc for loc in dataset["locations"] if loc["district"] == "Karsakiškio"]
     assert karsakiskio and all("household" in loc["schedule"] for loc in karsakiskio)
-    assert {a["kind"] for a in dataset["areas"]} == {"household", "packaging", "glass"}
+    assert {a["kind"] for a in dataset["areas"]} == {"household", "packaging", "glass", "food"}
     out = capsys.readouterr().out
     assert "::warning::Panevėžio r.: Mišrių komunalinių grafikas1.doc: can't be read" in out
     assert "re-transcribe it" in out
@@ -1588,3 +1593,99 @@ def test_a_gardens_street_is_the_one_of_that_name_before_one_it_may_be_a_typo_of
     index = Index(registry(pratc.ROKISKIS))
     places = pratc.Places(index, pratc.ROKISKIS.provider, defaultdict(dict))
     assert places.garden("Sodų", "Kurkliečių g.").startswith("Meldučių k. (Kurkliečių g.)")
+
+
+def food_of_panevezio_r(name):
+    source = SourceFile("food", "https://www.pratc.lt/uploads/x.xlsx", name)
+    return source, pratc.parse_file(source, fixture(f"pratc/{name}"), pratc.PANEVEZIO_R)
+
+
+def test_panevezio_r_food_waste():
+    _, parsed = food_of_panevezio_r("panevezio-r-maistas-2027.xlsx")
+    # The containers of the houses; the row of shared ones, in Velžys and Liūdynė too, isn't read.
+    [area] = parsed.areas
+    assert (area.kind, area.name) == ("food", "Dembava, Pažagieniai")
+    assert len(parsed.warnings) == 1 and "shared containers; not read" in parsed.warnings[0]
+    # Every other Wednesday from April to October. The column of April is titled "Balanadis".
+    assert len(area.dates) == 20 and {d.weekday() for d in area.dates} == {2}
+    assert min(area.dates) == date(2027, 1, 6) and max(area.dates) == date(2027, 12, 8)
+    assert {d for d in area.dates if d.month == 4} == {date(2027, 4, 14), date(2027, 4, 28)}
+
+
+def test_panevezio_r_food_waste_of_2027_continues_that_of_2026():
+    files = [food_of_panevezio_r(f"panevezio-r-maistas{year}.xlsx") for year in ("", "-2027")]
+    bare = dataclasses.replace(pratc.PANEVEZIO_R, min_areas={})
+    assert pratc.combine(files, registry(pratc.PANEVEZIO_R), date(2026, 12, 20), bare) == []
+    [area] = files[0][1].areas
+    assert min(area.dates).year == 2026 and max(area.dates) == date(2027, 12, 8)
+
+
+def test_a_name_of_two_elderships_is_the_settlement_by_the_lists_others():
+    places = pratc.DocumentRoutes(
+        Index(registry(pratc.PANEVEZIO_R)), pratc.PANEVEZIO_R.provider, defaultdict(dict)
+    )
+
+    def read(text):
+        found, _ = places.clauses(Area("food", text))
+        return sorted({(s.name, s.district) for s, _ in found}), places.unknown
+
+    # 5 km from Pažagieniai (Panevėžio sen.), or 31 km.
+    dembava, pazagieniai = ("Dembava", "Velžio"), ("Pažagieniai", "Panevėžio")
+    assert read("Dembava, Pažagieniai") == ([dembava, pazagieniai], [])
+    unclear = ["Panevėžio r.: Dembava (in Krekenavos sen., Velžio sen.)"]
+    # Nothing to tell by, and a list whose other place is about as far from both.
+    assert read("Dembava") == ([], unclear)
+    assert read("Dembava, Naujamiestis") == ([("Naujamiestis", "Naujamiesčio")], unclear)
+    # What the list says comes first: an eldership, or one most of its other places are in.
+    assert read("Dembavos k. Krekenavos sen., Pažagienių k.")[0] == [
+        ("Dembava", "Krekenavos"),
+        pazagieniai,
+    ]
+
+
+def test_the_eldership_of_the_lists_others_comes_before_the_distance(monkeypatch):
+    places = pratc.DocumentRoutes(
+        Index(registry(pratc.PANEVEZIO_R)), pratc.PANEVEZIO_R.provider, defaultdict(dict)
+    )
+    code = {(s.name, s.district): s.code for s in places.index.registry.settlements}
+    at = {
+        ("Pažagieniai", "Panevėžio"): (55.70, 24.40),
+        ("Dembava", "Velžio"): (55.70, 24.41),
+        ("Dembava", "Krekenavos"): (55.50, 24.10),
+        ("Glitėnai", "Krekenavos"): (55.30, 23.80),
+    }
+    monkeypatch.setattr(pratc, "_centres", lambda _: {code[k]: v for k, v in at.items()})
+
+    def dembava(text):
+        return {s.district for s, _ in places.clauses(Area("food", text))[0] if s.name == "Dembava"}
+
+    assert dembava("Dembava, Pažagieniai") == {"Velžio"}
+    assert dembava("Dembava, Pažagieniai, Glitėnai") == {"Krekenavos"}
+
+
+def test_a_months_title_that_isnt_read():
+    names = "Sausis Vasaris Kovas Balandis Gegužė Birželis Liepa Rugpjūtis Rugsėjis Spalis"
+    names = [*names.split(), "Lapkritis", "Gruodis"]
+    days = ["6", "3", "3", "14;28", "12", "9", "7", "4", "1", "13", "10", "8"]
+
+    def parsed(titles, days=days):
+        rows = [["Grafikas 2027 m."], ["Grafikas", "Maršrutas", *titles], ["I", "Dembava", *days]]
+        return tratc.parse_sheet(rows, "food", "MA", "x.xlsx").areas[0].dates
+
+    def named(**titles):
+        return [titles.get(name, name) for name in names]
+
+    assert len(parsed(names)) == 13
+    assert parsed(named(Balandis="Balanadis", Gruodis="Gruodsi")) == parsed(names)
+    assert parsed(named(Gruodis="Grudois")) == parsed(names)
+    # Any other title, or none, in the middle or at an end: the dates below it would be lost.
+    for month in ("Balandis", "Sausis", "Gruodis"):
+        for title in ("Blnds", "", "Kovas"):
+            with pytest.raises(ValueError, match="unexpected month columns"):
+                parsed(named(**{month: title}))
+    # Half a year, and a column of notes between the months.
+    assert len(parsed(names[:7], days[:7])) == 8
+    with pytest.raises(ValueError, match="unexpected month columns"):
+        parsed([*names[:2], "Kvs", *names[3:7]], days[:7])
+    with_notes = [*names[:3], "Pastabos", *names[3:]]
+    assert parsed(with_notes, [*days[:3], "be 5 d.", *days[3:]]) == parsed(names)
